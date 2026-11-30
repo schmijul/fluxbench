@@ -1,0 +1,392 @@
+/*
+ * Physical component models for the projected 3-D lab renderer.
+ *
+ * Coordinates are deliberately kept in board-local world units. Boxes use
+ * their north-west corner for x/y and their bottom face for z; all fine detail
+ * sits just above the PCB so even a very small isometric view remains legible.
+ */
+
+export const sizes = Object.freeze({
+  arduino: [130, 82],
+  esp32: [80, 44],
+  usrp: [126, 76],
+  amp: [80, 52],
+  splitter: [72, 48],
+  antenna: [70, 35],
+  led: [28, 22],
+  button: [32, 32],
+});
+
+const C = Object.freeze({
+  pcbBlue: "#087e9a",
+  pcbBlueDark: "#07576e",
+  pcbGreen: "#176b4b",
+  pcbGreenDark: "#0d4936",
+  pcbBlack: "#172027",
+  pcbBlackEdge: "#0a1015",
+  copper: "#c98225",
+  copperBright: "#e4a640",
+  gold: "#d9a932",
+  goldBright: "#f6cf62",
+  silver: "#b9c4c9",
+  steel: "#89969d",
+  metalDark: "#536068",
+  plastic: "#171b1e",
+  plasticHi: "#2b3135",
+  chip: "#202529",
+  chipTop: "#2c3338",
+  silk: "#d9edf0",
+  traceBlue: "#55b6c3",
+  traceGreen: "#59a87d",
+  red: "#e9483f",
+  amber: "#ffb32c",
+  ledGreen: "#54e08d",
+  white: "#edf5f3",
+});
+
+function board(g, w, d, color, edge, inset = 2) {
+  g.box(inset, inset, 0, w - inset * 2, d - inset * 2, 2.2, edge);
+  g.box(inset + 0.7, inset + 0.7, 1.7, w - inset * 2 - 1.4, d - inset * 2 - 1.4, 1.0, color);
+}
+
+function mountingHole(g, x, y) {
+  g.disc(x, y, 2.72, 3.5, C.silver);
+  g.disc(x, y, 2.79, 2.15, "#172126");
+  g.disc(x - 0.35, y - 0.35, 2.82, 1.1, "#080d10");
+}
+
+function smd(g, x, y, w = 4.2, d = 2.0, body = "#4b4740") {
+  g.box(x - 0.7, y + 0.35, 2.7, w + 1.4, Math.max(0.65, d - 0.7), 0.35, C.silver);
+  g.box(x, y, 2.85, w, d, 0.9, body);
+}
+
+function capacitor(g, x, y, w = 3.3, d = 2.5) {
+  smd(g, x, y, w, d, "#d7c7a0");
+  g.line(x + 0.7, y + 0.25, 3.79, x + 0.7, y + d - 0.25, 3.79, "#f1e5c4", 0.35);
+}
+
+function chip(g, x, y, w, d, text = "") {
+  const pins = Math.max(2, Math.floor(Math.max(w, d) / 3.2));
+  for (let i = 0; i < pins; i += 1) {
+    const tx = x + 1.1 + (i * (w - 2.2)) / Math.max(1, pins - 1);
+    const ty = y + 1.1 + (i * (d - 2.2)) / Math.max(1, pins - 1);
+    g.box(tx - 0.45, y - 1.0, 2.75, 0.9, 1.6, 0.35, C.silver);
+    g.box(tx - 0.45, y + d - 0.6, 2.75, 0.9, 1.6, 0.35, C.silver);
+    g.box(x - 1.0, ty - 0.45, 2.75, 1.6, 0.9, 0.35, C.silver);
+    g.box(x + w - 0.6, ty - 0.45, 2.75, 1.6, 0.9, 0.35, C.silver);
+  }
+  g.box(x, y, 2.9, w, d, 2.2, C.chip);
+  g.box(x + 0.6, y + 0.6, 5.08, w - 1.2, d - 1.2, 0.22, C.chipTop);
+  g.disc(x + 1.7, y + 1.7, 5.34, 0.65, "#7b858a");
+  if (text) g.label(x + w / 2, y + d / 2, 5.42, text, "#aeb9bd", Math.min(3.2, Math.max(1.6, w / text.length)));
+}
+
+function header(g, x, y, count, horizontal = true, pitch = 4.0) {
+  const w = horizontal ? (count - 1) * pitch + 3.2 : 3.2;
+  const d = horizontal ? 3.2 : (count - 1) * pitch + 3.2;
+  g.box(x, y, 2.7, w, d, 3.1, C.plastic);
+  g.box(x + 0.45, y + 0.45, 5.75, Math.max(0.3, w - 0.9), Math.max(0.3, d - 0.9), 0.32, C.plasticHi);
+  for (let i = 0; i < count; i += 1) {
+    const px = x + 1.6 + (horizontal ? i * pitch : 0);
+    const py = y + 1.6 + (horizontal ? 0 : i * pitch);
+    g.box(px - 0.48, py - 0.48, 3.0, 0.96, 0.96, 5.5, C.gold);
+    g.box(px - 0.28, py - 0.28, 7.9, 0.56, 0.56, 1.7, C.goldBright);
+  }
+}
+
+function usb(g, x, y, w = 20, d = 16, h = 8) {
+  g.box(x, y, 2.1, w, d, h, C.metalDark);
+  g.box(x + 0.55, y + 0.7, 2.65, w - 1.1, d - 1.4, h - 1.0, C.silver);
+  g.box(x - 0.15, y + 3.1, 4.1, 2.5, d - 6.2, h - 3.0, "#161d22");
+  g.box(x + 0.05, y + 4.7, 4.8, 3.2, d - 9.4, h - 4.2, "#d5d9cc");
+  g.line(x + w - 2.0, y + 2, 10.15, x + w - 2.0, y + d - 2, 10.15, "#e5eaec", 0.6);
+}
+
+function microUsb(g, x, y, w = 10, d = 8) {
+  g.box(x, y, 2.2, w, d, 3.6, C.metalDark);
+  g.box(x + 0.35, y + 0.6, 2.65, w - 0.7, d - 1.2, 3.15, C.silver);
+  g.box(x - 0.2, y + 1.8, 3.0, 2.0, d - 3.6, 2.0, "#151b1f");
+}
+
+function sma(g, x, y, angle = "left") {
+  const horizontal = angle === "left" || angle === "right";
+  const bx = horizontal ? x - 4.6 : x - 3.1;
+  const by = horizontal ? y - 3.1 : y - 4.6;
+  const bw = horizontal ? 9.2 : 6.2;
+  const bd = horizontal ? 6.2 : 9.2;
+  g.box(bx, by, 2.2, bw, bd, 5.5, C.gold);
+  g.disc(x, y, 7.72, 3.05, C.goldBright);
+  g.disc(x, y, 7.79, 1.55, "#f5e0a0");
+  g.disc(x, y, 7.84, 0.62, "#6e4f14");
+  const dx = angle === "left" ? -7 : angle === "right" ? 7 : 0;
+  const dy = angle === "top" ? -7 : angle === "bottom" ? 7 : 0;
+  g.line(x, y, 6.2, x + dx, y + dy, 6.2, C.goldBright, 3.0);
+}
+
+function crystal(g, x, y, w = 8.5, d = 4.2) {
+  g.box(x, y, 2.8, w, d, 2.0, C.steel);
+  g.box(x + 0.5, y + 0.45, 4.76, w - 1.0, d - 0.9, 0.32, "#cbd2d4");
+}
+
+function trace(g, points, z = 2.84, color = C.traceBlue, width = 0.45) {
+  for (let i = 1; i < points.length; i += 1) {
+    g.line(points[i - 1][0], points[i - 1][1], z, points[i][0], points[i][1], z, color, width);
+  }
+}
+
+function via(g, x, y, color = C.copperBright) {
+  g.disc(x, y, 2.9, 0.8, color);
+  g.disc(x, y, 2.94, 0.32, "#18313a");
+}
+
+function statusLed(g, x, y, color) {
+  g.box(x, y, 2.9, 2.6, 1.8, 0.75, "#e5e2d3");
+  g.box(x + 0.55, y + 0.25, 3.66, 1.5, 1.3, 0.42, color);
+}
+
+function arduino(g) {
+  board(g, 130, 82, C.pcbBlue, C.pcbBlueDark, 2);
+  mountingHole(g, 7, 7);
+  mountingHole(g, 123, 8);
+  mountingHole(g, 7, 75);
+  mountingHole(g, 119, 72);
+
+  // Dense, deliberately asymmetric Uno-style routing.
+  trace(g, [[25, 18], [44, 18], [52, 26], [74, 26]], 2.86, C.traceBlue, 0.55);
+  trace(g, [[25, 20], [42, 20], [50, 28], [74, 28]], 2.86, "#3ea3b3", 0.42);
+  trace(g, [[29, 64], [45, 64], [54, 55], [82, 55]], 2.86, C.traceBlue, 0.5);
+  trace(g, [[35, 68], [47, 68], [57, 58], [90, 58], [102, 47]], 2.86, "#4aa9ba", 0.42);
+  trace(g, [[87, 22], [96, 31], [112, 31]], 2.86, "#48adbd", 0.45);
+  trace(g, [[88, 45], [101, 45], [110, 54], [121, 54]], 2.86, C.traceBlue, 0.45);
+  for (const [x, y] of [[41, 18], [50, 28], [54, 55], [96, 31], [101, 45], [110, 54], [72, 64]]) via(g, x, y);
+
+  usb(g, 0, 10, 25, 26, 10);
+  g.box(0, 53, 2.2, 19, 19, 10, "#1b1d1e");
+  g.box(1.0, 55, 3.2, 17, 15, 8.2, "#2a2d2f");
+  g.disc(2.2, 62.5, 7.6, 5.2, "#111517");
+  g.disc(1.9, 62.5, 7.7, 2.65, "#b9bfc0");
+
+  header(g, 36, 3.7, 8, true, 4.2);
+  header(g, 74, 3.7, 10, true, 4.2);
+  header(g, 31, 74.6, 8, true, 4.2);
+  header(g, 70, 74.6, 10, true, 4.2);
+
+  chip(g, 56, 31, 29, 13, "ATMEGA328P");
+  crystal(g, 47, 35, 7.8, 4.1);
+  chip(g, 29, 29, 11, 11, "16U2");
+  crystal(g, 31, 44, 7.5, 3.7);
+  chip(g, 97, 48, 9, 8, "5V");
+  g.box(104, 20, 2.85, 13, 11, 3.8, "#1c2022");
+  g.box(106, 22, 6.62, 9, 7, 0.35, "#333a3e");
+
+  for (const p of [[44, 29], [46, 50], [91, 20], [92, 25], [110, 37], [115, 41], [102, 62]]) capacitor(g, p[0], p[1]);
+  for (const p of [[37, 52], [42, 56], [89, 63], [93, 63], [109, 62], [113, 62]]) smd(g, p[0], p[1], 3.8, 1.8);
+  statusLed(g, 31, 22, C.ledGreen);
+  statusLed(g, 35, 22, C.amber);
+  statusLed(g, 39, 22, C.red);
+  g.disc(119, 37, 2.9, 4.2, C.silver);
+  g.disc(119, 37, 3.0, 3.25, C.red);
+  g.disc(119, 37, 3.05, 2.15, "#a91f23");
+
+  // Arduino's infinity mark is drawn as two crossed, faceted loops.
+  const logo = "#e4f4f5";
+  trace(g, [[76, 65], [80, 61], [85, 61], [91, 67], [96, 67], [100, 63], [100, 60]], 2.98, logo, 1.05);
+  trace(g, [[76, 65], [80, 69], [85, 69], [91, 63], [96, 63], [100, 67], [100, 70]], 2.98, logo, 1.05);
+  g.label(107, 68, 3.02, "ARDUINO", C.silk, 4.1);
+  g.label(63, 10, 3.03, "DIGITAL  PWM~", C.silk, 2.0);
+  g.label(63, 72, 3.03, "POWER     ANALOG IN", C.silk, 1.8);
+}
+
+function esp32(g) {
+  board(g, 80, 44, "#183e55", "#102a39", 1.5);
+  mountingHole(g, 5, 5);
+  mountingHole(g, 75, 39);
+  microUsb(g, -0.5, 18, 12, 8);
+  header(g, 5, 3.1, 18, true, 3.85);
+  header(g, 5, 37.7, 18, true, 3.85);
+
+  // ESP-WROOM module and its RF keep-out/antenna.
+  g.box(31, 9, 2.75, 36, 25, 1.2, "#29424d");
+  g.box(34, 12, 3.9, 27, 19, 2.25, C.steel);
+  g.box(34.6, 12.6, 6.14, 25.8, 17.8, 0.25, "#c4ced1");
+  g.label(47.5, 20.3, 6.44, "ESP-WROOM-32", "#536269", 2.25);
+  g.label(47.5, 24.3, 6.44, "2.4 GHz Wi-Fi + BT", "#65737a", 1.25);
+  g.line(31.5, 10, 4.04, 31.5, 33, 4.04, C.gold, 0.8);
+  for (let i = 0; i < 10; i += 1) {
+    const yy = 11 + i * 2.25;
+    g.box(29.8, yy, 3.4, 2.8, 0.8, 0.35, C.gold);
+    g.box(66.4, yy, 3.4, 2.8, 0.8, 0.35, C.gold);
+  }
+  const ant = [[67, 13], [76, 13], [76, 16], [69, 16], [69, 19], [76, 19], [76, 22], [69, 22], [69, 25], [76, 25], [76, 28], [67, 28]];
+  trace(g, ant, 3.08, C.copperBright, 1.25);
+  g.line(64, 10, 3.02, 78, 10, 3.02, C.silk, 0.4);
+  g.line(78, 10, 3.02, 78, 33, 3.02, C.silk, 0.4);
+  g.line(78, 33, 3.02, 64, 33, 3.02, C.silk, 0.4);
+
+  chip(g, 15, 15, 9, 9, "CP2102");
+  chip(g, 15, 27, 8, 6, "LDO");
+  crystal(g, 25, 17, 5.5, 3.4);
+  for (const p of [[13, 9], [18, 11], [25, 28], [27, 32], [23, 12]]) capacitor(g, p[0], p[1], 2.8, 1.8);
+  statusLed(g, 12, 33, C.red);
+  g.disc(27, 8.6, 2.9, 2.5, C.silver);
+  g.disc(27, 8.6, 3.0, 1.65, C.plastic);
+  g.label(26, 5.8, 3.08, "EN", C.silk, 1.4);
+  g.label(40, 41, 3.08, "ESP32 DEVKIT", C.silk, 2.0);
+}
+
+function usrp(g) {
+  board(g, 126, 76, "#205978", "#123b53", 2);
+  for (const p of [[7, 7], [119, 7], [7, 69], [119, 69]]) mountingHole(g, p[0], p[1]);
+
+  // RF connectors across the front, digital I/O at the rear.
+  sma(g, 9, 20, "left");
+  sma(g, 9, 55, "left");
+  sma(g, 117, 20, "right");
+  sma(g, 117, 55, "right");
+  usb(g, 49, -0.5, 23, 17, 8.5);
+  header(g, 31, 68.8, 16, true, 4.0);
+
+  // Central FPGA, SDR transceiver, clock tree and power stages.
+  chip(g, 49, 28, 27, 24, "XC7A35T");
+  chip(g, 84, 27, 17, 16, "AD9364");
+  chip(g, 25, 27, 13, 13, "FX3 USB");
+  crystal(g, 80, 48, 12, 5.5);
+  crystal(g, 104, 45, 8, 4.2);
+  g.box(102, 27, 2.8, 11, 12, 4.2, C.metalDark);
+  g.box(104, 29, 6.96, 7, 8, 0.3, C.steel);
+
+  for (let i = 0; i < 4; i += 1) {
+    const y = 18 + i * 12;
+    g.box(15, y, 2.8, 7, 7, 2.0, "#314047");
+    g.box(104, y + 1, 2.8, 7, 7, 2.0, "#314047");
+    capacitor(g, 41, y + 2, 3.2, 2.1);
+    capacitor(g, 78, y + 2, 3.2, 2.1);
+  }
+  for (let row = 0; row < 3; row += 1) {
+    for (let col = 0; col < 5; col += 1) smd(g, 29 + col * 4.2, 48 + row * 4.2, 2.9, 1.8);
+  }
+  for (const p of [[20, 20], [23, 52], [42, 23], [80, 23], [102, 18], [113, 42], [93, 58]]) via(g, p[0], p[1]);
+  trace(g, [[9, 20], [20, 20], [26, 26]], 3.0, C.copperBright, 0.85);
+  trace(g, [[9, 55], [23, 55], [33, 43]], 3.0, C.copperBright, 0.85);
+  trace(g, [[101, 35], [110, 35], [117, 20]], 3.0, C.copperBright, 0.85);
+  trace(g, [[99, 42], [109, 48], [117, 55]], 3.0, C.copperBright, 0.85);
+  trace(g, [[38, 34], [47, 34]], 3.0, C.traceBlue, 0.55);
+  trace(g, [[76, 37], [83, 37]], 3.0, C.traceBlue, 0.55);
+  statusLed(g, 19, 65, C.ledGreen);
+  statusLed(g, 23, 65, C.amber);
+  g.label(63, 61, 3.05, "USRP SOFTWARE DEFINED RADIO", C.silk, 3.0);
+  g.label(16, 14, 3.05, "RX2", C.silk, 1.8);
+  g.label(109, 14, 3.05, "TX/RX", C.silk, 1.8);
+}
+
+function amplifier(g) {
+  board(g, 80, 52, C.pcbGreen, C.pcbGreenDark, 2);
+  for (const p of [[7, 7], [73, 7], [7, 45], [73, 45]]) mountingHole(g, p[0], p[1]);
+  sma(g, 6, 26, "left");
+  sma(g, 74, 26, "right");
+  chip(g, 35, 20, 11, 11, "LNA");
+  g.box(31, 16, 2.82, 19, 19, 0.45, "#d6dce0");
+  g.box(32, 17, 3.26, 17, 17, 0.25, C.silver);
+  chip(g, 36.5, 21.5, 8, 8, "RF");
+  trace(g, [[6, 26], [21, 26], [26, 23], [31, 23], [36, 25]], 3.58, C.goldBright, 1.45);
+  trace(g, [[44, 25], [51, 25], [56, 28], [74, 28]], 3.58, C.goldBright, 1.45);
+  g.line(12, 22, 3.0, 68, 22, 3.0, C.copper, 0.4);
+  g.line(12, 31, 3.0, 68, 31, 3.0, C.copper, 0.4);
+  for (const p of [[18, 18], [23, 20], [25, 31], [29, 33], [52, 18], [56, 20], [55, 32], [62, 31]]) capacitor(g, p[0], p[1], 3.1, 2.1);
+  for (const p of [[19, 34], [24, 36], [53, 35], [58, 37]]) smd(g, p[0], p[1], 4.0, 2.0, "#202a2a");
+  header(g, 31, 42.5, 4, true, 4.2);
+  statusLed(g, 20, 41, C.ledGreen);
+  g.label(40, 9.5, 3.05, "WIDEBAND LOW NOISE AMPLIFIER", C.silk, 2.35);
+  g.label(14, 29, 3.08, "RF IN", C.silk, 1.5);
+  g.label(66, 29, 3.08, "RF OUT", C.silk, 1.5);
+}
+
+function splitter(g) {
+  // A shielded Wilkinson splitter: black carrier PCB under a machined lid.
+  board(g, 72, 48, C.pcbBlack, C.pcbBlackEdge, 2);
+  sma(g, 6, 24, "left");
+  sma(g, 66, 13, "right");
+  sma(g, 66, 35, "right");
+  g.box(15, 7, 2.75, 43, 34, 4.0, "#79858a");
+  g.box(16, 8, 6.72, 41, 32, 0.45, "#b8c1c4");
+  g.box(20, 12, 7.18, 33, 24, 0.24, "#8e999d");
+  for (const [x, y] of [[18, 10], [55, 10], [18, 38], [55, 38]]) {
+    g.disc(x, y, 7.48, 1.45, "#d5dcde");
+    g.line(x - 0.8, y, 7.52, x + 0.8, y, 7.52, "#687276", 0.4);
+  }
+  // The exposed topology is engraved into the lid.
+  trace(g, [[20, 24], [32, 24], [40, 15], [52, 15]], 7.51, "#58656a", 1.2);
+  trace(g, [[32, 24], [40, 33], [52, 33]], 7.51, "#58656a", 1.2);
+  g.box(40, 22.2, 7.48, 7, 3.6, 0.55, "#3c4448");
+  g.label(36, 29.7, 7.57, "2-WAY  0°", "#e1e6e6", 2.25);
+  g.label(36, 34, 7.57, "50 Ω  2.4 GHz", "#d4dcdd", 1.65);
+}
+
+function antenna(g) {
+  board(g, 70, 35, "#184e43", "#0d342d", 1.4);
+  mountingHole(g, 65, 6);
+  mountingHole(g, 65, 29);
+  sma(g, 6, 17.5, "left");
+  g.box(13, 11.5, 2.84, 10, 12, 0.42, C.gold);
+  trace(g, [[6, 17.5], [17, 17.5], [25, 17.5], [25, 7], [55, 7], [55, 11], [31, 11], [31, 15], [55, 15], [55, 19], [31, 19], [31, 23], [55, 23], [55, 27], [25, 27], [25, 17.5]], 3.31, C.copperBright, 2.1);
+  // Ground stitching around feed and keep-out boundary.
+  for (let i = 0; i < 5; i += 1) {
+    via(g, 14 + i * 2.4, 10.4, C.gold);
+    via(g, 14 + i * 2.4, 24.6, C.gold);
+  }
+  g.line(23, 4, 3.08, 58, 4, 3.08, C.silk, 0.45);
+  g.line(58, 4, 3.08, 58, 31, 3.08, C.silk, 0.45);
+  g.line(58, 31, 3.08, 23, 31, 3.08, C.silk, 0.45);
+  g.label(43, 31.8, 3.12, "2.4 GHz PCB ANTENNA", C.silk, 1.7);
+}
+
+function ledModule(g) {
+  board(g, 28, 22, "#175a42", "#0c3b2b", 1);
+  mountingHole(g, 24, 4);
+  header(g, 1.6, 5.0, 3, false, 4.2);
+  // Bezel, lens body and bright core.
+  g.disc(17, 11, 2.75, 6.6, "#d6e0dc");
+  g.disc(17, 11, 2.9, 5.8, "#18653d");
+  g.disc(17, 11, 4.4, 4.9, "#32b765");
+  g.disc(16.3, 10.1, 5.2, 2.6, "#83f1a4");
+  g.disc(15.7, 9.5, 5.32, 1.15, "#d9ffe2");
+  smd(g, 8.3, 3.1, 5.0, 2.0, "#71634b");
+  trace(g, [[7, 6], [11, 6], [14, 8]], 2.9, C.traceGreen, 0.48);
+  trace(g, [[7, 14], [11, 14], [14, 12]], 2.9, C.traceGreen, 0.48);
+  g.label(9, 18.7, 3.02, "S  +  -", C.silk, 1.45);
+}
+
+function buttonModule(g) {
+  board(g, 32, 32, "#174f42", "#0b352c", 1.2);
+  for (const p of [[5, 5], [27, 5], [5, 27], [27, 27]]) mountingHole(g, p[0], p[1]);
+  header(g, 10, 26.2, 3, true, 4.1);
+  trace(g, [[11, 26], [11, 22], [8, 19]], 2.9, C.traceGreen, 0.55);
+  trace(g, [[15, 26], [15, 22], [16, 20]], 2.9, C.traceGreen, 0.55);
+  trace(g, [[19, 26], [19, 22], [24, 19]], 2.9, C.traceGreen, 0.55);
+  // Four-leg tactile switch with a stepped cap.
+  for (const p of [[7, 10], [23, 10], [7, 19], [23, 19]]) g.box(p[0], p[1], 2.8, 4, 2, 0.55, C.silver);
+  g.box(8, 7, 3.0, 16, 16, 3.8, C.steel);
+  g.box(9, 8, 6.78, 14, 14, 0.45, "#c7d0d2");
+  g.disc(16, 15, 7.25, 5.2, C.plastic);
+  g.disc(16, 15, 8.6, 3.9, "#30363a");
+  g.disc(15.2, 14.2, 8.72, 1.5, "#535b60");
+  g.label(16, 3.2, 3.04, "PUSH", C.silk, 1.8);
+  g.label(16, 29.6, 3.04, "SIG   VCC   GND", C.silk, 1.0);
+}
+
+const drawers = Object.freeze({
+  arduino,
+  esp32,
+  usrp,
+  amp: amplifier,
+  splitter,
+  antenna,
+  led: ledModule,
+  button: buttonModule,
+});
+
+/** Draw one component into the supplied projected-primitive collector. */
+export function drawModel(type, g) {
+  const draw = drawers[type];
+  if (draw) draw(g);
+}

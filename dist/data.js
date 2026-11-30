@@ -1,0 +1,469 @@
+/**
+ * Component data and the deliberately small signal model used by the lab.
+ * All exported functions are pure; persistence belongs to the application.
+ */
+
+export const catalog = {
+  arduino: {
+    name: "Arduino Uno",
+    category: "Controllers",
+    pins: ["5V", "3V3", "GND", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D10", "D11", "D12", "D13", "A0", "A1", "A2", "A3", "A4", "A5"],
+    props: { voltage: 5, clockMHz: 16 },
+    description: "Arduino Uno with digital and analog GPIO pins for basic control tasks.",
+  },
+  esp32: {
+    name: "ESP32",
+    category: "Controllers",
+    pins: ["VIN", "3V3", "GND", "GPIO2", "GPIO4", "GPIO5", "GPIO12", "GPIO13", "GPIO14", "GPIO15", "GPIO16", "GPIO17", "GPIO18", "GPIO19", "GPIO21", "GPIO22", "GPIO23", "GPIO25", "GPIO26", "GPIO27", "GPIO32", "GPIO33", "GPIO34", "GPIO35"],
+    props: { voltage: 3.3, clockMHz: 240 },
+    description: "ESP32 controller with 3.3 V GPIO pins for connected circuits.",
+  },
+  usrp: {
+    name: "USRP B200mini",
+    category: "RF Modules",
+    pins: ["TX", "RX", "GND"],
+    props: { frequencyHz: 915000000, bandwidthHz: 20000000, txPower: 0 },
+    description: "Compact USRP B200mini radio with separate transmit and receive paths.",
+  },
+  amp: {
+    name: "RF Amplifier",
+    category: "RF Modules",
+    pins: ["IN", "OUT", "EN", "GND"],
+    props: { gain: 20, attenuation: 0, enabled: 0 },
+    description: "Switchable RF amplifier; EN requires GPIO HIGH and a common ground.",
+  },
+  splitter: {
+    name: "2-Way RF Splitter",
+    category: "RF Modules",
+    pins: ["IN", "OUT1", "OUT2", "GND"],
+    props: { outputs: 2, insertionLoss: 0.5 },
+    description: "Passive power splitter with two outputs and low insertion loss.",
+  },
+  antenna: {
+    name: "Antenna",
+    category: "RF Modules",
+    pins: ["IN", "GND"],
+    props: { gain: 2, attenuation: 0 },
+    description: "Basic RF antenna with configurable gain.",
+  },
+  led: {
+    name: "LED",
+    category: "Components",
+    pins: ["A", "K"],
+    props: { forwardVoltage: 2, currentMA: 10 },
+    description: "Virtual light-emitting diode with anode A and cathode K.",
+  },
+  button: {
+    name: "Push Button",
+    category: "Components",
+    pins: ["OUT", "GND"],
+    props: { pressed: 0 },
+    description: "Interactive push button; OUT is digital HIGH while the button is pressed.",
+  },
+};
+
+const DEMO = {
+  parts: [
+    { id: "uno", type: "arduino", x: 230, y: 100, props: { ...catalog.arduino.props } },
+    { id: "usrp", type: "usrp", x: 355, y: 370, props: { ...catalog.usrp.props } },
+    { id: "amp", type: "amp", x: 585, y: 130, props: { ...catalog.amp.props } },
+    { id: "splitter", type: "splitter", x: 740, y: 160, props: { ...catalog.splitter.props } },
+  ],
+  wires: [
+    { from: ["uno", "D7"], to: ["amp", "EN"], color: "#f5c451" },
+    { from: ["uno", "GND"], to: ["amp", "GND"], color: "#64748b" },
+    { from: ["usrp", "TX"], to: ["amp", "IN"], color: "#22d3ee" },
+    { from: ["amp", "OUT"], to: ["splitter", "IN"], color: "#a78bfa" },
+  ],
+  selected: null,
+  code: `// Arduino Uno: toggle the RF amplifier once per second
+void setup() {
+  pinMode(7, OUTPUT);
+}
+
+void loop() {
+  digitalWrite(7, HIGH);
+  delay(1000);
+  digitalWrite(7, LOW);
+  delay(1000);
+}`,
+};
+
+/** Return an independent demo state so callers can mutate it safely. */
+export function demo() {
+  return {
+    parts: DEMO.parts.map((part) => ({ ...part, props: { ...part.props } })),
+    wires: DEMO.wires.map((wire) => ({ ...wire, from: [...wire.from], to: [...wire.to] })),
+    selected: DEMO.selected,
+    code: DEMO.code,
+  };
+}
+
+function parts(state) {
+  return Array.isArray(state?.parts) ? state.parts : [];
+}
+
+function wires(state) {
+  return Array.isArray(state?.wires) ? state.wires : [];
+}
+
+function partById(state, id) {
+  return parts(state).find((part) => part?.id === id) || null;
+}
+
+function propsFor(part) {
+  return { ...(catalog[part?.type]?.props || {}), ...(part?.props || {}) };
+}
+
+function finite(value, fallback = 0) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : fallback;
+}
+
+function pinInfo(type, pin) {
+  if (pin === "GND") return { domain: "ground", direction: "passive" };
+  if (type === "usrp") {
+    if (pin === "TX") return { domain: "rf", direction: "out" };
+    if (pin === "RX") return { domain: "rf", direction: "in" };
+  }
+  if (type === "amp") {
+    if (pin === "IN") return { domain: "rf", direction: "in" };
+    if (pin === "OUT") return { domain: "rf", direction: "out" };
+    if (pin === "EN") return { domain: "gpio", direction: "in" };
+  }
+  if (type === "splitter") {
+    if (pin === "IN") return { domain: "rf", direction: "in" };
+    if (/^OUT\d+$/.test(pin)) return { domain: "rf", direction: "out" };
+  }
+  if (type === "antenna" && pin === "IN") return { domain: "rf", direction: "in" };
+  if (type === "button" && pin === "OUT") return { domain: "gpio", direction: "out" };
+  if (type === "led") {
+    if (pin === "A") return { domain: "gpio", direction: "in" };
+    if (pin === "K") return { domain: "ground", direction: "passive" };
+  }
+  if ((type === "arduino" && /^(D\d+|A\d+)$/.test(pin)) || (type === "esp32" && /^GPIO\d+$/.test(pin))) {
+    return { domain: "gpio", direction: "io" };
+  }
+  if (["5V", "3V3", "VIN"].includes(pin)) return { domain: "power", direction: "out" };
+  return { domain: "unknown", direction: "passive" };
+}
+
+/**
+ * Validate one proposed, directed connection. RF connections must run from an
+ * output to an input; ground connections are intentionally directionless.
+ */
+function connectionErrorBase(state, from, to) {
+  if (!Array.isArray(from) || from.length < 2 || !Array.isArray(to) || to.length < 2) {
+    return "A connection requires two complete endpoints.";
+  }
+
+  const [fromId, fromPin] = from;
+  const [toId, toPin] = to;
+  if (fromId === toId && fromPin === toPin) return "A pin cannot be connected to itself.";
+
+  const source = partById(state, fromId);
+  const target = partById(state, toId);
+  if (!source || !target) return "At least one component in the connection was not found.";
+  if (source.id === target.id) return "Pins on the same component cannot be directly connected here.";
+
+  if (!catalog[source.type]?.pins.includes(fromPin)) return `Pin “${fromPin}” does not exist on the source component.`;
+  if (!catalog[target.type]?.pins.includes(toPin)) return `Pin “${toPin}” does not exist on the destination component.`;
+
+  const sourceInfo = pinInfo(source.type, fromPin);
+  const targetInfo = pinInfo(target.type, toPin);
+  if (sourceInfo.domain !== targetInfo.domain) {
+    return "These pins carry different signal types.";
+  }
+  if (sourceInfo.domain === "unknown") return "No compatible connection is defined for these pins.";
+  if (sourceInfo.domain === "rf" && (sourceInfo.direction !== "out" || targetInfo.direction !== "in")) {
+    return "RF connections must run from an output to an input.";
+  }
+  if (["gpio", "power"].includes(sourceInfo.domain) && sourceInfo.direction === "in") {
+    return "The source pin is not an output.";
+  }
+  if (["gpio", "power"].includes(sourceInfo.domain) && targetInfo.direction === "out") {
+    return "The destination pin is not an input.";
+  }
+  return null;
+}
+
+function sameConnection(wire, from, to) {
+  return (touches(wire?.from, from[0], from[1]) && touches(wire?.to, to[0], to[1])) ||
+    (touches(wire?.from, to[0], to[1]) && touches(wire?.to, from[0], from[1]));
+}
+
+function endpointKey(endpoint) {
+  return JSON.stringify(endpoint);
+}
+
+function addEdge(adjacency, from, to) {
+  const key = endpointKey(from);
+  if (!adjacency.has(key)) adjacency.set(key, []);
+  adjacency.get(key).push(to);
+}
+
+function validRfWire(state, wire) {
+  if (connectionErrorBase(state, wire?.from, wire?.to)) return false;
+  const source = partById(state, wire.from[0]);
+  return pinInfo(source.type, wire.from[1]).domain === "rf";
+}
+
+function wouldCreateRfCycle(state, from, to, existingWires = wires(state)) {
+  const adjacency = new Map();
+
+  for (const part of parts(state)) {
+    if (part.type === "amp") addEdge(adjacency, [part.id, "IN"], [part.id, "OUT"]);
+    if (part.type === "splitter") {
+      for (const pin of catalog.splitter.pins.filter((candidate) => /^OUT\d+$/.test(candidate))) {
+        addEdge(adjacency, [part.id, "IN"], [part.id, pin]);
+      }
+    }
+    // USRP RX is intentionally terminal: there is no RX -> TX internal edge.
+  }
+  for (const wire of existingWires) {
+    if (validRfWire(state, wire)) addEdge(adjacency, wire.from, wire.to);
+  }
+
+  const sought = endpointKey(from);
+  const pending = [to];
+  const visited = new Set();
+  while (pending.length) {
+    const endpoint = pending.pop();
+    const key = endpointKey(endpoint);
+    if (key === sought) return true;
+    if (visited.has(key)) continue;
+    visited.add(key);
+    pending.push(...(adjacency.get(key) || []));
+  }
+  return false;
+}
+
+/**
+ * Validate a proposed connection, including wires already present in state.
+ * Passing an existing pair a second time reports it as a duplicate.
+ */
+export function connectionError(state, from, to) {
+  const error = connectionErrorBase(state, from, to);
+  if (error) return error;
+  if (wires(state).some((wire) => sameConnection(wire, from, to))) {
+    return "This connection already exists.";
+  }
+  const source = partById(state, from[0]);
+  if (pinInfo(source.type, from[1]).domain === "rf") {
+    if (wires(state).some((wire) => validRfWire(state, wire) && touches(wire.to, to[0], to[1]))) {
+      return "This RF input already has a source.";
+    }
+    if (wouldCreateRfCycle(state, from, to)) {
+      return "This RF connection would create a signal cycle.";
+    }
+  }
+  return null;
+}
+
+function normalizedControllerPin(part, pin) {
+  if (typeof pin === "number" || /^\d+$/.test(String(pin))) {
+    return part?.type === "esp32" ? `GPIO${pin}` : `D${pin}`;
+  }
+  return String(pin);
+}
+
+function outputValue(outputs, part, pin) {
+  const values = outputs?.[part.id];
+  if (values == null) return 0;
+  if (typeof values === "number" || typeof values === "boolean") return Number(values);
+
+  const normalized = normalizedControllerPin(part, pin);
+  const numeric = Number(String(normalized).replace(/^(?:D|GPIO)/, ""));
+  const candidates = [values[normalized], Number.isFinite(numeric) ? values[numeric] : undefined, values[pin]];
+  const value = candidates.find((candidate) => typeof candidate === "number" || typeof candidate === "boolean");
+  return value == null ? 0 : Number(value);
+}
+
+function touches(endpoint, id, pin) {
+  return Array.isArray(endpoint) && endpoint[0] === id && endpoint[1] === pin;
+}
+
+function joins(wire, aId, aPin, bId, bPin) {
+  return (touches(wire?.from, aId, aPin) && touches(wire?.to, bId, bPin)) ||
+    (touches(wire?.to, aId, aPin) && touches(wire?.from, bId, bPin));
+}
+
+function buttonValue(state, button) {
+  const input = state?.inputs?.[button.id];
+  if (typeof input === "number" || typeof input === "boolean") return input ? 1 : 0;
+  if (input && (typeof input.OUT === "number" || typeof input.OUT === "boolean")) return input.OUT ? 1 : 0;
+  return finite(propsFor(button).pressed, 0) > 0 ? 1 : 0;
+}
+
+/**
+ * Read a virtual button either directly (`buttonId`, `OUT`) or through the
+ * controller pin to which the button is wired. Unconnected inputs read LOW.
+ */
+export function readInput(state, id, pin) {
+  const part = partById(state, id);
+  if (!part) return 0;
+  if (part.type === "button") return pin === "GND" ? 0 : buttonValue(state, part);
+
+  const requestedPin = normalizedControllerPin(part, pin);
+  for (const button of parts(state).filter((candidate) => candidate.type === "button")) {
+    if (wires(state).some((wire) => joins(wire, id, requestedPin, button.id, "OUT"))) {
+      return buttonValue(state, button);
+    }
+  }
+  return 0;
+}
+
+function amplifierEnable(state, amplifier, outputs, warnings) {
+  const enableWires = wires(state).filter((wire) => touches(wire?.to, amplifier.id, "EN"));
+  if (!enableWires.length) return finite(propsFor(amplifier).enabled, 0) > 0;
+
+  for (const wire of enableWires) {
+    const controller = partById(state, wire.from?.[0]);
+    if (!controller || !["arduino", "esp32"].includes(controller.type)) continue;
+    const high = outputValue(outputs, controller, wire.from[1]) > 0;
+    const grounded = wires(state).some((candidate) => joins(candidate, controller.id, "GND", amplifier.id, "GND"));
+    if (high && grounded) return true;
+    if (high && !grounded) warnings.push(`Amplifier “${amplifier.id}”: EN is HIGH, but a common ground is missing.`);
+  }
+
+  warnings.push(`Amplifier “${amplifier.id}” is disabled (EN is LOW).`);
+  return false;
+}
+
+function transformRfLevel(part, inputLevel) {
+  const props = propsFor(part);
+  if (part.type === "amp") return inputLevel + finite(props.gain) - finite(props.attenuation);
+  if (part.type === "splitter") {
+    const outputCount = Math.max(1, finite(props.outputs, 2));
+    return inputLevel - 10 * Math.log10(outputCount) - finite(props.insertionLoss ?? props.loss);
+  }
+  if (part.type === "antenna") return inputLevel + finite(props.gain) - finite(props.attenuation);
+  return inputLevel;
+}
+
+function cableLoss(wire) {
+  const lengthM = Math.max(0, finite(wire?.lengthM, 1));
+  const lossPerM = Math.max(0, finite(wire?.lossPerM, 0.3));
+  return lengthM * lossPerM;
+}
+
+function connectionKey(wire) {
+  const endpoints = [JSON.stringify(wire?.from), JSON.stringify(wire?.to)].sort();
+  return endpoints.join("|");
+}
+
+function roundedLevel(value) {
+  return Math.round(value * 1000) / 1000;
+}
+
+/**
+ * Solve digital enable/ground state and the directed RF chain. `levels` holds
+ * TX/output levels and `received` independently holds USRP RX power, both in
+ * dBm. A null value means that no active RF signal reaches that endpoint.
+ */
+export function solve(state, outputs = {}) {
+  const levels = {};
+  const received = {};
+  const active = {};
+  const warnings = [];
+  const allParts = parts(state);
+  const validRfWires = [];
+  const seenConnections = new Set();
+
+  for (const part of allParts) {
+    levels[part.id] = null;
+    active[part.id] = ["arduino", "esp32"].includes(part.type);
+    if (part.type === "usrp") received[part.id] = null;
+  }
+
+  for (const wire of wires(state)) {
+    const error = connectionErrorBase(state, wire?.from, wire?.to);
+    if (error) {
+      warnings.push(`Invalid connection: ${error}`);
+      continue;
+    }
+    const key = connectionKey(wire);
+    if (seenConnections.has(key)) {
+      warnings.push("Duplicate connection ignored.");
+      continue;
+    }
+    seenConnections.add(key);
+    const source = partById(state, wire.from[0]);
+    if (pinInfo(source.type, wire.from[1]).domain === "rf") {
+      if (validRfWires.some((candidate) => touches(candidate.to, wire.to[0], wire.to[1]))) {
+        warnings.push(`RF input “${wire.to[0]}.${wire.to[1]}” has multiple sources; the additional connection was ignored.`);
+        continue;
+      }
+      if (wouldCreateRfCycle(state, wire.from, wire.to, validRfWires)) {
+        warnings.push("RF signal cycle detected; the connection that closes it was ignored.");
+        continue;
+      }
+      validRfWires.push(wire);
+    }
+  }
+
+  const enabledAmplifiers = new Set();
+  for (const part of allParts) {
+    if (part.type === "usrp") {
+      levels[part.id] = roundedLevel(finite(propsFor(part).txPower));
+      active[part.id] = true;
+    } else if (part.type === "amp" && amplifierEnable(state, part, outputs, warnings)) {
+      enabledAmplifiers.add(part.id);
+    } else if (part.type === "button") {
+      active[part.id] = buttonValue(state, part) > 0;
+    }
+  }
+
+  // Start only at real TX ports. Each queued signal keeps its own visited-part
+  // set, so a feedback wire cannot invent energy. Reaching a USRP RX never
+  // changes that USRP's independent TX level.
+  const queue = allParts
+    .filter((part) => part.type === "usrp")
+    .map((part) => ({ id: part.id, pin: "TX", level: levels[part.id], visited: new Set([part.id]) }));
+
+  while (queue.length) {
+    const signal = queue.shift();
+    for (const wire of validRfWires.filter((candidate) => touches(candidate.from, signal.id, signal.pin))) {
+      const target = partById(state, wire.to[0]);
+      // A path may terminate at the RX of the same USRP that originated it;
+      // RX has no outgoing transition and therefore cannot close a cycle.
+      if (!target || (signal.visited.has(target.id) && target.type !== "usrp")) continue;
+      if (target.type === "amp" && !enabledAmplifiers.has(target.id)) continue;
+
+      const inputLevel = signal.level - cableLoss(wire);
+      const nextLevel = roundedLevel(transformRfLevel(target, inputLevel));
+      if (target.type === "usrp") {
+        if (received[target.id] == null || nextLevel > received[target.id]) received[target.id] = nextLevel;
+      } else if (levels[target.id] == null || nextLevel > levels[target.id]) {
+        levels[target.id] = nextLevel;
+      }
+      active[target.id] = true;
+
+      const visited = new Set(signal.visited);
+      visited.add(target.id);
+      if (target.type === "amp") {
+        queue.push({ id: target.id, pin: "OUT", level: nextLevel, visited });
+      } else if (target.type === "splitter") {
+        for (const pin of catalog.splitter.pins.filter((candidate) => /^OUT\d+$/.test(candidate))) {
+          queue.push({ id: target.id, pin, level: nextLevel, visited: new Set(visited) });
+        }
+      }
+    }
+  }
+
+  // A LED lights only when its anode is driven and its cathode shares ground
+  // with that same controller.
+  for (const led of allParts.filter((part) => part.type === "led")) {
+    for (const wire of wires(state).filter((candidate) => touches(candidate?.to, led.id, "A"))) {
+      const controller = partById(state, wire.from?.[0]);
+      if (!controller || !["arduino", "esp32"].includes(controller.type)) continue;
+      const grounded = wires(state).some((candidate) => joins(candidate, controller.id, "GND", led.id, "K"));
+      if (grounded && outputValue(outputs, controller, wire.from[1]) > 0) {
+        active[led.id] = true;
+        break;
+      }
+    }
+  }
+
+  return { levels, received, active, warnings: [...new Set(warnings)] };
+}
