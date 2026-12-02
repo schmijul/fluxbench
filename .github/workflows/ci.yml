@@ -1,0 +1,97 @@
+name: Fluxbench CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fluxbench-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '22.22.0'
+
+jobs:
+  verilator:
+    name: Verilator and Node tests
+    runs-on: ubuntu-24.04
+    container: debian:13.6-slim@sha256:d7e12182ce18b85b93007c1dedf31f2d29e01ccf3182cc4017c709b6259bc132
+    timeout-minutes: 12
+    steps:
+      - name: Install build tools and the pinned simulator
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git make g++ verilator=5.032-1+b2
+          verilator --version
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Require the simulator before running the suite
+        run: |
+          node --input-type=module -e 'import { fpgaStatus } from "./native/fpga/simulate.mjs"; const status = await fpgaStatus(); if (!status.available || status.toolVersion !== "5.032") { console.error(status); process.exitCode = 1; }'
+          node --test
+      - name: Run the bundled portable FIR project
+        run: node cli/fluxbench.mjs run dist/examples/fir.fluxbench.json --backend fpga
+
+  browser:
+    name: HDL and RF smoke (${{ matrix.browser }})
+    runs-on: ubuntu-24.04
+    container: debian:13.6-slim@sha256:d7e12182ce18b85b93007c1dedf31f2d29e01ccf3182cc4017c709b6259bc132
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    steps:
+      - name: Install build tools and the pinned simulator
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git make g++ python3 python3-venv verilator=5.032-1+b2
+          verilator --version
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Install pinned browser test tooling
+        run: |
+          python3 -m venv "$RUNNER_TEMP/fluxbench-browser"
+          "$RUNNER_TEMP/fluxbench-browser/bin/python" -m pip install -r tests/browser/requirements.txt
+          "$RUNNER_TEMP/fluxbench-browser/bin/python" -m playwright install --with-deps "${{ matrix.browser }}"
+      - name: Exercise a fresh project on desktop and mobile
+        run: |
+          "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/smoke.py --browser "${{ matrix.browser }}"
+
+  firmware-sil:
+    name: Arduino Uno firmware SIL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: arduino/setup-arduino-cli@b3cda96fddef6af6c56b4c5efb5c47e2357935db # v2.1.0
+        with:
+          version: 1.3.1
+      - name: Install the pinned AVR core and emulator
+        run: |
+          arduino-cli core update-index
+          arduino-cli core install arduino:avr@1.8.6
+          arduino-cli version
+          arduino-cli core list
+          npm ci --ignore-scripts --prefix native/sil
+      - name: Run real Python, C++, and wrong-pin firmware fixtures
+        env:
+          FLUXBENCH_RUN_SIL_INTEGRATION: '1'
+        run: node --test tests/sil/*.test.mjs
