@@ -17,8 +17,8 @@ node cli/fluxbench.mjs run dist/examples/fir.fluxbench.json --backend fpga
 ```
 
 The lab protocol fixture is
-`examples/lab/b206mini-i-pending.fluxbench.json`. Its synthetic image is an
-identity fixture and is visibly marked as not loadable. The fixture capture,
+`examples/lab/b206mini-i-pending.fluxbench.json`. Its synthetic image contains
+fixture identity data. The fixture capture,
 image manifest, preselected comparator ranges, equipment profile and capture
 bytes all live in `examples/lab/`. Run the fixture from the repository root.
 
@@ -39,14 +39,13 @@ That test verifies exact image identity, UHD 4.9-or-newer policy, an exclusive
 serial reservation, the commissioned loopback envelope, alignment, sample
 loss, gain/EVM limits, interruption recovery, release and a locally
 materialized capture artifact. It also exercises old-UHD, wrong-image,
-out-of-range attenuation and deliberate measurement failures. All numbers in
-this fixture are synthetic and are not publishable measurements.
+out-of-range attenuation and deliberate measurement failures. All values in
+this fixture are synthetic.
 
 ## Trust boundary
 
-A portable project can name inputs, a test-interface ID and a manifest. It
-cannot name a host, executable, arbitrary image path or shell fragment. Those
-are controlled by two operator-owned files:
+A portable project can name inputs, a test-interface ID and a manifest. Two
+operator-owned files control how it runs on the lab host.
 
 1. The local lab configuration selects an existing SSH alias and fixed worker
    executable.
@@ -63,8 +62,8 @@ always retain `physicalEvidence: "pending"`.
 
 ## Local configuration
 
-An operator configuration passed to `fluxbench run ... --lab-config` can look
-like this (use site-specific values; do not commit it):
+Pass the operator configuration to `fluxbench run` with `--lab-config`. Store
+the site-specific values in a private file.
 
 ```json
 {
@@ -85,7 +84,7 @@ The profile has the same v1 shape as
 commissioned serial, approved remote asset ID and RF settings, and sets
 `approval.physicalLoopback` to `true` only after bench review.
 
-Example invocation:
+Use the configuration to run a selected experiment.
 
 ```sh
 node cli/fluxbench.mjs run experiments/design.fluxbench.json \
@@ -93,9 +92,8 @@ node cli/fluxbench.mjs run experiments/design.fluxbench.json \
   --lab-config /secure/operator/lab.json
 ```
 
-Without an enabled local configuration, or when the rig is busy or does not
-match, the backend is `unavailable`; it does not silently substitute fixture
-data.
+The backend reports `unavailable` when the local configuration is disabled or
+when the rig is busy or mismatched.
 
 ## Remote worker configuration
 
@@ -104,7 +102,7 @@ must preserve standard input/output and forward `HUP`, `TERM` and `INT`. Set
 `FLUXBENCH_LAB_WORKER_CONFIG` in the worker service environment or install the
 configuration at `/etc/fluxbench/lab-worker.json`.
 
-A reduced configuration skeleton is:
+The worker configuration has the following structure.
 
 ```json
 {
@@ -152,16 +150,15 @@ A reduced configuration skeleton is:
 }
 ```
 
-The model name returned by UHD for this unit is configured separately as
-`uhdProduct`; the evidence identity is still the operator-inventoried
-`B206mini-i` and exact serial. This avoids treating a different discovered UHD
-product as the commissioned device.
+Set `uhdProduct` to the product name UHD returns for the commissioned unit.
+The worker checks it alongside the serial and records the operator-inventoried
+`B206mini-i` identity in the evidence.
 
 ## Capture harness contract
 
 The fixed capture executable receives one JSON document on standard input. It
-contains the verified device identity and the commissioned test settings. It
-must return one JSON document such as:
+contains the verified device identity and the commissioned test settings. The
+executable returns one JSON document with this structure.
 
 ```json
 {
@@ -194,23 +191,23 @@ actual `uhd_config_info` version and `uhd_find_devices` serial/product, hashes
 the selected image immediately before loading, and enforces the request timeout
 locally as well as in the caller.
 
-On success, error, timeout, cancellation, `HUP`, `TERM`, or `INT`, the worker
-loads the fixed known-good recovery image before releasing the serial. Recovery
-does not reuse the cancelled signal. If recovery or release fails, the result
-is an error and cannot become physical evidence. An uncatchable process or
-host failure can leave the lock directory behind; that is deliberately
-fail-closed. An operator must verify that no worker is alive, restore the
-known-good image and only then remove the specific stale serial lock.
+Once the candidate loader starts, the worker restores the known-good recovery
+image before releasing the serial. This covers success, error, timeout,
+cancellation, `HUP`, `TERM`, and `INT`. On POSIX, the worker signals the command
+process group before starting recovery. A recovery or release failure produces
+an error. A forced kill or host failure can leave the lock in place. Before
+removing a stale serial lock, verify the worker has exited and restore the
+known-good image.
 
 The worker records the requested image SHA-256, a digest of loader output,
 actual UHD version, actual serial/product, design build ID when the capture
 harness can read one, recovery evidence, alignment, lost samples, measurements
-and capture hashes. Acceptance ranges are hashed and commissioned before a
-candidate run; a project cannot widen them.
+and capture hashes. It enforces the acceptance ranges commissioned and hashed
+before the candidate run.
 
 ## Commissioning checklist
 
-Before changing physical status from pending:
+Complete the following checks on the physical bench.
 
 1. Inventory the exact B206mini-i serial and confirm the UHD-reported product.
 2. Install UHD 4.9 or newer and record the actual version.
@@ -224,6 +221,5 @@ Before changing physical status from pending:
 7. Archive the report and materialized capture artifacts with publishable rig
    metadata.
 
-Until those steps are performed on real equipment, the portable fixture and
-the independently passing local RTL result are the available evidence; neither
-is a physical B206mini-i pass.
+Physical B206mini-i evidence remains pending until these checks pass on the
+commissioned equipment.
