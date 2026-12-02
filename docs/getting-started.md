@@ -1,0 +1,42 @@
+# Getting started with Fluxbench
+
+## Open the workbench
+
+Clone or download the repository. Run this command from its root and open <http://localhost:8000>.
+
+```sh
+python3 -m http.server 8000 --directory dist
+```
+
+The browser loads the workbench directly. Drag a part from the component library to the canvas. Click an existing part to inspect its settings. To add a connection, choose **Connect cable**, then click its source and destination pins. **Connections** lists the wires and lets you remove them. **Save** stores the circuit in the current browser and origin.
+
+## Run the RF control demo
+
+1. On a fresh browser session, **RF Control** opens with an Arduino Uno wired to an RF amplifier. A USRP source feeds the amplifier and a two-way splitter.
+2. Select **Start simulation** and inspect the **Signal Monitor**. The Uno toggles D7 once per second. The splitter output rises to about 15.9 dBm when the amplifier is enabled.
+3. Stop the simulation, open **Connections** and click an **RF cable** entry. If you increase its length from 1 m to 5 m at 0.3 dB/m, the simulated signal drops by 1.2 dB while the amplifier is enabled.
+4. To change the switching rate, open **Code Editor**, choose the Uno and edit the two delays before restarting.
+
+![RF Control showing the Arduino, USRP, amplifier, splitter and live signal monitor](screenshots/signal-monitor.png)
+
+The RF panel displays power calculated from cable loss, gain and splitter loss. The Arduino and ESP32 preview runs a subset of sketch code for GPIO, delays and conditional logic.
+
+## Run the FPGA FIR demo
+
+Install **Node.js 22 or later**, **Verilator 5 or later**, GNU Make and a C++ compiler. Verify that `verilator --version` works in your terminal, then run the local workbench from the repository root.
+
+```sh
+npm start
+```
+
+1. Open the printed local URL. The default is <http://127.0.0.1:4174>.
+2. Choose **FPGA Studio → Load FIR demo**. Switch to **3D Workbench** to inspect I/Q Source → FPGA → Signal Monitor. The example also wires a push button into the FPGA and an LED to its output.
+3. Return to **FPGA Studio** and select **Run HDL**. The reference check should match **256 output samples across 262 captured cycles**, including the initial reset and tail cycles.
+4. Inspect the spectra below the results. At the demo clock of 1 MHz, the filter preserves the tone near 31.25 kHz and attenuates the tone at 375 kHz.
+5. Under **Inspect captured cycle**, select a cycle and click **Apply cycle to workbench**. Return to **3D Workbench** to see the captured GPIO output reflected in the LED.
+
+![The routed FPGA FIR demo with two I/Q cables and GPIO connections](screenshots/fpga-workbench.png)
+
+The browser-only server supports editing, wiring and previewing the existing GPIO/RF models. Use the URL from `npm start` for HDL compilation. If both servers are running, each origin has its own browser save.
+
+[Run your own HDL and I/Q](hdl-and-iq.md) · [Documentation index](README.md)

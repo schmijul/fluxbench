@@ -1,58 +1,39 @@
 # Fluxbench
 
-A dependency-free 3D electronics workbench for building virtual circuits, testing Arduino-style GPIO sketches, and exploring RF signal chains in the browser.
+Build and wire circuits in a 3D workbench. Run Arduino-style GPIO sketches, explore RF signal chains, and simulate Verilog or SystemVerilog blocks with recorded I/Q samples.
 
-![Fluxbench 3D workbench showing an Arduino Uno, USRP, RF amplifier, and splitter connected by virtual cables](docs/screenshots/workbench.png)
+[Getting started](docs/getting-started.md) · [HDL and I/Q guide](docs/hdl-and-iq.md) · [Documentation](docs/README.md) · [Roadmap](docs/roadmap.md)
+
+![Fluxbench 3D workbench showing the FIR data path, with an I/Q source feeding an FPGA and a signal monitor](docs/screenshots/fpga-workbench.png)
+
+<details>
+<summary>Watch the FIR demo</summary>
+
+![The real workbench opening the FIR editor, running Verilator and displaying the checked waveforms and spectra](docs/screenshots/fpga-demo.gif)
+
+</details>
 
 ## Run locally
 
-From the repository root, run the following command and open <http://localhost:8000>.
+The browser workbench uses native JavaScript modules and Canvas. Choose the runner for the experiment you want to run.
 
-```sh
-python3 -m http.server 8000 --directory dist
-```
+| Experiment | Requirements | Command |
+| --- | --- | --- |
+| 3D workbench, sketch preview and RF levels | Python 3 and a browser | `python3 -m http.server 8000 --directory dist` |
+| HDL simulation and I/Q plots | Node.js 22+, Verilator 5 with timing support, GNU Make and a C++ toolchain | `npm start` |
 
-The application uses native browser modules and Canvas. No package installation or build step is required.
+For the static workbench, open <http://localhost:8000>. To try the FIR, open <http://127.0.0.1:4174> after starting the local HDL runner.
 
-## Run the FPGA FIR demo
+1. Choose **FPGA Studio → Load FIR demo**. The project wires **I/Q Source → FPGA → Signal Monitor** and connects a button and LED to FPGA GPIO.
+2. Select **Run HDL**. Verilator builds the top module and runs the fixed testbench. The demo compares all 256 signed I/Q output pairs against an independent numerical FIR reference.
+3. Inspect the time traces, two-sided spectra and GPIO by cycle. To run your own design, import a `.v` or `.sv` file and load signed 16-bit I/Q data from CSV or little-endian sc16.
 
-Install Node.js 22 or later, Verilator 5 with timing support, GNU Make and a C++ toolchain. Start the optional local simulation server from the repository root.
+[![FIR result comparing input and output time traces and spectra, with 256 samples matched across 262 cycles](docs/screenshots/fpga-fir-results.png)](docs/hdl-and-iq.md)
 
-```sh
-node scripts/serve-fpga.mjs
-```
+## What the simulations cover
 
-1. Open <http://127.0.0.1:4174> and choose **FPGA Studio → Load FIR demo**. The circuit connects **I/Q Source → FPGA → Signal Monitor**.
-2. Select **Run HDL**. Verilator builds the selected Verilog/SystemVerilog top and executes the fixed testbench. The FIR reference check compares both signed I/Q lanes and reports the first mismatching cycle.
-3. Compare the time-domain plots and spectra to see the passband tone and the attenuated high-frequency tone. Inspect a cycle to see the FPGA GPIO levels. The example's button and LED demonstrate GPIO through the same virtual wiring.
-4. To run your own block, edit the HDL or load a `.v` or `.sv` file. Set the top module, clock, reset length, tail length and unconnected GPIO input mask. Import an I/Q capture into a wired source using signed 16-bit `i,q` CSV or interleaved little-endian `sc16`.
+- **Sketch preview** runs a documented Arduino-style subset and models digital GPIO. The built-in RF Control example toggles D7 to enable an amplifier.
+- **RF levels** use a matched scalar power model for transmit power, cable loss, gain and power splitting.
+- **FPGA simulation** verifies one HDL block at its declared ports. It supports a configurable clock, synchronous reset, I/Q streams and eight GPIO inputs and outputs. Physical timing, vendor IP and FPGA images require the corresponding device flow. Use the local runner with HDL you trust. [Architecture and port contract](docs/fpga-mvp.md)
 
-![FIR verification showing 256 matching output samples, GPIO inspection, time traces and I/Q spectra](docs/screenshots/fpga-fir-results.png)
-
-The functional test checks the source-level behavior of a single FPGA block at its declared ports. Clock frequency sets simulation time and the I/Q sample rate. Hardware timing, vendor IP and FPGA images require the corresponding device flow. Use the runner locally with HDL you trust. [Port definitions and architecture](docs/fpga-mvp.md)
-
-Run the numerical, circuit and backend tests from the repository root.
-
-```sh
-node --test
-```
-
-The native cases require Verilator on PATH. The test output reports skipped cases when it is unavailable.
-
-## Try the RF control demo
-
-1. Click **Start simulation**. The Arduino Uno toggles D7 once per second to enable and disable the RF amplifier. The signal monitor shows the amplifier output and power per splitter output.
-2. Open the connections panel and click an RF cable. Increasing its length from 1 m to 5 m at 0.3 dB/m adds 1.2 dB of loss.
-3. In the code editor, change both delays from 1000 to 250 milliseconds and restart the simulation. You can also load a local Arduino sketch for the selected board.
-
-![Fluxbench signal monitor displaying GPIO states and calculated RF power levels over time](docs/screenshots/signal-monitor.png)
-
-Drag components from the library, select the wiring tool, then click the source and destination pins. Select a component to edit its properties. Save stores the project in the current browser.
-
-## Simulation scope
-
-The Arduino Uno and ESP32 models execute a subset of Arduino sketch source, including digital GPIO, delays and conditionals. The USRP B200mini is a behavioral RF source and receiver. RF power calculations assume a matched signal chain. Results can help check control logic and cable budgets before a hardware test.
-
-## Roadmap
-
-The FPGA MVP supports recorded I/Q and source-level HDL tests. Additional board profiles and device-image validation are separate hardware workflows.
+Run `node --test` from the checkout. Install Verilator and put it on PATH to include the native simulation tests.
