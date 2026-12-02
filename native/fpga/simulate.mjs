@@ -1,0 +1,491 @@
+import { spawn } from "node:child_process";
+import { readFile, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const BACKEND = "verilator";
+const DEFAULT_TOP = "fluxbench_top";
+const DEFAULT_CLOCK_HZ = 1_000_000;
+const DEFAULT_RESET_CYCLES = 2;
+const DEFAULT_TAIL_CYCLES = 4;
+const DEFAULT_GPIO_MASK = 0;
+const MAX_SOURCE_BYTES = 256 * 1024;
+const MAX_PROCESS_OUTPUT = 1024 * 1024;
+const VERSION_TIMEOUT_MS = 10_000;
+const COMPILE_TIMEOUT_MS = 45_000;
+const SIMULATION_TIMEOUT_MS = 10_000;
+const TESTBENCH_PATH = fileURLToPath(new URL("./testbench.sv", import.meta.url));
+
+function errorResult(message, extra = []) {
+  return { status: "error", backend: BACKEND, diagnostics: [message, ...extra] };
+}
+
+function unavailableResult(message) {
+  return { status: "unavailable", backend: BACKEND, diagnostics: [message] };
+}
+
+function appendBounded(current, chunk) {
+  if (current.length >= MAX_PROCESS_OUTPUT) return current;
+  const remaining = MAX_PROCESS_OUTPUT - current.length;
+  return current + chunk.toString("utf8", 0, remaining);
+}
+
+function runProcess(command, args, { cwd, timeoutMs, signal } = {}) {
+  return new Promise((resolve) => {
+    let child;
+    let stdout = "";
+    let stderr = "";
+    let timedOut = false;
+    let aborted = false;
+    let settled = false;
+    let timer;
+    let killTimer;
+
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      clearTimeout(killTimer);
+      signal?.removeEventListener("abort", abort);
+      resolve({ stdout, stderr, timedOut, aborted, ...result });
+    };
+    const kill = (killSignal) => {
+      if (!child || child.exitCode != null) return;
+      try {
+        if (process.platform === "win32") child.kill(killSignal);
+        else process.kill(-child.pid, killSignal);
+      } catch {
+        child.kill(killSignal);
+      }
+    };
+    const terminate = () => {
+      kill("SIGTERM");
+      killTimer = setTimeout(() => kill("SIGKILL"), 1_000);
+      killTimer.unref();
+    };
+    const abort = () => {
+      aborted = true;
+      terminate();
+    };
+
+    if (signal?.aborted) {
+      aborted = true;
+      finish({ code: null, error: new Error("Operation was aborted before it started.") });
+      return;
+    }
+
+    try {
+      child = spawn(command, args, {
+        cwd,
+        detached: process.platform !== "win32",
+        shell: false,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+    } catch (error) {
+      finish({ code: null, error });
+      return;
+    }
+    child.stdout.on("data", (chunk) => { stdout = appendBounded(stdout, chunk); });
+    child.stderr.on("data", (chunk) => { stderr = appendBounded(stderr, chunk); });
+    child.on("error", (error) => finish({ code: null, error }));
+    child.on("close", (code, termSignal) => finish({ code, termSignal }));
+    signal?.addEventListener("abort", abort, { once: true });
+    timer = setTimeout(() => {
+      timedOut = true;
+      terminate();
+    }, timeoutMs);
+    timer.unref();
+  });
+}
+
+function parseVersion(output) {
+  return String(output).match(/\bVerilator\s+([0-9]+(?:\.[0-9A-Za-z_+.-]+)*)/i)?.[1] || null;
+}
+
+function verilatorExecutable(verilatorPath) {
+  if (verilatorPath == null) return "verilator";
+  if (typeof verilatorPath !== "string" || verilatorPath.length === 0 || verilatorPath.includes("\0")) {
+    throw new Error("verilatorPath must name a Verilator executable.");
+  }
+  return verilatorPath;
+}
+
+async function queryVersion(verilatorPath, signal) {
+  let executable;
+  try {
+    executable = verilatorExecutable(verilatorPath);
+  } catch (error) {
+    return { kind: "error", message: error.message };
+  }
+  const result = await runProcess(executable, ["--version"], {
+    timeoutMs: VERSION_TIMEOUT_MS,
+    signal,
+  });
+  if (result.aborted) return { kind: "cancelled" };
+  if (result.error?.code === "ENOENT") return { kind: "missing" };
+  if (result.timedOut) return { kind: "error", message: "Timed out while querying the Verilator version." };
+  if (result.error || result.code !== 0) {
+    return { kind: "error", message: "Could not execute Verilator to query its version." };
+  }
+  const version = parseVersion(`${result.stdout}\n${result.stderr}`);
+  if (!version) return { kind: "error", message: "The configured executable is not a recognized Verilator compiler." };
+  if (Number.parseInt(version, 10) < 5) {
+    return {
+      kind: "unsupported",
+      version,
+      message: `Verilator 5 or newer is required for timed FPGA simulation; found ${version}.`,
+    };
+  }
+  return { kind: "ok", executable, version };
+}
+
+function integerInRange(value, name, minimum, maximum, fallback) {
+  const actual = value == null ? fallback : value;
+  if (!Number.isSafeInteger(actual) || actual < minimum || actual > maximum) {
+    throw new Error(`${name} must be an integer from ${minimum} to ${maximum}.`);
+  }
+  return actual;
+}
+
+function stripComments(source) {
+  let result = "";
+  let index = 0;
+  let quote = null;
+  while (index < source.length) {
+    const character = source[index];
+    const next = source[index + 1];
+    if (quote) {
+      result += character;
+      if (character === "\\") {
+        result += next || "";
+        index += 2;
+        continue;
+      }
+      if (character === quote) quote = null;
+      index += 1;
+      continue;
+    }
+    if (character === '"') {
+      quote = character;
+      result += character;
+      index += 1;
+      continue;
+    }
+    if (character === "/" && next === "/") {
+      result += "  ";
+      index += 2;
+      while (index < source.length && source[index] !== "\n") {
+        result += " ";
+        index += 1;
+      }
+      continue;
+    }
+    if (character === "/" && next === "*") {
+      result += "  ";
+      index += 2;
+      while (index < source.length && !(source[index] === "*" && source[index + 1] === "/")) {
+        result += source[index] === "\n" ? "\n" : " ";
+        index += 1;
+      }
+      if (index < source.length) {
+        result += "  ";
+        index += 2;
+      }
+      continue;
+    }
+    result += character;
+    index += 1;
+  }
+  return result;
+}
+
+function maskStrings(source) {
+  let result = "";
+  let index = 0;
+  let quote = false;
+  while (index < source.length) {
+    const character = source[index];
+    if (quote) {
+      if (character === "\\") {
+        result += "  ";
+        index += 2;
+        continue;
+      }
+      if (character === '"') quote = false;
+      result += character === "\n" ? "\n" : " ";
+      index += 1;
+      continue;
+    }
+    if (character === '"') {
+      quote = true;
+      result += " ";
+    } else {
+      result += character;
+    }
+    index += 1;
+  }
+  return result;
+}
+
+function rejectUnsupportedSource(source) {
+  const withoutComments = stripComments(source);
+  const code = maskStrings(withoutComments);
+  if (/`\s*include\b/.test(code)) {
+    throw new Error("HDL `include directives are not supported; provide all modules in source.");
+  }
+  if (/\b(?:import|export)\s*"DPI(?:-C)?"/i.test(withoutComments)) {
+    throw new Error("HDL DPI imports and exports are not supported.");
+  }
+  const unsafeTask = code.match(/\$(?:system|fopen|fclose|fflush|fread|fwrite|fscanf|readmemh|readmemb|writememh|writememb|display|write|monitor|strobe|finish|stop|fatal|error|warning|info|dumpfile|dumpvars|dumpon|dumpoff|dumpall|dumplimit)\b/i);
+  if (unsafeTask) {
+    throw new Error(`HDL system task ${unsafeTask[0]} is not supported.`);
+  }
+}
+
+function validateRequest(request) {
+  if (!request || typeof request !== "object" || Array.isArray(request)) {
+    throw new Error("The FPGA simulation request must be an object.");
+  }
+  if (typeof request.source !== "string" || request.source.trim().length === 0) {
+    throw new Error("source must be a non-empty Verilog or SystemVerilog buffer.");
+  }
+  if (Buffer.byteLength(request.source, "utf8") > MAX_SOURCE_BYTES) {
+    throw new Error(`source must not exceed ${MAX_SOURCE_BYTES} bytes.`);
+  }
+  rejectUnsupportedSource(request.source);
+  const top = request.top == null ? DEFAULT_TOP : request.top;
+  if (typeof top !== "string" || !/^[A-Za-z_][A-Za-z0-9_$]*$/.test(top)) {
+    throw new Error("top must be a valid simple Verilog module name.");
+  }
+  const clockHz = integerInRange(request.clockHz, "clockHz", 1_000, 200_000_000, DEFAULT_CLOCK_HZ);
+  const resetCycles = integerInRange(request.resetCycles, "resetCycles", 1, 64, DEFAULT_RESET_CYCLES);
+  const tailCycles = integerInRange(request.tailCycles, "tailCycles", 0, 256, DEFAULT_TAIL_CYCLES);
+  const gpioMask = integerInRange(request.gpioMask, "gpioMask", 0, 255, DEFAULT_GPIO_MASK);
+  const samples = request.samples == null ? [] : request.samples;
+  if (!Array.isArray(samples) || samples.length > 8192) {
+    throw new Error("samples must be an array containing at most 8192 I/Q pairs.");
+  }
+  const normalizedSamples = samples.map((sample, sampleIndex) => {
+    if (!Array.isArray(sample) || sample.length !== 2) {
+      throw new Error(`samples[${sampleIndex}] must be a signed 16-bit [I,Q] pair.`);
+    }
+    return sample.map((value, valueIndex) => {
+      if (!Number.isInteger(value) || value < -32768 || value > 32767) {
+        const label = valueIndex === 0 ? "I" : "Q";
+        throw new Error(`samples[${sampleIndex}][${label}] must be a signed 16-bit integer.`);
+      }
+      return value;
+    });
+  });
+  return {
+    source: request.source,
+    top,
+    clockHz,
+    resetCycles,
+    tailCycles,
+    gpioMask,
+    samples: normalizedSamples,
+  };
+}
+
+function inputCycles(request) {
+  const cycles = [];
+  for (let cycle = 0; cycle < request.resetCycles; cycle += 1) {
+    cycles.push({ reset: true, input: null });
+  }
+  for (const sample of request.samples) cycles.push({ reset: false, input: sample });
+  for (let cycle = 0; cycle < request.tailCycles; cycle += 1) {
+    cycles.push({ reset: false, input: null });
+  }
+  return cycles;
+}
+
+function vectorText(cycles, gpioMask) {
+  return `${cycles.map(({ reset, input }) => [
+    reset ? 1 : 0,
+    input ? 1 : 0,
+    input?.[0] ?? 0,
+    input?.[1] ?? 0,
+    gpioMask,
+  ].join(" ")).join("\n")}\n`;
+}
+
+function stableDiagnostics(output, privateDirectory) {
+  const escaped = privateDirectory.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const privatePath = new RegExp(escaped, "g");
+  const lines = String(output)
+    .replace(privatePath, "<temporary-fpga-run>")
+    .split(/\r?\n/)
+    .map((line) => line.trimEnd())
+    .filter((line) => line && !/^make: (?:Entering|Leaving) directory/.test(line));
+  const limited = lines.slice(0, 50).map((line) => line.slice(0, 2000));
+  if (lines.length > limited.length) limited.push("Additional Verilator diagnostics were omitted.");
+  return limited;
+}
+
+function parseCycles(stdout, expectedCycles, gpioMask) {
+  const records = [];
+  let protocolError = null;
+  for (const line of stdout.split(/\r?\n/)) {
+    if (line.startsWith("FLUXBENCH_ERROR ")) {
+      protocolError = `The fixed testbench reported: ${line.slice("FLUXBENCH_ERROR ".length)}.`;
+      continue;
+    }
+    if (!line.startsWith("FLUXBENCH ")) continue;
+    const fields = line.slice("FLUXBENCH ".length).trim().split(/\s+/).map(Number);
+    if (fields.length !== 9 || fields.some((value) => !Number.isSafeInteger(value))) {
+      protocolError = "Verilator produced a malformed FPGA cycle record.";
+      continue;
+    }
+    const [cycle, reset, inputValid, inputI, inputQ, outputValid, outputI, outputQ, gpioOut] = fields;
+    const expected = expectedCycles[records.length];
+    if (
+      !expected || cycle !== records.length || reset !== Number(expected.reset) ||
+      inputValid !== Number(expected.input !== null) ||
+      (expected.input && (inputI !== expected.input[0] || inputQ !== expected.input[1])) ||
+      ![0, 1].includes(outputValid) || gpioOut < 0 || gpioOut > 255
+    ) {
+      protocolError = "Verilator produced an inconsistent FPGA cycle record.";
+      continue;
+    }
+    records.push({
+      cycle,
+      reset: Boolean(reset),
+      input: expected.input,
+      output: outputValid ? [outputI, outputQ] : null,
+      gpioIn: gpioMask,
+      gpioOut,
+    });
+  }
+  if (protocolError) throw new Error(protocolError);
+  if (records.length !== expectedCycles.length) {
+    throw new Error(`Verilator returned ${records.length} cycle records; expected ${expectedCycles.length}.`);
+  }
+  return records;
+}
+
+export async function fpgaStatus({ verilatorPath } = {}) {
+  const version = await queryVersion(verilatorPath);
+  if (version.kind === "missing") {
+    return {
+      backend: BACKEND,
+      available: false,
+      diagnostics: ["Verilator was not found. Install it or ensure the verilator executable is on PATH."],
+    };
+  }
+  if (version.kind === "unsupported") {
+    return {
+      backend: BACKEND,
+      available: false,
+      toolVersion: version.version,
+      diagnostics: [version.message],
+    };
+  }
+  if (version.kind !== "ok") {
+    return {
+      backend: BACKEND,
+      available: false,
+      diagnostics: [version.message || "Verilator is unavailable."],
+    };
+  }
+  return {
+    backend: BACKEND,
+    available: true,
+    toolVersion: version.version,
+    diagnostics: [`Verilator ${version.version} is available.`],
+  };
+}
+
+export async function simulateFpga(request, { signal, verilatorPath } = {}) {
+  let validated;
+  try {
+    validated = validateRequest(request);
+  } catch (error) {
+    return errorResult(error instanceof Error ? error.message : String(error));
+  }
+
+  const version = await queryVersion(verilatorPath, signal);
+  if (version.kind === "missing") {
+    return unavailableResult("Verilator was not found. Install it or ensure the verilator executable is on PATH.");
+  }
+  if (version.kind === "unsupported") return unavailableResult(version.message);
+  if (version.kind === "cancelled") return errorResult("FPGA simulation was cancelled.");
+  if (version.kind !== "ok") return errorResult(version.message || "Verilator is unavailable.");
+
+  let privateDirectory;
+  try {
+    privateDirectory = await mkdtemp(path.join(tmpdir(), "fluxbench-fpga-"));
+    const buildDirectory = path.join(privateDirectory, "obj_dir");
+    await mkdir(buildDirectory, { mode: 0o700 });
+    await Promise.all([
+      writeFile(path.join(privateDirectory, "source.sv"), validated.source, { encoding: "utf8", mode: 0o600 }),
+      writeFile(path.join(privateDirectory, "testbench.sv"), await readFile(TESTBENCH_PATH), { mode: 0o600 }),
+    ]);
+    const expectedCycles = inputCycles(validated);
+    await writeFile(path.join(privateDirectory, "vectors.txt"), vectorText(expectedCycles, validated.gpioMask), {
+      encoding: "utf8",
+      mode: 0o600,
+    });
+    const clockPeriodPs = Math.round(1_000_000_000_000 / validated.clockHz);
+    const compile = await runProcess(version.executable, [
+      "--binary",
+      "--timing",
+      "--language", "1800-2017",
+      "--Wall",
+      "--Wno-fatal",
+      "--no-relative-includes",
+      "--top-module", "fluxbench_tb",
+      "--Mdir", "obj_dir",
+      "-o", "fluxbench-sim",
+      `-DFLUXBENCH_DUT=${validated.top}`,
+      `-GCLOCK_PERIOD_PS=${clockPeriodPs}`,
+      "source.sv",
+      "testbench.sv",
+    ], {
+      cwd: privateDirectory,
+      timeoutMs: COMPILE_TIMEOUT_MS,
+      signal,
+    });
+    if (compile.aborted) return errorResult("FPGA simulation was cancelled during compilation.");
+    if (compile.timedOut) return errorResult(`Verilator compilation exceeded ${COMPILE_TIMEOUT_MS} ms.`);
+    if (compile.error || compile.code !== 0) {
+      const diagnostics = stableDiagnostics(`${compile.stdout}\n${compile.stderr}`, privateDirectory);
+      return errorResult("Verilator compilation failed.", diagnostics);
+    }
+
+    const executable = path.join(buildDirectory, "fluxbench-sim");
+    const simulation = await runProcess(executable, [], {
+      cwd: privateDirectory,
+      timeoutMs: SIMULATION_TIMEOUT_MS,
+      signal,
+    });
+    if (simulation.aborted) return errorResult("FPGA simulation was cancelled while running.");
+    if (simulation.timedOut) return errorResult(`FPGA simulation exceeded ${SIMULATION_TIMEOUT_MS} ms.`);
+    if (simulation.error || simulation.code !== 0) {
+      const diagnostics = stableDiagnostics(`${simulation.stdout}\n${simulation.stderr}`, privateDirectory)
+        .filter((line) => !line.startsWith("FLUXBENCH "));
+      return errorResult("The compiled FPGA simulation failed.", diagnostics);
+    }
+    let cycles;
+    try {
+      cycles = parseCycles(simulation.stdout, expectedCycles, validated.gpioMask);
+    } catch (error) {
+      return errorResult(error instanceof Error ? error.message : String(error));
+    }
+    const compilerDiagnostics = stableDiagnostics(`${compile.stdout}\n${compile.stderr}`, privateDirectory)
+      .filter((line) => line.startsWith("%Warning"));
+    return {
+      status: "ok",
+      backend: BACKEND,
+      toolVersion: version.version,
+      clockHz: validated.clockHz,
+      cycles,
+      diagnostics: compilerDiagnostics,
+    };
+  } catch (error) {
+    return errorResult(error instanceof Error ? error.message : String(error));
+  } finally {
+    if (privateDirectory) await rm(privateDirectory, { recursive: true, force: true }).catch(() => {});
+  }
+}

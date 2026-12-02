@@ -1,7 +1,9 @@
 import {catalog,demo,solve,connectionError,readInput} from './data.js';
 import {createScene} from './scene.js';
 import {mountLibrary} from './library.js';
-import {compileSketch} from './runtime.js';
+import {compileSketch, DEFAULT_SKETCH} from './runtime.js';
+import {createFirExample} from './fpga/example.js';
+import {mountFpgaPanel} from './fpga/panel.js';
 
 const $=id=>document.getElementById(id);
 const paths={
@@ -15,38 +17,150 @@ state.selected=null;
 let running=false,tab='links',tool='select',pending=null,clock=0,machines={},outputs={},history={},result=solve(state,{}),timer=0,lastTime=0,toastTimer;
 const part=id=>state.parts.find(p=>p.id===id);
 const boards=()=>state.parts.filter(p=>['arduino','esp32'].includes(p.type));
-const scripts=state.scripts||(state.scripts={});
+let scripts=state.scripts||(state.scripts={});
+const fpgaOutputs = {};
+let fpgaPanel;
+let savedSignature = projectSignature();
+let fitOnWorkbench = false;
+
+function projectSignature() {
+  const {selected, ...project} = state;
+  return JSON.stringify(project);
+}
+
+function circuitOutputs() {
+  return {...outputs, ...fpgaOutputs};
+}
+
+function showFpgaOutputs(id, mask) {
+  if (mask === null) delete fpgaOutputs[id];
+  else {
+    fpgaOutputs[id] = Object.fromEntries(
+      Array.from({length: 8}, (_, bit) => ['GPIO_OUT' + bit, (mask >> bit) & 1])
+    );
+  }
+  result = solve(state, circuitOutputs());
+  paint();
+  if (tab === 'signals') renderPanel();
+}
+
+async function loadFirExample() {
+  if (savedSignature !== projectSignature() &&
+      !window.confirm('Replace the current unsaved circuit with the FIR demo?')) return false;
+  const response = await fetch(new URL('./examples/fir.sv', import.meta.url));
+  if (!response.ok) throw new Error('The bundled FIR source could not be opened.');
+  const next = createFirExample(await response.text());
+  invalidate();
+  state = next;
+  scripts = state.scripts ||= {};
+  savedSignature = projectSignature();
+  fitOnWorkbench = true;
+  refresh();
+  return true;
+}
+
 function note(msg){const h=$('hint');h.textContent=msg;h.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>h.hidden=true,3400)}
-function invalidate(){if(running)stop();result=solve(state,outputs);history={}}
+function invalidate(){
+  if (running) stop();
+  fpgaPanel?.invalidate();
+  for (const id of Object.keys(fpgaOutputs)) delete fpgaOutputs[id];
+  result = solve(state, circuitOutputs());
+  history = {};
+}
 function add(type,x,y){if(!catalog[type])return;invalidate();const id=type+'-'+Date.now().toString(36);state.parts.push({type,id,x:x??(state.parts.reduce((sum,p)=>sum+p.x,0)/Math.max(1,state.parts.length)+Math.random()*44-22),y:y??(state.parts.reduce((sum,p)=>sum+p.y,0)/Math.max(1,state.parts.length)+Math.random()*44-22),props:{...catalog[type].props}});state.selected=id;refresh();$('library').classList.remove('open');note(catalog[type].name+' added')}
 function select(id){state.selected=id;refresh()}
 function pin(id,name){if(tool!=='wire')return;if(!pending){pending=[id,name];note(name+' selected · Click the destination pin');return}const to=[id,name],from=pending;pending=null;const err=connectionError(state,from,to);if(err){note(err);return}invalidate();state.wires.push({from,to,color:colorFor(from,to)});refresh();note('Connection added')}
 function isRF(w){return ['usrp','amp','splitter'].includes(part(w.from[0])?.type)&&/^(TX|OUT[12]?)$/.test(w.from[1])}
-function colorFor(a,b){return [a[1],b[1]].includes('GND')?'#494657':(/TX|RX|IN|OUT/.test(a[1])&&!/^D/.test(a[1]))?'#9a75dd':'#e8994e'}
+function isIQ(wire) { return wire.from[1] === 'IQ_OUT'; }
+function colorFor(from,to) {
+  if ([from[1],to[1]].includes('GND') || from[1] === 'K' || to[1] === 'K') return '#494657';
+  if (isIQ({from,to})) return '#18a8af';
+  return isRF({from,to}) ? '#9a75dd' : '#e8994e';
+}
 const scene=createScene($('canvas'),{onSelect:select,onMove:(id,x,y)=>{const p=part(id);if(p){p.x=x;p.y=y;paint()}},onPin:pin,onAdd:add,onZoom:n=>$('zoom').textContent=Math.round(n)+' %'});
 function paint(){scene.render({...state,active:result.active})}
-function refresh(){result=solve(state,outputs);paint();$('count').textContent=state.parts.length+' components';$('linkcount').textContent=state.wires.length;inspector();renderPanel();boardMenu()}
+function refresh(){
+  result = solve(state, circuitOutputs());
+  paint();
+  $('projectTitle').textContent = state.name || 'RF Control';
+  $('count').textContent = state.parts.length + ' components';
+  $('linkcount').textContent = state.wires.length;
+  inspector();
+  renderPanel();
+  boardMenu();
+  fpgaPanel?.refresh();
+}
 function boardMenu(){const last=$('board').value;$('board').replaceChildren(...boards().map(p=>new Option(catalog[p.type].name+' · '+(state.parts.indexOf(p)+1),p.id)));if(part(last))$('board').value=last;showCode()}
-function showCode(){const id=$('board').value;$('code').value=id?(scripts[id]??(part(id).type==='arduino'?state.code:defaultEsp())):'';$('code').disabled=!id}
+function sketchFor(board) {
+  return scripts[board.id] ?? (board.type === 'arduino' ? (state.code || DEFAULT_SKETCH) : defaultEsp());
+}
+function showCode() {
+  const board = part($('board').value);
+  $('code').value = board ? sketchFor(board) : '';
+  $('code').disabled = !board;
+}
 function inspector(){const p=part(state.selected),box=$('inspector');box.hidden=!p||tool!=='select';if(box.hidden)return;box.replaceChildren();const h=document.createElement('h3');h.textContent=catalog[p.type].name;box.append(h);const close=document.createElement('button');close.className='close';close.textContent='×';close.setAttribute('aria-label','Close properties');close.onclick=()=>select(null);box.append(close);const desc=document.createElement('p');desc.textContent=catalog[p.type].description;box.append(desc);
- for(const [k,v] of Object.entries({...catalog[p.type].props,...p.props})){if(typeof v!=='number')continue;const label=document.createElement('label');label.textContent=({voltage:'Voltage (V)',clockMHz:'Clock (MHz)',frequencyHz:'Frequency (Hz)',bandwidthHz:'Bandwidth (Hz)',txPower:'Transmit power (dBm)',gain:'Gain (dB)',attenuation:'Attenuation (dB)',enabled:'Enabled with EN disconnected (0/1)',pressed:'Pressed (0/1)',outputs:'Outputs',insertionLoss:'Insertion loss (dB)',forwardVoltage:'Forward voltage (V)',currentMA:'Rated current (mA)'})[k]??k;const input=document.createElement('input');input.type='number';input.step='any';input.disabled=['clockMHz','voltage','outputs','currentMA','forwardVoltage','frequencyHz','bandwidthHz'].includes(k);input.value=v;input.onchange=()=>{if(!Number.isFinite(input.valueAsNumber)){input.value=v;return}p.props[k]=input.valueAsNumber;refresh()};label.append(input);box.append(label)}
+ if (['fpga', 'iqSource', 'iqMonitor'].includes(p.type)) {
+   const open = document.createElement('button');
+   open.className = 'secondary';
+   open.textContent = {fpga: 'Edit HDL', iqSource: 'Open I/Q settings', iqMonitor: 'View I/Q signals'}[p.type];
+   open.onclick = () => {
+     setView('fpga');
+     const boardId = p.type === 'fpga' ? p.id : state.wires.find(wire =>
+       p.type === 'iqSource'
+         ? wire.from[0] === p.id && wire.to[1] === 'IQ_IN'
+         : wire.to[0] === p.id && wire.from[1] === 'IQ_OUT'
+     )?.[p.type === 'iqSource' ? 'to' : 'from'][0];
+     fpgaPanel.activate(boardId);
+   };
+   box.append(open);
+ }
+ for(const [k,v] of Object.entries({...catalog[p.type].props,...p.props})){if(typeof v!=='number'||p.type==='fpga')continue;const label=document.createElement('label');label.textContent=({voltage:'Voltage (V)',clockMHz:'Clock (MHz)',frequencyHz:'Frequency (Hz)',bandwidthHz:'Bandwidth (Hz)',txPower:'Transmit power (dBm)',gain:'Gain (dB)',attenuation:'Attenuation (dB)',enabled:'Enabled with EN disconnected (0/1)',pressed:'Pressed (0/1)',outputs:'Outputs',insertionLoss:'Insertion loss (dB)',forwardVoltage:'Forward voltage (V)',currentMA:'Rated current (mA)'})[k]??k;const input=document.createElement('input');input.type='number';input.step='any';input.disabled=['clockMHz','voltage','outputs','currentMA','forwardVoltage','frequencyHz','bandwidthHz'].includes(k);input.value=v;input.onchange=()=>{if(!Number.isFinite(input.valueAsNumber)){input.value=v;return}if(p.type==='button')invalidate();p.props[k]=input.valueAsNumber;refresh()};label.append(input);box.append(label)}
  const del=document.createElement('button');del.className='remove';del.textContent='Remove component';del.onclick=()=>{invalidate();state.parts=state.parts.filter(x=>x!==p);state.wires=state.wires.filter(w=>w.from[0]!==p.id&&w.to[0]!==p.id);delete scripts[p.id];select(null)};box.append(del)}
 function endpoint([id,pin]){const p=part(id);return escapeHTML(p?catalog[p.type].name:'?')+' <span class="pin">'+escapeHTML(pin)+'</span>'}
-function renderPanel(){const panel=$('panel');if(tab==='links'){panel.innerHTML='<table><thead><tr><th>Cable</th><th>From</th><th>To</th><th class="delcol"></th></tr></thead><tbody>'+state.wires.map((w,i)=>'<tr><td><i class="wirechip" style="background:'+(/^#[0-9a-f]{3,8}$/i.test(w.color)?w.color:'#80728e')+'"></i>'+(isRF(w)?'<button class="wireedit" data-editwire="'+i+'" title="Edit cable length and attenuation">RF cable</button>':w.from[1]==='GND'?'Ground':'GPIO')+'</td><td>'+endpoint(w.from)+'</td><td>'+endpoint(w.to)+'</td><td><button class="delete" data-wire="'+i+'" aria-label="Remove connection">×</button></td></tr>').join('')+'</tbody></table>';return}
+function renderPanel(){const panel=$('panel');if(tab==='links'){panel.innerHTML='<table><thead><tr><th>Cable</th><th>From</th><th>To</th><th class="delcol"></th></tr></thead><tbody>'+state.wires.map((w,i)=>'<tr><td><i class="wirechip" style="background:'+(/^#[0-9a-f]{3,8}$/i.test(w.color)?w.color:'#80728e')+'"></i>'+(isRF(w)?'<button class="wireedit" data-editwire="'+i+'" title="Edit cable length and attenuation">RF cable</button>':isIQ(w)?'I/Q stream':w.from[1]==='GND'||w.to[1]==='GND'?'Ground':'GPIO')+'</td><td>'+endpoint(w.from)+'</td><td>'+endpoint(w.to)+'</td><td><button class="delete" data-wire="'+i+'" aria-label="Remove connection">×</button></td></tr>').join('')+'</tbody></table>';return}
  const traces=signalRows();panel.innerHTML='<table><thead><tr><th>Signal</th><th>Value</th><th>History · 10 s</th></tr></thead><tbody>'+traces.map(([k,v,unit])=>'<tr><td>'+escapeHTML(k)+'</td><td>'+ (v==null?'—':unit==='GPIO'?(v?'HIGH':'LOW'):v.toFixed(1)+' dBm')+'</td><td>'+spark(history[k]||[])+'</td></tr>').join('')+'</tbody></table>'+result.warnings.map(w=>'<div class="empty">'+escapeHTML(w)+'</div>').join('')}
-function signalRows(){const rows=[];for(const p of state.parts){if(['usrp','amp','splitter','antenna'].includes(p.type))rows.push([catalog[p.type].name+' #'+(state.parts.indexOf(p)+1)+(p.type==='usrp'?' · TX':p.type==='splitter'?' · per output':''),running?result.levels[p.id]:null,'RF']);if(p.type==='usrp'&&state.wires.some(w=>w.to[0]===p.id&&w.to[1]==='RX'))rows.push([catalog[p.type].name+' #'+(state.parts.indexOf(p)+1)+' · RX',running?(result.received?.[p.id]??null):null,'RF']);for(const [k,v] of Object.entries(outputs[p.id]||{}))rows.push([catalog[p.type].name+' #'+(state.parts.indexOf(p)+1)+' · D'+k,v,'GPIO'])}return rows}
+function signalRows(){const rows=[];for(const p of state.parts){if(['usrp','amp','splitter','antenna'].includes(p.type))rows.push([catalog[p.type].name+' #'+(state.parts.indexOf(p)+1)+(p.type==='usrp'?' · TX':p.type==='splitter'?' · per output':''),running?result.levels[p.id]:null,'RF']);if(p.type==='usrp'&&state.wires.some(w=>w.to[0]===p.id&&w.to[1]==='RX'))rows.push([catalog[p.type].name+' #'+(state.parts.indexOf(p)+1)+' · RX',running?(result.received?.[p.id]??null):null,'RF']);for(const [k,v] of Object.entries(circuitOutputs()[p.id]||{}))rows.push([catalog[p.type].name+' #'+(state.parts.indexOf(p)+1)+' · '+(p.type==='fpga'?k:(p.type==='esp32'?'GPIO':'D')+k),v,'GPIO'])}return rows}
 function spark(arr){const nums=arr.filter(v=>v!==null),lo=Math.min(0,...nums),hi=Math.max(1,...nums);let cmd='',gap=true;arr.forEach((v,i)=>{if(v==null){gap=true;return}cmd+=(gap?'M':'L')+(i*1.5)+' '+(17-(v-lo)/(hi-lo)*13)+' ';gap=false});return '<svg width="150" height="20" viewBox="0 0 150 20"><path d="M0 18h150" stroke="#e9e5f1"/><path d="'+cmd+'" stroke="#8256c8" stroke-width="1.8" fill="none"/></svg>'}
-function stop(){running=false;clearInterval(timer);outputs={};$('status').innerHTML='<em></em>Ready';$('run').innerHTML='<i data-icon="play"></i><span>Start simulation</span>';$('footstatus').textContent='Simulation ready';icons();result=solve(state,outputs);paint();renderPanel()}
-function tick(ms){clock+=ms;for(const p of boards())outputs[p.id]=machines[p.id].advance(ms,n=>readInput(state,p.id,n));result=solve(state,outputs);for(const [k,v] of signalRows()){(history[k]??=[]).push(v);if(history[k].length>100)history[k].shift()}$('footstatus').textContent='Simulation time '+(clock/1000).toFixed(1)+' s';paint();if(tab==='signals')renderPanel()}
-function start(){try{machines={};for(const p of boards()){const code=scripts[p.id]??(p.type==='arduino'?state.code:defaultEsp());try{machines[p.id]=compileSketch(code)}catch(e){setView(true);$('board').value=p.id;showCode();throw e}}clock=0;outputs={};history={};running=true;tick(0);$('run').innerHTML='<i data-icon="stop"></i><span>Stop</span>';$('status').innerHTML='<em></em>Running';icons();setPanel('signals');lastTime=performance.now();timer=setInterval(()=>{const now=performance.now();try{tick(Math.round(now-lastTime));lastTime=now}catch(e){stop();$('codeinfo').textContent=e.message;setView(true)}},100)}catch(e){stop();$('codeinfo').textContent=e.message;setView(true)}}
+function stop(){running=false;clearInterval(timer);outputs={};$('status').innerHTML='<em></em>Ready';$('run').innerHTML='<i data-icon="play"></i><span>Start simulation</span>';$('footstatus').textContent='Simulation ready';icons();result=solve(state,circuitOutputs());paint();renderPanel()}
+function tick(ms){clock+=ms;for(const p of boards())outputs[p.id]=machines[p.id].advance(ms,n=>readInput(state,p.id,n));result=solve(state,circuitOutputs());for(const [k,v] of signalRows()){(history[k]??=[]).push(v);if(history[k].length>100)history[k].shift()}$('footstatus').textContent='Simulation time '+(clock/1000).toFixed(1)+' s';paint();if(tab==='signals')renderPanel()}
+function start(){try{machines={};for(const p of boards()){const code=sketchFor(p);try{machines[p.id]=compileSketch(code)}catch(e){setView(true);$('board').value=p.id;showCode();throw e}}clock=0;outputs={};history={};running=true;tick(0);$('run').innerHTML='<i data-icon="stop"></i><span>Stop</span>';$('status').innerHTML='<em></em>Running';icons();setPanel('signals');lastTime=performance.now();timer=setInterval(()=>{const now=performance.now();try{tick(Math.round(now-lastTime));lastTime=now}catch(e){stop();$('codeinfo').textContent=e.message;setView(true)}},100)}catch(e){stop();$('codeinfo').textContent=e.message;setView(true)}}
 function editCable(index){
  const wire=state.wires[index],modal=$('wireDialog');if(!wire||!isRF(wire))return;
  $('lengthM').value=wire.lengthM??1;$('lossPerM').value=wire.lossPerM??0.3;
  $('wireForm').onsubmit=e=>{e.preventDefault();wire.lengthM=$('lengthM').valueAsNumber;wire.lossPerM=$('lossPerM').valueAsNumber;modal.close();refresh()};modal.showModal()
 }
 function defaultEsp(){return 'void setup() {\n  pinMode(2, OUTPUT);\n}\n\nvoid loop() {\n  digitalWrite(2, HIGH);\n  delay(500);\n  digitalWrite(2, LOW);\n  delay(500);\n}'}
-function setView(code){$('workarea').hidden=code;$('editor').hidden=!code;$('viewBench').classList.toggle('current',!code);$('viewCode').classList.toggle('current',code);if(!code)requestAnimationFrame(paint)}
+function setView(requested) {
+  const view = requested === true ? 'sketch' : requested === false ? 'workbench' : requested;
+  if (view === 'fpga' && running) stop();
+  $('workarea').hidden = view !== 'workbench';
+  $('editor').hidden = view !== 'sketch';
+  $('fpgaPanel').hidden = view !== 'fpga';
+  $('console').hidden = view === 'fpga';
+  $('run').hidden = view === 'fpga';
+  for (const [tabId, kind] of [['viewBench','workbench'], ['viewCode','sketch'], ['viewFpga','fpga']]) {
+    $(tabId).classList.toggle('current', view === kind);
+    $(tabId).setAttribute('aria-pressed', String(view === kind));
+  }
+  if (view === 'fpga') fpgaPanel.activate();
+  if (view === 'workbench') requestAnimationFrame(() => {
+    paint();
+    if (fitOnWorkbench) {
+      scene.fit();
+      fitOnWorkbench = false;
+    }
+  });
+}
 function setPanel(key){tab=key;$('panel').hidden=false;document.querySelectorAll('[data-panel]').forEach(b=>b.classList.toggle('current',b.dataset.panel===key));renderPanel()}
 function setTool(key){tool=key;pending=null;scene.setTool(key);document.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('on',b.dataset.tool===key));inspector();if(key==='wire')note('Click the source pin, then the destination pin')}
-mountLibrary($('library'),add);$('libraryToggle').onclick=()=>$('library').classList.toggle('open');$('viewBench').onclick=()=>setView(false);$('viewCode').onclick=()=>setView(true);$('board').onchange=showCode;$('code').oninput=()=>{if(running)stop();scripts[$('board').value]=$('code').value;$('codeinfo').textContent='Sketch updated · Ready to run'};$('upload').onchange=async e=>{const f=e.target.files[0];if(!f||!$('board').value)return;$('code').value=await f.text();$('code').oninput();e.target.value=''};
-$('run').onclick=()=>running?stop():start();$('save').onclick=()=>{try{localStorage.setItem(storageKey,JSON.stringify(state));$('footstatus').textContent='Project saved in this browser'}catch{$('footstatus').textContent='Could not save in this browser'}};$('help').onclick=()=>$('dialog').showModal();$('dismiss').onclick=()=>$('dialog').close();$('perspective').onchange=e=>scene.setView(e.target.value);$('plus').onclick=()=>scene.zoom(1.15);$('minus').onclick=()=>scene.zoom(1/1.15);$('fit').onclick=()=>scene.fit();$('fold').onclick=()=>{$('panel').hidden=!$('panel').hidden};document.querySelectorAll('[data-panel]').forEach(b=>b.onclick=()=>setPanel(b.dataset.panel));document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));$('panel').onclick=e=>{const edit=e.target.closest('[data-editwire]');if(edit){editCable(+edit.dataset.editwire);return}const b=e.target.closest('[data-wire]');if(b){invalidate();state.wires.splice(+b.dataset.wire,1);refresh()}};document.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||e.target.matches('input,textarea,select')||$('dialog').open)return;const k={v:'select',w:'wire',o:'orbit'}[e.key];if(k)setTool(k);if(e.key==='Escape'){setTool('select');select(null);$('library').classList.remove('open')}});icons();refresh();scene.fit();
+fpgaPanel = mountFpgaPanel($('fpgaPanel'), {
+  getState: () => state,
+  loadExample: loadFirExample,
+  update: refresh,
+  onOutputs: showFpgaOutputs,
+});
+mountLibrary($('library'),add);
+$('viewFpga').onclick = () => setView('fpga');
+$('libraryToggle').onclick=()=>$('library').classList.toggle('open');$('viewBench').onclick=()=>setView(false);$('viewCode').onclick=()=>setView(true);$('board').onchange=showCode;$('code').oninput=()=>{if(running)stop();scripts[$('board').value]=$('code').value;$('codeinfo').textContent='Sketch updated · Ready to run'};$('upload').onchange=async e=>{const f=e.target.files[0];if(!f||!$('board').value)return;$('code').value=await f.text();$('code').oninput();e.target.value=''};
+$('run').onclick=()=>running?stop():start();$('save').onclick=()=>{try{localStorage.setItem(storageKey,JSON.stringify(state));savedSignature=projectSignature();$('footstatus').textContent='Project saved in this browser'}catch{$('footstatus').textContent='Could not save in this browser'}};$('help').onclick=()=>$('dialog').showModal();$('dismiss').onclick=()=>$('dialog').close();$('perspective').onchange=e=>scene.setView(e.target.value);$('plus').onclick=()=>scene.zoom(1.15);$('minus').onclick=()=>scene.zoom(1/1.15);$('fit').onclick=()=>scene.fit();$('fold').onclick=()=>{$('panel').hidden=!$('panel').hidden};document.querySelectorAll('[data-panel]').forEach(b=>b.onclick=()=>setPanel(b.dataset.panel));document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));$('panel').onclick=e=>{const edit=e.target.closest('[data-editwire]');if(edit){editCable(+edit.dataset.editwire);return}const b=e.target.closest('[data-wire]');if(b){invalidate();state.wires.splice(+b.dataset.wire,1);refresh()}};document.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||e.target.matches('input,textarea,select')||$('dialog').open||!$('fpgaPanel').hidden)return;const k={v:'select',w:'wire',o:'orbit'}[e.key];if(k)setTool(k);if(e.key==='Escape'){setTool('select');select(null);$('library').classList.remove('open')}});icons();refresh();scene.fit();
