@@ -184,7 +184,7 @@ def main():
                     apply_gpio_cycle(page)
                     if viewport == DESKTOP:
                         portable_round_trip(page, browser, url)
-                        detects_bad_coefficient(page)
+                    detects_bad_coefficient(page)
                     assert not page_errors, f"Browser JavaScript errors: {page_errors}"
                 print(f"{options.browser}: {name} passed", flush=True)
         finally:
