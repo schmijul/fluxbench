@@ -60,6 +60,32 @@ export const catalog = {
     props: { pressed: 0 },
     description: "Interactive push button; OUT is digital HIGH while the button is pressed.",
   },
+  fpga: {
+    name: "FPGA Development Board",
+    category: "Controllers",
+    pins: [
+      "IQ_IN", "IQ_OUT",
+      "GPIO_IN0", "GPIO_IN1", "GPIO_IN2", "GPIO_IN3", "GPIO_IN4", "GPIO_IN5", "GPIO_IN6", "GPIO_IN7",
+      "GPIO_OUT0", "GPIO_OUT1", "GPIO_OUT2", "GPIO_OUT3", "GPIO_OUT4", "GPIO_OUT5", "GPIO_OUT6", "GPIO_OUT7",
+      "GND",
+    ],
+    props: { clockHz: 1000000, resetCycles: 2, tailCycles: 4, gpioMask: 0 },
+    description: "Programmable FPGA board with complex I/Q streams and eight digital inputs and outputs.",
+  },
+  iqSource: {
+    name: "I/Q Source",
+    category: "Components",
+    pins: ["IQ_OUT"],
+    props: {},
+    description: "Vector signal source that supplies signed 16-bit I/Q sample pairs.",
+  },
+  iqMonitor: {
+    name: "Signal Monitor",
+    category: "Components",
+    pins: ["IQ_IN"],
+    props: {},
+    description: "I/Q stream monitor for inspecting simulated FPGA output samples.",
+  },
 };
 
 const DEMO = {
@@ -122,6 +148,14 @@ function finite(value, fallback = 0) {
 
 function pinInfo(type, pin) {
   if (pin === "GND") return { domain: "ground", direction: "passive" };
+  if (type === "iqSource" && pin === "IQ_OUT") return { domain: "iq", direction: "out" };
+  if (type === "iqMonitor" && pin === "IQ_IN") return { domain: "iq", direction: "in" };
+  if (type === "fpga") {
+    if (pin === "IQ_IN") return { domain: "iq", direction: "in" };
+    if (pin === "IQ_OUT") return { domain: "iq", direction: "out" };
+    if (/^GPIO_IN[0-7]$/.test(pin)) return { domain: "gpio", direction: "in" };
+    if (/^GPIO_OUT[0-7]$/.test(pin)) return { domain: "gpio", direction: "out" };
+  }
   if (type === "usrp") {
     if (pin === "TX") return { domain: "rf", direction: "out" };
     if (pin === "RX") return { domain: "rf", direction: "in" };
@@ -178,11 +212,32 @@ function connectionErrorBase(state, from, to) {
   if (sourceInfo.domain === "rf" && (sourceInfo.direction !== "out" || targetInfo.direction !== "in")) {
     return "RF connections must run from an output to an input.";
   }
+  if (sourceInfo.domain === "iq" && (sourceInfo.direction !== "out" || targetInfo.direction !== "in")) {
+    return "I/Q connections must run from an output to an input.";
+  }
+  if (sourceInfo.domain === "iq") {
+    const sourceToFpga = source.type === "iqSource" && fromPin === "IQ_OUT"
+      && target.type === "fpga" && toPin === "IQ_IN";
+    const fpgaToMonitor = source.type === "fpga" && fromPin === "IQ_OUT"
+      && target.type === "iqMonitor" && toPin === "IQ_IN";
+    if (!sourceToFpga && !fpgaToMonitor) {
+      return "I/Q streams support only I/Q Source → FPGA and FPGA → Signal Monitor connections.";
+    }
+  }
   if (["gpio", "power"].includes(sourceInfo.domain) && sourceInfo.direction === "in") {
     return "The source pin is not an output.";
   }
   if (["gpio", "power"].includes(sourceInfo.domain) && targetInfo.direction === "out") {
     return "The destination pin is not an input.";
+  }
+  if (sourceInfo.domain === "gpio" && (source.type === "fpga" || target.type === "fpga")) {
+    const buttonToInput = source.type === "button" && sourceInfo.direction === "out"
+      && target.type === "fpga" && /^GPIO_IN[0-7]$/.test(toPin);
+    const outputToLed = source.type === "fpga" && /^GPIO_OUT[0-7]$/.test(fromPin)
+      && target.type === "led" && toPin === "A";
+    if (!buttonToInput && !outputToLed) {
+      return "FPGA GPIO supports only push buttons as inputs and LEDs as outputs.";
+    }
   }
   return null;
 }
@@ -249,7 +304,18 @@ export function connectionError(state, from, to) {
     return "This connection already exists.";
   }
   const source = partById(state, from[0]);
-  if (pinInfo(source.type, from[1]).domain === "rf") {
+  const target = partById(state, to[0]);
+  const sourceInfo = pinInfo(source.type, from[1]);
+  const targetInfo = pinInfo(target.type, to[1]);
+  const fpgaRelated = source.type === "fpga" || target.type === "fpga"
+    || source.type === "iqSource" || target.type === "iqMonitor"
+    || wires(state).some((wire) => touches(wire?.to, to[0], to[1])
+      && partById(state, wire?.from?.[0])?.type === "fpga");
+  if (fpgaRelated && targetInfo.direction === "in" && ["gpio", "iq"].includes(targetInfo.domain)
+      && wires(state).some((wire) => touches(wire?.to, to[0], to[1]))) {
+    return "This input already has a source.";
+  }
+  if (sourceInfo.domain === "rf") {
     if (wires(state).some((wire) => validRfWire(state, wire) && touches(wire.to, to[0], to[1]))) {
       return "This RF input already has a source.";
     }
@@ -372,7 +438,7 @@ export function solve(state, outputs = {}) {
 
   for (const part of allParts) {
     levels[part.id] = null;
-    active[part.id] = ["arduino", "esp32"].includes(part.type);
+    active[part.id] = ["arduino", "esp32", "fpga"].includes(part.type);
     if (part.type === "usrp") received[part.id] = null;
   }
 
@@ -456,7 +522,7 @@ export function solve(state, outputs = {}) {
   for (const led of allParts.filter((part) => part.type === "led")) {
     for (const wire of wires(state).filter((candidate) => touches(candidate?.to, led.id, "A"))) {
       const controller = partById(state, wire.from?.[0]);
-      if (!controller || !["arduino", "esp32"].includes(controller.type)) continue;
+      if (!controller || !["arduino", "esp32", "fpga"].includes(controller.type)) continue;
       const grounded = wires(state).some((candidate) => joins(candidate, controller.id, "GND", led.id, "K"));
       if (grounded && outputValue(outputs, controller, wire.from[1]) > 0) {
         active[led.id] = true;

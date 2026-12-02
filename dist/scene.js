@@ -73,8 +73,24 @@ function modelPinLocal(type, name) {
       IN: [6, 17.5, 7],
       GND: [35, 34, 5],
     },
+    iqSource: {
+      IQ_OUT: [76, 26, 7],
+    },
+    iqMonitor: {
+      IQ_IN: [6, 29, 7],
+    },
   };
   if (fixed[type]?.[name]) return fixed[type][name];
+
+  if (type === 'fpga') {
+    if (name === 'IQ_IN') return [6, 25, 7];
+    if (name === 'IQ_OUT') return [110, 25, 7];
+    if (name === 'GND') return [20.8, 73.6, 9.5];
+    const input = /^GPIO_IN([0-7])$/.exec(name);
+    if (input) return [38.6 + Number(input[1]) * 5.2, 4.4, 9.5];
+    const output = /^GPIO_OUT([0-7])$/.exec(name);
+    if (output) return [38.6 + Number(output[1]) * 5.2, 73.6, 9.5];
+  }
 
   if (type === 'arduino') {
     // Match the visible Uno socket strips authored in models.js. The model

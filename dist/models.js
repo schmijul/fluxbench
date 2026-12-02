@@ -15,6 +15,9 @@ export const sizes = Object.freeze({
   antenna: [70, 35],
   led: [28, 22],
   button: [32, 32],
+  fpga: [116, 78],
+  iqSource: [82, 52],
+  iqMonitor: [88, 58],
 });
 
 const C = Object.freeze({
@@ -374,6 +377,83 @@ function buttonModule(g) {
   g.label(16, 29.6, 3.04, "SIG   VCC   GND", C.silk, 1.0);
 }
 
+function fpgaBoard(g) {
+  board(g, 116, 78, "#173e63", "#0b263e", 2);
+  for (const p of [[7, 7], [109, 7], [7, 71], [109, 71]]) mountingHole(g, p[0], p[1]);
+
+  // Stream connectors sit opposite one another; GPIO banks line the long edges.
+  sma(g, 6, 25, "left");
+  sma(g, 110, 25, "right");
+  header(g, 37, 2.8, 8, true, 5.2);
+  header(g, 37, 72.0, 8, true, 5.2);
+  header(g, 15, 72.0, 2, true, 4.2);
+  microUsb(g, 91, 62, 16, 9);
+
+  // A large BGA FPGA, configuration flash, oscillator and multi-rail supplies.
+  g.box(35, 20, 2.82, 43, 38, 0.45, C.silver);
+  chip(g, 39, 24, 35, 30, "XC7A35T");
+  chip(g, 83, 22, 12, 12, "FLASH");
+  chip(g, 17, 25, 11, 10, "JTAG");
+  crystal(g, 82, 42, 13, 6);
+  for (let row = 0; row < 3; row += 1) {
+    for (let col = 0; col < 4; col += 1) {
+      capacitor(g, 18 + col * 5.0, 43 + row * 4.2, 3.1, 2.0);
+      smd(g, 81 + col * 5.0, 51 + row * 4.2, 3.2, 1.8);
+    }
+  }
+  for (const p of [[31, 25], [31, 50], [80, 26], [80, 48], [101, 42], [18, 60]]) via(g, p[0], p[1]);
+  trace(g, [[6, 25], [24, 25], [31, 32], [35, 32]], 3.05, C.copperBright, 0.95);
+  trace(g, [[78, 35], [91, 35], [99, 27], [110, 27]], 3.05, C.copperBright, 0.95);
+  trace(g, [[47, 20], [47, 13], [39, 8]], 3.0, C.traceBlue, 0.5);
+  trace(g, [[65, 58], [65, 66], [70, 73]], 3.0, C.traceBlue, 0.5);
+  statusLed(g, 99, 13, C.ledGreen);
+  statusLed(g, 103, 13, C.amber);
+  statusLed(g, 107, 13, C.red);
+  g.label(58, 64, 3.08, "FLUXBENCH FPGA", C.silk, 3.1);
+  g.label(18, 19, 3.08, "I/Q IN", C.silk, 1.7);
+  g.label(98, 19, 3.08, "I/Q OUT", C.silk, 1.7);
+  g.label(58, 11, 3.08, "GPIO INPUT", C.silk, 1.45);
+  g.label(58, 70, 3.08, "GPIO OUTPUT", C.silk, 1.45);
+}
+
+function iqSourceModule(g) {
+  board(g, 82, 52, "#4a316c", "#2d1d43", 2);
+  for (const p of [[6, 6], [76, 6], [6, 46], [76, 46]]) mountingHole(g, p[0], p[1]);
+  sma(g, 76, 26, "right");
+  usb(g, -0.5, 17, 18, 18, 8);
+  chip(g, 31, 20, 18, 16, "DAC");
+  chip(g, 56, 13, 10, 10, "CLK");
+  crystal(g, 55, 37, 12, 5);
+  for (const p of [[23, 12], [27, 15], [25, 38], [31, 40], [52, 29], [60, 29]]) capacitor(g, p[0], p[1], 3.0, 2.0);
+  trace(g, [[17, 26], [27, 26], [31, 28]], 3.05, "#c58cff", 0.75);
+  trace(g, [[49, 28], [59, 28], [67, 26], [76, 26]], 3.05, C.copperBright, 1.0);
+  // A small silk-screened quadrature waveform makes the source recognizable.
+  trace(g, [[22, 10], [25, 7], [28, 10], [31, 13], [34, 10], [37, 7], [40, 10]], 3.12, "#f0d7ff", 0.7);
+  trace(g, [[22, 13], [25, 10], [28, 7], [31, 10], [34, 13], [37, 10], [40, 7]], 3.12, "#72e6dd", 0.7);
+  statusLed(g, 20, 41, C.ledGreen);
+  g.label(41, 47, 3.08, "I/Q VECTOR SOURCE", C.silk, 2.25);
+  g.label(69, 19, 3.08, "OUT", C.silk, 1.5);
+}
+
+function iqMonitorModule(g) {
+  board(g, 88, 58, "#26343a", "#101a1f", 2);
+  for (const p of [[7, 7], [81, 7], [7, 51], [81, 51]]) mountingHole(g, p[0], p[1]);
+  sma(g, 6, 29, "left");
+
+  // Raised analyzer display with graticule and two quadrature traces.
+  g.box(21, 8, 2.8, 53, 37, 4.0, "#11191d");
+  g.box(23, 10, 6.78, 49, 33, 0.4, "#071417");
+  for (let x = 31; x < 72; x += 8) g.line(x, 11, 7.22, x, 42, 7.22, "#1c4545", 0.35);
+  for (let y = 18; y < 43; y += 8) g.line(23, y, 7.22, 72, y, 7.22, "#1c4545", 0.35);
+  trace(g, [[24, 27], [30, 20], [36, 34], [42, 18], [48, 29], [54, 36], [60, 21], [66, 29], [71, 24]], 7.35, "#56f29a", 0.85);
+  trace(g, [[24, 32], [30, 35], [36, 25], [42, 29], [48, 19], [54, 27], [60, 36], [66, 25], [71, 31]], 7.36, "#5ad8ff", 0.65);
+  chip(g, 22, 47, 9, 6, "ADC");
+  for (const p of [[36, 48], [41, 48], [58, 48], [63, 48]]) smd(g, p[0], p[1], 3.3, 1.8);
+  statusLed(g, 75, 48, C.ledGreen);
+  g.label(48, 54.5, 3.08, "I/Q SIGNAL MONITOR", C.silk, 2.15);
+  g.label(14, 23, 3.08, "IN", C.silk, 1.5);
+}
+
 const drawers = Object.freeze({
   arduino,
   esp32,
@@ -383,6 +463,9 @@ const drawers = Object.freeze({
   antenna,
   led: ledModule,
   button: buttonModule,
+  fpga: fpgaBoard,
+  iqSource: iqSourceModule,
+  iqMonitor: iqMonitorModule,
 });
 
 /** Draw one component into the supplied projected-primitive collector. */

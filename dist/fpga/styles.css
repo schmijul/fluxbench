@@ -1,0 +1,224 @@
+.fpga-panel {
+  --fpga-purple: #6746cf;
+  --fpga-ink: #292733;
+  --fpga-muted: #706b7a;
+  --fpga-border: #dedce6;
+  --fpga-soft: #f7f5fb;
+  color: var(--fpga-ink);
+  background: #f5f3f8;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  padding: clamp(14px, 2.2vw, 28px);
+}
+
+.fpga-panel *,
+.fpga-panel *::before,
+.fpga-panel *::after { box-sizing: border-box; }
+.fpga-panel button,
+.fpga-panel input,
+.fpga-panel select,
+.fpga-panel textarea { font: inherit; }
+.fpga-panel button:focus-visible,
+.fpga-panel input:focus-visible,
+.fpga-panel select:focus-visible,
+.fpga-panel textarea:focus-visible { outline: 2px solid #8762e0; outline-offset: 2px; }
+
+.fpga-panel-head,
+.fpga-devicebar,
+.fpga-card-head,
+.fpga-runbar,
+.fpga-results-head,
+.fpga-cycle-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.fpga-panel-head { justify-content: space-between; margin: 0 auto 18px; max-width: 1440px; }
+.fpga-panel-head h2 { font-size: clamp(24px, 3vw, 34px); letter-spacing: -.035em; margin: 2px 0 4px; }
+.fpga-panel-head > div > p:last-child { color: var(--fpga-muted); margin: 0; font-size: 13px; }
+.fpga-eyebrow { color: var(--fpga-purple); font-size: 10px; font-weight: 750; letter-spacing: .12em; margin: 0; text-transform: uppercase; }
+.fpga-panel .primary,
+.fpga-panel .secondary {
+  border-radius: 7px;
+  min-height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 650;
+  padding: 0 14px;
+  white-space: nowrap;
+}
+.fpga-panel .primary { color: #fff; background: var(--fpga-purple); border: 1px solid var(--fpga-purple); }
+.fpga-panel .secondary { color: #3d3947; background: #fff; border: 1px solid #d5d2dd; }
+.fpga-panel button:disabled { cursor: not-allowed; opacity: .55; }
+
+.fpga-content { max-width: 1440px; margin: auto; }
+.fpga-empty {
+  max-width: 680px;
+  margin: clamp(30px, 10vh, 110px) auto;
+  padding: 34px;
+  text-align: center;
+  background: #fff;
+  border: 1px solid var(--fpga-border);
+  border-radius: 14px;
+}
+.fpga-empty h3 { margin: 0 0 7px; font-size: 20px; }
+.fpga-empty p { color: var(--fpga-muted); margin: 0 0 20px; }
+
+.fpga-devicebar {
+  min-height: 64px;
+  padding: 11px 14px;
+  background: #fff;
+  border: 1px solid var(--fpga-border);
+  border-radius: 11px;
+  margin-bottom: 14px;
+}
+.fpga-devicebar label { display: grid; gap: 3px; color: var(--fpga-muted); font-size: 10px; font-weight: 650; text-transform: uppercase; letter-spacing: .06em; }
+.fpga-devicebar select { min-width: 180px; border: 0; color: var(--fpga-ink); background: transparent; font-size: 14px; font-weight: 650; padding: 1px 24px 1px 0; }
+.fpga-device-summary { min-width: 0; color: var(--fpga-muted); font: 12px/1.35 ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+.fpga-chip { margin-left: auto; border-radius: 999px; padding: 6px 10px; color: #625e6b; background: #f0eef4; font-size: 11px; font-weight: 650; }
+.fpga-chip[data-state="ready"] { color: #246746; background: #e7f5ed; }
+.fpga-chip[data-state="error"] { color: #8a3443; background: #fbecee; }
+
+.fpga-workgrid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(310px, .75fr); gap: 14px; align-items: start; }
+.fpga-settings { display: grid; gap: 14px; }
+.fpga-card,
+.fpga-results {
+  background: #fff;
+  border: 1px solid var(--fpga-border);
+  border-radius: 11px;
+  overflow: hidden;
+}
+.fpga-card-head { justify-content: space-between; padding: 14px 15px 11px; }
+.fpga-card h3,
+.fpga-results h3 { font-size: 15px; margin: 3px 0 0; }
+.fpga-file-label { cursor: pointer; position: relative; }
+.fpga-file-label:focus-within { outline: 2px solid #8762e0; outline-offset: 2px; }
+.fpga-file-label input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.fpga-source {
+  display: block;
+  width: 100%;
+  min-height: 430px;
+  resize: vertical;
+  border: 0;
+  border-top: 1px solid #eceaf1;
+  border-bottom: 1px solid #eceaf1;
+  border-radius: 0;
+  padding: 17px;
+  color: #3e315d;
+  background: #fcfbff;
+  font: 13px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace;
+  tab-size: 2;
+}
+.fpga-source-note { color: var(--fpga-muted); font-size: 11px; margin: 0; padding: 9px 14px; }
+.fpga-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; padding: 0 15px 15px; }
+.fpga-fields label { display: grid; gap: 5px; color: #625d6b; font-size: 11px; }
+.fpga-fields label:first-child { grid-column: 1 / -1; }
+.fpga-fields input {
+  min-width: 0;
+  width: 100%;
+  height: 36px;
+  padding: 0 9px;
+  border: 1px solid #d8d5df;
+  border-radius: 6px;
+  color: var(--fpga-ink);
+  background: #fff;
+  font-size: 13px;
+}
+.fpga-wiring { padding: 0 15px 15px; }
+.fpga-wiring dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 7px 12px; margin: 0; font-size: 12px; }
+.fpga-wiring dt { color: var(--fpga-muted); }
+.fpga-wiring dd { margin: 0; text-align: right; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+.fpga-inline-error { margin: 0; color: #923848; font-size: 12px; line-height: 1.45; }
+
+.fpga-runbar {
+  justify-content: flex-end;
+  margin-top: 14px;
+  padding: 12px 14px;
+  background: #fff;
+  border: 1px solid var(--fpga-border);
+  border-radius: 11px;
+  position: sticky;
+  bottom: -1px;
+  z-index: 3;
+  box-shadow: 0 5px 20px #2b213d0d;
+}
+.fpga-runbar > div { display: grid; gap: 2px; margin-right: auto; }
+.fpga-runbar strong { font-size: 13px; }
+.fpga-runbar span { color: var(--fpga-muted); font-size: 11px; }
+.fpga-diagnostics { max-width: 100%; margin-top: 14px; padding: 12px 15px; border: 1px solid #ebc8ce; border-radius: 9px; color: #813343; background: #fff5f6; font-size: 12px; line-height: 1.45; }
+.fpga-diagnostics[data-kind="info"] { color: #4c4860; background: #f7f5fb; border-color: #dbd5e8; }
+.fpga-diagnostics ul { margin: 6px 0 0; padding-left: 20px; }
+.fpga-diagnostics li + li { margin-top: 3px; }
+
+.fpga-results { margin-top: 14px; padding: 16px; }
+.fpga-results-head { justify-content: space-between; margin-bottom: 13px; }
+.fpga-results-head > p { color: var(--fpga-muted); font-size: 11px; margin: 0; }
+.fpga-comparison { display: grid; gap: 2px; margin-bottom: 13px; padding: 11px 13px; border-radius: 8px; font-size: 12px; }
+.fpga-comparison.passed { color: #245f42; background: #eaf6ef; border: 1px solid #c9e8d6; }
+.fpga-comparison.failed { color: #883746; background: #fff0f2; border: 1px solid #edcbd1; }
+.fpga-comparison span { opacity: .85; }
+.fpga-cycle-card { padding: 12px 13px; border: 1px solid #e6e3eb; border-radius: 9px; margin-bottom: 14px; }
+.fpga-cycle-card h4 { margin: 2px 0 0; font-size: 13px; }
+.fpga-cycle-control { flex: 1 1 260px; display: grid; gap: 5px; color: var(--fpga-muted); font-size: 11px; }
+.fpga-cycle-control span { display: flex; justify-content: space-between; }
+.fpga-cycle-control input { width: 100%; accent-color: var(--fpga-purple); }
+.fpga-cycle-values { color: #4d4856; font: 11px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; }
+.fpga-plots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.fpga-plots figure { min-width: 0; margin: 0; padding: 10px; border: 1px solid #e7e4eb; border-radius: 9px; background: #fdfcff; }
+.fpga-plots figcaption { margin: 0 0 5px 4px; font-size: 12px; font-weight: 650; }
+.fpga-plot { display: block; width: 100%; height: auto; color: #45404e; }
+.fpga-grid { stroke: #ece9f0; stroke-width: 1; }
+.fpga-axis { stroke: #8d8797; stroke-width: 1.2; }
+.fpga-axis-label { fill: #777181; font: 9px ui-monospace, SFMono-Regular, Consolas, monospace; }
+.fpga-axis-title { fill: #5e5968; font: 10px Inter, "Segoe UI", Arial, sans-serif; }
+.fpga-series { fill: none; stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; }
+.fpga-legend { fill: #5c5766; font: 9px Inter, "Segoe UI", Arial, sans-serif; }
+.fpga-legend-line { stroke-width: 2; }
+
+@media (max-width: 900px) {
+  .fpga-workgrid { grid-template-columns: 1fr; }
+  .fpga-source { min-height: 330px; }
+}
+
+@media (max-width: 650px) {
+  .fpga-panel { padding: 12px 10px 24px; }
+  .fpga-panel-head { align-items: flex-start; }
+  .fpga-panel-head > div > p:last-child { display: none; }
+  .fpga-panel-head .primary { min-height: 34px; padding-inline: 10px; }
+  .fpga-devicebar { align-items: flex-start; flex-wrap: wrap; }
+  .fpga-devicebar label { width: calc(100% - 135px); }
+  .fpga-devicebar select { width: 100%; min-width: 0; }
+  .fpga-device-summary { order: 3; width: 100%; }
+  .fpga-chip { margin-left: auto; }
+  .fpga-card-head { align-items: flex-start; }
+  .fpga-file-label { min-height: 34px !important; padding-inline: 9px !important; }
+  .fpga-source { min-height: 300px; padding: 12px; font-size: 12px; }
+  .fpga-runbar { align-items: stretch; flex-wrap: wrap; }
+  .fpga-runbar > div { width: 100%; }
+  .fpga-runbar button { flex: 1; }
+  .fpga-results-head { align-items: flex-start; flex-direction: column; }
+  .fpga-cycle-card { align-items: stretch; flex-direction: column; }
+  .fpga-cycle-values { width: 100%; }
+  .fpga-apply-cycle { width: 100%; }
+  .fpga-plots { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 410px) {
+  .fpga-panel-head h2 { font-size: 23px; }
+  .fpga-panel-head .fpga-eyebrow { display: none; }
+  .fpga-panel-head .primary { font-size: 11px; }
+  .fpga-fields { grid-template-columns: 1fr; }
+  .fpga-fields label:first-child { grid-column: auto; }
+  .fpga-card-head h3 { font-size: 14px; }
+  .fpga-file-label { font-size: 11px !important; }
+}
