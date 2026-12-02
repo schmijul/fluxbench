@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "board": {
+    "fqbn": "arduino:avr:uno",
+    "core": "arduino:avr@1.8.6",
+    "mcu": "atmega328p",
+    "clockHz": 16000000
+  },
+  "tools": {
+    "arduinoCli": "1.3.1",
+    "avr8js": "0.21.1",
+    "python": ">=3.10",
+    "cpp": "c++17",
+    "uhd": ">=4.9.0 (opt-in hardware adapter only)"
+  },
+  "validatedPeripherals": [
+    "ATmega328P CPU instructions",
+    "PORTB/PORTC/PORTD data direction, output and input",
+    "Timer0 used by the Arduino millis/delay implementation"
+  ],
+  "unsupportedPeripherals": [
+    "ADC",
+    "EEPROM persistence",
+    "I2C/TWI",
+    "SPI",
+    "UART timing",
+    "PWM waveform validation",
+    "watchdog and brown-out behavior"
+  ]
+}

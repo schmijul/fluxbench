@@ -1,0 +1,20 @@
+{
+  "format": "fluxbench-fpga-image-manifest",
+  "version": 1,
+  "target": {
+    "product": "B206mini-i",
+    "identifier": "b200"
+  },
+  "artifact": {
+    "path": "examples/lab/synthetic-b206mini-i.img",
+    "sha256": "5a9d82c27789c7a95835406a85dc0b7302fc0a8af3d00124f7b07338388d4d19"
+  },
+  "source": {
+    "revision": "portable-fixture-only-not-a-hardware-build",
+    "contentFingerprint": "c2c82e7845905f7cbdc0d0f50ef5135705da4daddbfcaca3b9212d36e8878a50"
+  },
+  "testInterface": {
+    "id": "iq-gain-loopback-v1",
+    "description": "Synthetic I/Q gain loopback protocol fixture"
+  }
+}

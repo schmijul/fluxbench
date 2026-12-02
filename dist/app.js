@@ -1,3 +1,4 @@
+import { mountProjectFiles } from './project/files.js';
 import {catalog,demo,solve,connectionError,readInput} from './data.js';
 import {createScene} from './scene.js';
 import {mountLibrary} from './library.js';
@@ -22,6 +23,7 @@ const fpgaOutputs = {};
 let fpgaPanel;
 let savedSignature = projectSignature();
 let fitOnWorkbench = false;
+let nextId = 0;
 
 function projectSignature() {
   const {selected, ...project} = state;
@@ -67,9 +69,9 @@ function invalidate(){
   result = solve(state, circuitOutputs());
   history = {};
 }
-function add(type,x,y){if(!catalog[type])return;invalidate();const id=type+'-'+Date.now().toString(36);state.parts.push({type,id,x:x??(state.parts.reduce((sum,p)=>sum+p.x,0)/Math.max(1,state.parts.length)+Math.random()*44-22),y:y??(state.parts.reduce((sum,p)=>sum+p.y,0)/Math.max(1,state.parts.length)+Math.random()*44-22),props:{...catalog[type].props}});state.selected=id;refresh();$('library').classList.remove('open');note(catalog[type].name+' added')}
+function add(type,x,y){if(!catalog[type])return;invalidate();const id=type+'-'+Date.now().toString(36)+'-'+(++nextId);state.parts.push({type,id,x:x??(state.parts.reduce((sum,p)=>sum+p.x,0)/Math.max(1,state.parts.length)+Math.random()*44-22),y:y??(state.parts.reduce((sum,p)=>sum+p.y,0)/Math.max(1,state.parts.length)+Math.random()*44-22),props:{...catalog[type].props}});state.selected=id;refresh();$('library').classList.remove('open');note(catalog[type].name+' added')}
 function select(id){state.selected=id;refresh()}
-function pin(id,name){if(tool!=='wire')return;if(!pending){pending=[id,name];note(name+' selected · Click the destination pin');return}const to=[id,name],from=pending;pending=null;const err=connectionError(state,from,to);if(err){note(err);return}invalidate();state.wires.push({from,to,color:colorFor(from,to)});refresh();note('Connection added')}
+function pin(id,name){if(tool!=='wire')return;if(!pending){pending=[id,name];note(name+' selected · Click the destination pin');return}const to=[id,name],from=pending;pending=null;const err=connectionError(state,from,to);if(err){note(err);return}invalidate();state.wires.push({id:'wire-'+Date.now().toString(36)+'-'+(++nextId),from,to,color:colorFor(from,to)});refresh();note('Connection added')}
 function isRF(w){return ['usrp','amp','splitter'].includes(part(w.from[0])?.type)&&/^(TX|OUT[12]?)$/.test(w.from[1])}
 function isIQ(wire) { return wire.from[1] === 'IQ_OUT'; }
 function colorFor(from,to) {
@@ -163,4 +165,20 @@ fpgaPanel = mountFpgaPanel($('fpgaPanel'), {
 mountLibrary($('library'),add);
 $('viewFpga').onclick = () => setView('fpga');
 $('libraryToggle').onclick=()=>$('library').classList.toggle('open');$('viewBench').onclick=()=>setView(false);$('viewCode').onclick=()=>setView(true);$('board').onchange=showCode;$('code').oninput=()=>{if(running)stop();scripts[$('board').value]=$('code').value;$('codeinfo').textContent='Sketch updated · Ready to run'};$('upload').onchange=async e=>{const f=e.target.files[0];if(!f||!$('board').value)return;$('code').value=await f.text();$('code').oninput();e.target.value=''};
-$('run').onclick=()=>running?stop():start();$('save').onclick=()=>{try{localStorage.setItem(storageKey,JSON.stringify(state));savedSignature=projectSignature();$('footstatus').textContent='Project saved in this browser'}catch{$('footstatus').textContent='Could not save in this browser'}};$('help').onclick=()=>$('dialog').showModal();$('dismiss').onclick=()=>$('dialog').close();$('perspective').onchange=e=>scene.setView(e.target.value);$('plus').onclick=()=>scene.zoom(1.15);$('minus').onclick=()=>scene.zoom(1/1.15);$('fit').onclick=()=>scene.fit();$('fold').onclick=()=>{$('panel').hidden=!$('panel').hidden};document.querySelectorAll('[data-panel]').forEach(b=>b.onclick=()=>setPanel(b.dataset.panel));document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));$('panel').onclick=e=>{const edit=e.target.closest('[data-editwire]');if(edit){editCable(+edit.dataset.editwire);return}const b=e.target.closest('[data-wire]');if(b){invalidate();state.wires.splice(+b.dataset.wire,1);refresh()}};document.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||e.target.matches('input,textarea,select')||$('dialog').open||!$('fpgaPanel').hidden)return;const k={v:'select',w:'wire',o:'orbit'}[e.key];if(k)setTool(k);if(e.key==='Escape'){setTool('select');select(null);$('library').classList.remove('open')}});icons();refresh();scene.fit();
+$('run').onclick=()=>running?stop():start();$('save').onclick=()=>{try{localStorage.setItem(storageKey,JSON.stringify(state));savedSignature=projectSignature();$('footstatus').textContent='Project saved in this browser'}catch{$('footstatus').textContent='Could not save in this browser'}};$('help').onclick=()=>$('dialog').showModal();$('dismiss').onclick=()=>$('dialog').close();$('perspective').onchange=e=>scene.setView(e.target.value);$('plus').onclick=()=>scene.zoom(1.15);$('minus').onclick=()=>scene.zoom(1/1.15);$('fit').onclick=()=>scene.fit();$('fold').onclick=()=>{$('panel').hidden=!$('panel').hidden};document.querySelectorAll('[data-panel]').forEach(b=>b.onclick=()=>setPanel(b.dataset.panel));document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));$('panel').onclick=e=>{const edit=e.target.closest('[data-editwire]');if(edit){editCable(+edit.dataset.editwire);return}const b=e.target.closest('[data-wire]');if(b){invalidate();state.wires.splice(+b.dataset.wire,1);refresh()}};document.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||e.target.matches('input,textarea,select')||document.querySelector('dialog[open]')||!$('fpgaPanel').hidden)return;const k={v:'select',w:'wire',o:'orbit'}[e.key];if(k)setTool(k);if(e.key==='Escape'){setTool('select');select(null);$('library').classList.remove('open')}});icons();refresh();scene.fit();
+
+mountProjectFiles({
+  getProject: () => state,
+  hasUnsavedChanges: () => savedSignature !== projectSignature(),
+  openProject(project) {
+    invalidate();
+    state = project;
+    state.selected = null;
+    scripts = state.scripts ??= {};
+    savedSignature = projectSignature();
+    pending = null;
+    fitOnWorkbench = true;
+    setView('workbench');
+    refresh();
+  },
+});

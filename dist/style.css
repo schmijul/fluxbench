@@ -2,3 +2,15 @@
 @media(max-width:850px){#library{width:218px;flex-basis:218px}.studio,.head-sep{display:none}.project{padding:12px 17px 6px}.viewcount{font-size:11px}.header-actions{gap:6px}body>header{padding:0 14px}}
 @media(max-width:640px){header{height:54px}.brand{font-size:20px}.logo{width:28px;height:28px}.primary,.secondary{padding:0 8px;font-size:12px}.header-actions .secondary span,#help,.viewcount{display:none}#library{display:none;position:absolute;top:54px;bottom:28px;left:0;background:white;z-index:9;width:min(270px,85vw);box-shadow:5px 0 14px #29223914}#library.open{display:block}.mobileOnly{display:block;margin-left:auto}.worktabs,.consolebar{padding:0 12px;gap:12px}.project{padding-top:9px}.scenehead{left:8px;top:8px}.toolbox{right:8px;top:8px}.ctab,.tab{font-size:12px}.right,.version{display:none}th,td{padding:6px}th:first-child,td:first-child{padding-left:10px}#panel{height:110px}}
 .wireedit{padding:0;font-size:inherit;text-decoration:underline dotted #bcb3cc;text-underline-offset:3px}.wireclose{float:right;font-size:20px}#wireForm{display:grid;gap:14px;margin-top:20px}#wireForm label{display:flex;align-items:center;gap:15px;justify-content:space-between;font-size:14px}#wireForm input{width:85px;padding:6px;border:1px solid var(--bd);border-radius:5px}
+
+.project-file-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 18px 0 0;
+}
+.project-file-status {
+  min-height: 1.4em;
+  max-width: 360px;
+  overflow-wrap: anywhere;
+}

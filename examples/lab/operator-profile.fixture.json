@@ -1,0 +1,28 @@
+{
+  "format": "fluxbench-lab-profile",
+  "version": 1,
+  "description": "Portable fixture identity. It is not authorization for physical execution.",
+  "device": {
+    "product": "B206mini-i",
+    "serial": "FIXTURE-B206-001",
+    "target": "b200"
+  },
+  "uhd": {
+    "minimumVersion": "4.9.0"
+  },
+  "artifact": {
+    "remoteAssetId": "fixture-iq-gain"
+  },
+  "loopback": {
+    "approved": true,
+    "profileId": "fixture-attenuated-loopback-v1",
+    "attenuationDb": 40,
+    "txGainDb": 0,
+    "rxGainDb": 15,
+    "centerFrequencyHz": 915000000,
+    "sampleRateHz": 1000000
+  },
+  "approval": {
+    "physicalLoopback": false
+  }
+}

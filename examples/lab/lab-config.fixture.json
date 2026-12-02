@@ -1,0 +1,5 @@
+{
+  "enabled": true,
+  "fixturePath": "examples/lab/fixture.json",
+  "profilePath": "examples/lab/operator-profile.fixture.json"
+}

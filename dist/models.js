@@ -15,6 +15,7 @@ export const sizes = Object.freeze({
   antenna: [70, 35],
   led: [28, 22],
   button: [32, 32],
+  levelShifter: [58, 42],
   fpga: [116, 78],
   iqSource: [82, 52],
   iqMonitor: [88, 58],
@@ -377,6 +378,26 @@ function buttonModule(g) {
   g.label(16, 29.6, 3.04, "SIG   VCC   GND", C.silk, 1.0);
 }
 
+function levelShifter(g) {
+  board(g, 58, 42, "#373275", "#211d50", 1.4);
+  for (const p of [[5, 5], [53, 5], [5, 37], [53, 37]]) mountingHole(g, p[0], p[1]);
+
+  // Low-voltage pins are on the left; high-voltage pins are on the right.
+  header(g, 2, 12, 2, false, 12);
+  header(g, 52.8, 12, 2, false, 12);
+  header(g, 27.4, 35, 1, true);
+
+  chip(g, 19, 9, 20, 20, "LEVEL");
+  trace(g, [[3.6, 13.6], [14, 13.6], [19, 16], [39, 16], [54.4, 13.6]], 3.0, "#6cd4ed", 0.8);
+  trace(g, [[54.4, 25.6], [43, 25.6], [39, 22], [19, 22], [3.6, 25.6]], 3.0, "#ff9b72", 0.8);
+  trace(g, [[29, 36.6], [29, 29]], 3.0, C.copperBright, 0.7);
+  for (const p of [[13, 9], [42, 9], [13, 29], [42, 29]]) capacitor(g, p[0], p[1], 3.0, 1.8);
+
+  g.label(9, 20, 3.08, "3.3 V", "#9be9f5", 1.55);
+  g.label(48, 20, 3.08, "5 V", "#ffc0a5", 1.55);
+  g.label(29, 32.5, 3.08, "LV/HV SHIFTER", C.silk, 1.8);
+}
+
 function fpgaBoard(g) {
   board(g, 116, 78, "#173e63", "#0b263e", 2);
   for (const p of [[7, 7], [109, 7], [7, 71], [109, 71]]) mountingHole(g, p[0], p[1]);
@@ -463,6 +484,7 @@ const drawers = Object.freeze({
   antenna,
   led: ledModule,
   button: buttonModule,
+  levelShifter,
   fpga: fpgaBoard,
   iqSource: iqSourceModule,
   iqMonitor: iqMonitorModule,

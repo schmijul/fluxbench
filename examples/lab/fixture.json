@@ -1,0 +1,38 @@
+{
+  "description": "Synthetic transport response. All values are invented protocol fixtures, not measurements.",
+  "device": {
+    "product": "B206mini-i",
+    "serial": "FIXTURE-B206-001",
+    "target": "b200"
+  },
+  "uhdVersion": "4.9.0",
+  "imageSha256": "5a9d82c27789c7a95835406a85dc0b7302fc0a8af3d00124f7b07338388d4d19",
+  "loaderEvidenceSha256": "9e2f9c5e0ead9cc9fa7a51bb435f06580e0f2ef8bbcb88c6e8d6a957fca88d43",
+  "recoveryLoaderEvidenceSha256": "2f1e434890e259ecc0bf07b08a2c2e0e92de037ef3c41a7abc8d00901c437ce6",
+  "deviceBuildId": "synthetic-fixture-build-id",
+  "commissionedLoopback": {
+    "profileId": "fixture-attenuated-loopback-v1",
+    "interfaceId": "iq-gain-loopback-v1",
+    "acceptanceSha256": "9f6bdcba474d77c47a11a73138a8814fbe42d94a2872ac180fc96e6f9a664c17",
+    "attenuationDb": { "min": 39.5, "max": 40.5 },
+    "txGainDb": { "min": 0, "max": 0 },
+    "rxGainDb": { "min": 15, "max": 15 },
+    "centerFrequencyHz": { "min": 915000000, "max": 915000000 },
+    "sampleRateHz": { "min": 1000000, "max": 1000000 }
+  },
+  "capture": {
+    "alignment": { "score": 0.995, "offsetSamples": 64 },
+    "lostSamples": 0,
+    "metrics": { "gainDb": 6.02, "evmPercent": 1.1 },
+    "assets": [
+      {
+        "id": "synthetic-iq",
+        "filename": "synthetic-capture.iq",
+        "mediaType": "application/octet-stream",
+        "bytes": 88,
+        "sha256": "f7d08f0322e64c7469fc46d8937a0de706a473bd7429796de4dcca97a199ce0c",
+        "dataBase64": "U3ludGhldGljIEkvUSBjYXB0dXJlIGlkZW50aXR5IGZpeHR1cmU7IG5vIHNhbXBsZXMgd2VyZSBtZWFzdXJlZCBvbiBwaHlzaWNhbCBoYXJkd2FyZS4KCg=="
+      }
+    ]
+  }
+}

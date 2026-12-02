@@ -40,3 +40,11 @@ npm start
 The browser-only server supports editing, wiring and previewing the existing GPIO/RF models. Use the URL from `npm start` for HDL compilation. If both servers are running, each origin has its own browser save.
 
 [Run your own HDL and I/Q](hdl-and-iq.md) · [Documentation index](README.md)
+
+## Share and reopen a project
+
+Open **Project → Export project** to download a `.fluxbench.json` file with the circuit, wiring, sketches, HDL, I/Q samples and run settings. Use **Project → Open project** in another browser to reload it. Confirm replacement when the open circuit has unsaved edits. A malformed file leaves the current workbench intact.
+
+You can also open the [portable FIR project](../dist/examples/fir.fluxbench.json) via **Project → Open project**. Reopening it in a fresh browser and selecting **FPGA Studio → Run HDL** reproduces the reference comparison.
+
+Use **Project → Wiring SVG** for a printable connection plan. Open the downloaded SVG in a browser and use its print dialog for PDF. **Cable CSV** exports the endpoint list and, where applicable, the cable length and attenuation. [Wiring export reference](wiring.md)

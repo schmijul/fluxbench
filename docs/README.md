@@ -7,6 +7,9 @@ Build a circuit in the browser, then choose the simulation that fits the experim
 | [Getting started](getting-started.md) | Open the workbench, run the Arduino-controlled RF demo, and try the bundled FPGA FIR. |
 | [Run your own HDL and I/Q](hdl-and-iq.md) | Connect the FPGA, edit HDL, import signed I/Q captures, and interpret the plots and diagnostics. |
 | [FPGA architecture and interfaces](fpga-mvp.md) | Module ports, clock and sample semantics, the local API, and verification limits. |
+| [Wiring export](wiring.md) | Create a printable SVG and cable CSV from the project graph. |
+| [Uno firmware SIL](gpio-sil.md) | Compile firmware and test the B200mini GPIO handshake with Python and C++ hosts. |
+| [B206mini-i lab runner](fpga-lab.md) | Evidence from fixture runs, approved image manifests, and physical loopback setup. |
 | [Roadmap](roadmap.md) | Priorities and acceptance criteria for the next Fluxbench releases. |
 
 ![A wired I/Q source, FPGA development board, and signal monitor in the 3D workbench](screenshots/fpga-workbench.png)

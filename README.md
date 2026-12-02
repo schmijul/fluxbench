@@ -37,3 +37,13 @@ For the static workbench, open <http://localhost:8000>. To try the FIR, open <ht
 - **FPGA simulation** verifies one HDL block at its declared ports. It supports a configurable clock, synchronous reset, I/Q streams and eight GPIO inputs and outputs. Physical timing, vendor IP and FPGA images require the corresponding device flow. Use the local runner with HDL you trust. [Architecture and port contract](docs/fpga-mvp.md)
 
 Run `node --test` from the checkout. Install Verilator and put it on PATH to include the native simulation tests.
+
+## Share a circuit and run it from a terminal
+
+**Project → Export project** saves a portable circuit with sketches, HDL, I/Q captures, and run settings. **Open project** restores it in a fresh browser. The same menu exports a printable wiring SVG and cable CSV. [Portable FIR example](dist/examples/fir.fluxbench.json) · [Wiring guide](docs/wiring.md)
+
+```sh
+node cli/fluxbench.mjs run dist/examples/fir.fluxbench.json --backend fpga
+```
+
+The optional CLI also runs compiled Uno firmware with B200mini GPIO hosts and submits commissioned B206mini-i loopback jobs. Runs record input hashes, reports and traces under `.fluxbench/runs/`. [Uno firmware SIL](docs/gpio-sil.md) · [B206mini-i lab runner](docs/fpga-lab.md)
