@@ -6,7 +6,7 @@ Build and wire circuits in a 3D workbench. Run Arduino-style GPIO sketches, expl
 
 ![Fluxbench 3D workbench showing the FIR data path, with an I/Q source feeding an FPGA and a signal monitor](docs/screenshots/fpga-workbench.png)
 
-### FIR demo: HDL simulation and waveform results
+## FIR simulation demo
 
 ![The real workbench opening the FIR editor, running Verilator and displaying the checked waveforms and spectra](docs/screenshots/fpga-demo.gif)
 
