@@ -20,3 +20,9 @@
 - Reused the digital sketch interpreter, circuit solver and Signal Monitor. The first example starts with an open LED return; the learner can compare D13 and the indicator before and after connecting ground. This is a logic model, not an analog circuit or current measurement.
 - Preserved the existing RF project and local FPGA Studio; added a separate empty bench as a starting point for original experiments. Next product slice: choose arbitrary signals to probe from an original circuit, rather than only the guided Blink example.
 - Verified with `npm test` (65 passed, 5 optional-toolchain skips) and the static Blink browser smoke at 1440×1000 and 390×850 in Chromium, including dirty-cancel, save, export and re-import. Verified the FIR example still opens and stays in FPGA Studio; did not run native HDL here. Firefox was unavailable in this environment.
+
+## Virtual Bench v1: build and probe your own circuit
+
+- Stacked on PR #2. A fresh browser opens an Untitled bench rather than a demo. Add parts and wire an original experiment on the canvas or with keyboard-accessible pin selectors. Blink, Button and LED, RF Control, and FPGA FIR are still explicit examples.
+- Bench Tools probes digital logic and shows a sampled trace, not voltage, current, or hardware timing. The Arduino sketch sees live push-button toggles without restarting. Toggles are cleared on stop or project replacement, never written to the project, and do not affect native FPGA captures.
+- Verified project export and re-import, including wiring and sketch preservation. With pinned Verilator 5.032, Node tests passed 73 of 74, with optional Arduino SIL skipped. Chromium passed the virtual bench, Blink, RF Control and FIR checks at desktop and mobile widths. Firefox verification is pending.

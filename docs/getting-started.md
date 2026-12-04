@@ -8,7 +8,29 @@ Clone or download the repository. Run this command from its root and open <http:
 python3 -m http.server 8000 --directory dist
 ```
 
-The browser loads the workbench directly. Drag a part from the component library to the canvas. Click an existing part to inspect its settings. To add a connection, choose **Connect cable**, then click its source and destination pins. **Connections** lists the wires and lets you remove them. **Save** stores the circuit in the current browser and origin.
+A fresh browser session opens an **Untitled bench**. A previously saved project on the same origin is restored instead. Drag a part from the component library to the canvas. Click an existing part to inspect its settings. To add a connection, choose **Connect cable**, then click its source and destination pins. **Connections** lists the wires and lets you remove them. **Save** stores the circuit in the current browser and origin.
+
+## Build a button and LED circuit
+
+1. On the blank bench, add **Arduino Uno**, **Push Button** and **LED** from the component library (on mobile, open the library using its button).
+2. In **Bench Tools**, connect button OUT → Uno D2, Uno D13 → LED A, and Uno GND → LED K. The pin selectors validate each connection.
+3. Open **Code Editor** and enter this sketch for the Uno:
+
+```cpp
+void setup() {
+  pinMode(2, INPUT);
+  pinMode(13, OUTPUT);
+}
+void loop() {
+  digitalWrite(13, digitalRead(2));
+  delay(20);
+}
+```
+
+4. Return to the workbench and start the simulation. Select D2 or D13 in the digital probe, then toggle the virtual push button while the simulation runs. The readout changes LOW → HIGH → LOW as you press and release it.
+5. Use **Project → Export project** to download the circuit and sketch, and **Open project** to restore them in another browser.
+
+This is a digital logic model, not an electrical simulation: it does not calculate voltage, current, resistance or real button wiring.
 
 ## Run the Arduino Blink bench
 
@@ -22,7 +44,7 @@ The LED and probe represent logical GPIO state. They do not model actual LED cur
 
 ## Run the RF control demo
 
-1. On a fresh browser session, **RF Control** opens with an Arduino Uno wired to an RF amplifier. A USRP source feeds the amplifier and a two-way splitter.
+1. Choose **Project → Load RF Control**. An Arduino Uno is wired to an RF amplifier; a USRP source feeds the amplifier and a two-way splitter.
 2. Select **Start simulation** and inspect the **Signal Monitor**. The Uno toggles D7 once per second. The splitter output rises to about 15.9 dBm when the amplifier is enabled.
 3. Stop the simulation, open **Connections** and click an **RF cable** entry. If you increase its length from 1 m to 5 m at 0.3 dB/m, the simulated signal drops by 1.2 dB while the amplifier is enabled.
 4. To change the switching rate, open **Code Editor**, choose the Uno and edit the two delays before restarting.

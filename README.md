@@ -27,6 +27,10 @@ For the static workbench, open <http://localhost:8000>. To try the FIR, open <ht
 
 [![FIR result comparing input and output time traces and spectra, with 256 samples matched across 262 cycles](docs/screenshots/fpga-fir-results.png)](docs/hdl-and-iq.md)
 
+## Build a virtual circuit
+
+A fresh session starts with an **Untitled bench**; saved projects on the same browser origin are restored. Add an Arduino Uno, Push Button and LED from the library, wire their pins with **Bench Tools**, and use its digital probe and live button control to explore a sketch. [Build the circuit step by step](docs/getting-started.md#build-a-button-and-led-circuit)
+
 ## Virtual Arduino Blink bench
 
 On the static workbench, choose **Project → Load Arduino Blink**. Use **Connect GND to LED K** to complete the ground connection, then **Probe D13** to watch the pin. Start the simulation to see it alternate HIGH and LOW. Open **Code Editor** to change the `delay()` values, stop and restart the simulation, and use **Save** to keep your changes in this browser. **Project → Load RF Control** returns to the RF demo; **New blank bench** starts a fresh circuit. Switching projects may ask you to confirm replacement of unsaved work.
@@ -37,7 +41,7 @@ The LED and probe are logical GPIO indicators, not a physical circuit simulation
 
 - **Sketch preview** runs a documented Arduino-style subset and models digital GPIO. The built-in RF Control example toggles D7 to enable an amplifier.
 - **RF levels** use a matched scalar power model for transmit power, cable loss, gain and power splitting.
-- **FPGA simulation** verifies one HDL block at its declared ports. It supports a configurable clock, synchronous reset, I/Q streams and eight GPIO inputs and outputs. Physical timing, vendor IP and FPGA images require the corresponding device flow. Use the local runner with HDL you trust. [Architecture and port contract](docs/fpga-mvp.md)
+- **FPGA simulation** requires the native local Verilator and C++ toolchain and verifies one HDL block at its declared ports. It supports a configurable clock, synchronous reset, I/Q streams and eight GPIO inputs and outputs. Physical timing, vendor IP and FPGA images require the corresponding device flow. Use the local runner with HDL you trust. [Architecture and port contract](docs/fpga-mvp.md)
 
 Run `node --test` from the checkout. Install Verilator and put it on PATH to include the native simulation tests.
 

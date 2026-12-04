@@ -63,6 +63,9 @@ def exact_button(page, name):
 
 def open_and_run_fir(page, url):
     page.goto(url)
+    expect(page.locator("#projectTitle")).to_have_text("Untitled bench")
+    page.locator("#projectMenu").click()
+    page.locator("#loadRfExample").click()
     expect(page.locator("#projectTitle")).to_have_text("RF Control")
     page.locator("#run").click()
     expect(page.locator("#status")).to_contain_text("Running")
@@ -113,7 +116,7 @@ def portable_round_trip(page, browser, url):
     with browser.new_context(viewport=DESKTOP, accept_downloads=True) as reopened:
         imported = reopened.new_page()
         imported.goto(url)
-        expect(imported.locator("#projectTitle")).to_have_text("RF Control")
+        expect(imported.locator("#projectTitle")).to_have_text("Untitled bench")
         imported.locator("#projectMenu").click()
         imported.locator("#projectFile").set_input_files({
             "name": project.suggested_filename,

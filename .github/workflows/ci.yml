@@ -41,10 +41,14 @@ jobs:
         run: node cli/fluxbench.mjs run dist/examples/fir.fluxbench.json --backend fpga
 
   browser:
-    name: HDL and RF smoke (${{ matrix.browser }})
+    name: Browser virtual bench and smoke (${{ matrix.browser }})
     runs-on: ubuntu-24.04
     container: debian:13.6-slim@sha256:d7e12182ce18b85b93007c1dedf31f2d29e01ccf3182cc4017c709b6259bc132
     timeout-minutes: 15
+    # Debian container commands run as root; /github/home belongs to uid 1001.
+    # Use the same writable HOME for browser installation and execution.
+    env:
+      HOME: /root
     strategy:
       fail-fast: false
       matrix:
@@ -69,6 +73,12 @@ jobs:
       - name: Exercise a fresh project on desktop and mobile
         run: |
           "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/smoke.py --browser "${{ matrix.browser }}"
+      - name: Exercise the virtual bench
+        run: |
+          "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/virtual_bench.py --browser "${{ matrix.browser }}"
+      - name: Exercise the Blink bench
+        run: |
+          "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/blink_bench.py --browser "${{ matrix.browser }}"
 
   firmware-sil:
     name: Arduino Uno firmware SIL

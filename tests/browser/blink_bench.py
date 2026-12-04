@@ -40,7 +40,7 @@ def project_action(page, selector, label):
 
 def exercise(page, url):
     page.goto(url)
-    expect(page.locator("#projectTitle")).to_have_text("RF Control")
+    expect(page.locator("#projectTitle")).to_have_text("Untitled bench")
     project_action(page, "#loadBlinkExample", "Load Arduino Blink")
     expect(page.locator("#projectTitle")).to_have_text("Arduino Blink")
     ground = page.locator("#connectBlinkGround")

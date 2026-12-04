@@ -1,0 +1,11 @@
+.bench-tools { display: grid; gap: .55rem; min-width: 0; }
+.bench-tools h3, .bench-tools h4, .bench-tools p { margin: 0; }
+.bench-controls-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .6rem; }
+.bench-controls-grid label { display: grid; gap: .25rem; min-width: 0; }
+.bench-controls-grid select { width: 100%; min-width: 0; }
+.bench-tools button, .bench-tools select { min-height: 2.75rem; font: inherit; }
+.bench-tools button:focus-visible, .bench-tools select:focus-visible { outline: 3px solid #38bdf8; outline-offset: 2px; }
+.bench-buttons { display: flex; flex-wrap: wrap; gap: .5rem; }
+.bench-trace { min-height: 2rem; overflow-x: auto; white-space: pre; font-family: monospace; letter-spacing: .12em; }
+.bench-trace-label { font-size: .85em; }
+@media (max-width: 400px) { .bench-controls-grid { grid-template-columns: minmax(0, 1fr); } .bench-buttons button { width: 100%; } }
