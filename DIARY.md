@@ -6,3 +6,23 @@
 - Ran `node --test` with Verilator 5.032 on PATH. All 24 tests passed, including actual compilation, signed I/Q edges, reset, invalid HDL, known FIR vectors and an intentional comparator mismatch.
 - Completed a real Chromium session at desktop and mobile widths. The two-tone FIR matched 256 samples across 262 cycles. CSV and sc16 import, preservation on malformed CSV, output plots, and applying captured GPIO to the workbench passed. The existing RF preview also ran. The Firefox run stalled in the Cloud browser environment.
 - Prepared the merge with English quickstarts, an HDL and I/Q guide, the technical reference, and a prioritized roadmap. Captured the actual FIR circuit, editor and verified run in Chromium for the screenshots and GIF. Checked relative documentation links.
+
+## Portable workbench and native runners
+
+- Integrated versioned project exchange, printable wiring SVG and cable CSV. Imported FPGA settings are refreshed even when the new project keeps the same part ID.
+- Added a shared CLI for FPGA, Uno firmware SIL and lab jobs. The portable FIR matched 256 samples in 262 cycles. The Python and C++ firmware traces matched, and the wrong-pin firmware failed at the acknowledgment deadline.
+- The full local suite passed all 70 tests on Node 22.22.0 with Verilator and the pinned Uno toolchain. Chromium passed at desktop and mobile widths, including project exchange and the deliberate reference mismatch.
+- The lab CLI recorded pending physical evidence after all 15 synthetic checks passed. Worker tests cover failed recovery, interrupted subprocesses and observer errors. The commissioned device run depends on the target image and bench.
+
+## Virtual electronics bench: Arduino Blink
+
+- Kept the virtual bench focused on experimenting without access to parts: wire a circuit, observe a signal, change a sketch and run it again. Branched from PR #2 to reuse portable project files without changing `main` or the PR branch.
+- Reused the digital sketch interpreter, circuit solver and Signal Monitor. The first example starts with an open LED return; the learner can compare D13 and the indicator before and after connecting ground. This is a logic model, not an analog circuit or current measurement.
+- Preserved the existing RF project and local FPGA Studio; added a separate empty bench as a starting point for original experiments. Next product slice: choose arbitrary signals to probe from an original circuit, rather than only the guided Blink example.
+- Verified with `npm test` (65 passed, 5 optional-toolchain skips) and the static Blink browser smoke at 1440×1000 and 390×850 in Chromium, including dirty-cancel, save, export and re-import. Verified the FIR example still opens and stays in FPGA Studio; did not run native HDL here. Firefox was unavailable in this environment.
+
+## Virtual Bench v1: build and probe your own circuit
+
+- Stacked on PR #2. A fresh browser opens an Untitled bench rather than a demo. Add parts and wire an original experiment on the canvas or with keyboard-accessible pin selectors. Blink, Button and LED, RF Control, and FPGA FIR are still explicit examples.
+- Bench Tools probes digital logic and shows a sampled trace, not voltage, current, or hardware timing. The Arduino sketch sees live push-button toggles without restarting. Toggles are cleared on stop or project replacement, never written to the project, and do not affect native FPGA captures.
+- Verified project export and re-import, including wiring and sketch preservation. With pinned Verilator 5.032, Node tests passed 73 of 74, with optional Arduino SIL skipped. Chromium passed the virtual bench, Blink, RF Control and FIR checks at desktop and mobile widths. Firefox verification is pending.

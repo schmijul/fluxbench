@@ -1,0 +1,25 @@
+{
+  "format": "fluxbench",
+  "version": 1,
+  "name": "B206mini-i attenuated loopback · pending fixture",
+  "parts": [],
+  "wires": [],
+  "scripts": {},
+  "scenario": {
+    "durationMs": 0,
+    "inputs": [],
+    "checks": []
+  },
+  "backends": {
+    "lab": {
+      "inputs": [
+        "examples/lab/image-manifest.json",
+        "examples/lab/loopback-acceptance.json",
+        "examples/lab/synthetic-b206mini-i.img"
+      ],
+      "imageManifest": "examples/lab/image-manifest.json",
+      "acceptance": "examples/lab/loopback-acceptance.json",
+      "testInterface": "iq-gain-loopback-v1"
+    }
+  }
+}

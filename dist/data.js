@@ -21,9 +21,9 @@ export const catalog = {
   usrp: {
     name: "USRP B200mini",
     category: "RF Modules",
-    pins: ["TX", "RX", "GND"],
+    pins: ["TX", "RX", "GND", "FP0.0", "FP0.1", "FP0.2", "FP0.3", "FP0.4", "FP0.5", "FP0.6", "FP0.7"],
     props: { frequencyHz: 915000000, bandwidthHz: 20000000, txPower: 0 },
-    description: "Compact USRP B200mini radio with separate transmit and receive paths.",
+    description: "Compact USRP B200mini radio with separate RF paths and eight 3.3 V FP0 GPIO pins for firmware SIL.",
   },
   amp: {
     name: "RF Amplifier",
@@ -59,6 +59,13 @@ export const catalog = {
     pins: ["OUT", "GND"],
     props: { pressed: 0 },
     description: "Interactive push button; OUT is digital HIGH while the button is pressed.",
+  },
+  levelShifter: {
+    name: "Bidirectional Level Shifter",
+    category: "Components",
+    pins: ["LV1", "HV1", "LV2", "HV2", "GND"],
+    props: { lowVoltage: 3.3, highVoltage: 5 },
+    description: "Two-channel 3.3 V/5 V level shifter. Channel 1 runs LV to HV and channel 2 runs HV to LV.",
   },
   fpga: {
     name: "FPGA Development Board",
@@ -159,6 +166,13 @@ function pinInfo(type, pin) {
   if (type === "usrp") {
     if (pin === "TX") return { domain: "rf", direction: "out" };
     if (pin === "RX") return { domain: "rf", direction: "in" };
+    if (/^FP0\.[0-7]$/.test(pin)) return { domain: "gpio", direction: "io", voltage: 3.3 };
+  }
+  if (type === "levelShifter") {
+    if (pin === "LV1") return { domain: "gpio", direction: "in", voltage: 3.3 };
+    if (pin === "HV1") return { domain: "gpio", direction: "out", voltage: 5 };
+    if (pin === "LV2") return { domain: "gpio", direction: "out", voltage: 3.3 };
+    if (pin === "HV2") return { domain: "gpio", direction: "in", voltage: 5 };
   }
   if (type === "amp") {
     if (pin === "IN") return { domain: "rf", direction: "in" };
@@ -175,11 +189,14 @@ function pinInfo(type, pin) {
     if (pin === "A") return { domain: "gpio", direction: "in" };
     if (pin === "K") return { domain: "ground", direction: "passive" };
   }
-  if ((type === "arduino" && /^(D\d+|A\d+)$/.test(pin)) || (type === "esp32" && /^GPIO\d+$/.test(pin))) {
-    return { domain: "gpio", direction: "io" };
-  }
+  if (type === "arduino" && /^(D\d+|A\d+)$/.test(pin)) return { domain: "gpio", direction: "io", voltage: 5 };
+  if (type === "esp32" && /^GPIO\d+$/.test(pin)) return { domain: "gpio", direction: "io", voltage: 3.3 };
   if (["5V", "3V3", "VIN"].includes(pin)) return { domain: "power", direction: "out" };
   return { domain: "unknown", direction: "passive" };
+}
+
+function hasSilGpio(type) {
+  return type === "usrp" || type === "levelShifter";
 }
 
 /**
@@ -229,6 +246,10 @@ function connectionErrorBase(state, from, to) {
   }
   if (["gpio", "power"].includes(sourceInfo.domain) && targetInfo.direction === "out") {
     return "The destination pin is not an input.";
+  }
+  if (sourceInfo.domain === "gpio" && (hasSilGpio(source.type) || hasSilGpio(target.type))
+      && sourceInfo.voltage != null && targetInfo.voltage != null && sourceInfo.voltage !== targetInfo.voltage) {
+    return `GPIO voltage mismatch (${sourceInfo.voltage} V to ${targetInfo.voltage} V). Use the matching side of a level shifter.`;
   }
   if (sourceInfo.domain === "gpio" && (source.type === "fpga" || target.type === "fpga")) {
     const buttonToInput = source.type === "button" && sourceInfo.direction === "out"

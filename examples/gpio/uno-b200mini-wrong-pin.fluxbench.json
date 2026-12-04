@@ -1,0 +1,45 @@
+{
+  "format": "fluxbench",
+  "version": 1,
+  "name": "Uno and B200mini GPIO handshake — wrong firmware pin",
+  "parts": [
+    { "id": "uno", "type": "arduino", "x": 220, "y": 120, "props": { "voltage": 5, "clockMHz": 16 } },
+    { "id": "usrp", "type": "usrp", "x": 640, "y": 350, "props": { "frequencyHz": 915000000, "bandwidthHz": 20000000, "txPower": 0 } },
+    { "id": "shift", "type": "levelShifter", "x": 450, "y": 220, "props": { "lowVoltage": 3.3, "highVoltage": 5 } }
+  ],
+  "wires": [
+    { "id": "request-lv", "from": ["usrp", "FP0.0"], "to": ["shift", "LV1"], "color": "#f59e0b" },
+    { "id": "request-hv", "from": ["shift", "HV1"], "to": ["uno", "D2"], "color": "#f59e0b" },
+    { "id": "ack-hv", "from": ["uno", "D7"], "to": ["shift", "HV2"], "color": "#22c55e" },
+    { "id": "ack-lv", "from": ["shift", "LV2"], "to": ["usrp", "FP0.1"], "color": "#22c55e" },
+    { "id": "ground-uno-shift", "from": ["uno", "GND"], "to": ["shift", "GND"], "color": "#64748b" },
+    { "id": "ground-shift-usrp", "from": ["shift", "GND"], "to": ["usrp", "GND"], "color": "#64748b" }
+  ],
+  "scripts": {
+    "uno": "const uint8_t requestPin = 2;\nconst uint8_t acknowledgePin = 6;\n\nvoid setup() {\n  pinMode(requestPin, INPUT);\n  pinMode(acknowledgePin, OUTPUT);\n  digitalWrite(acknowledgePin, LOW);\n}\n\nvoid loop() {\n  digitalWrite(acknowledgePin, digitalRead(requestPin) == HIGH ? HIGH : LOW);\n}\n"
+  },
+  "scenario": {
+    "durationMs": 2,
+    "inputs": [],
+    "checks": [
+      { "id": "ack-high", "atMs": 2, "signal": "usrp.pin.FP0.1", "expected": 1, "label": "B200mini reads the Uno acknowledgment" }
+    ]
+  },
+  "profiles": { "arduino": "uno-r3@1", "usrp": "b200mini-gpio@1", "levelShifter": "3v3-5v@1" },
+  "backends": {
+    "sil": {
+      "version": 1,
+      "profile": "uno-r3-b200mini-gpio-v1",
+      "board": "uno",
+      "fqbn": "arduino:avr:uno",
+      "inputs": [
+        "examples/gpio/host/handshake.py"
+      ],
+      "firmware": { "source": "project", "projectPart": "uno" },
+      "host": { "language": "python", "source": "examples/gpio/host/handshake.py", "wallTimeoutMs": 15000 },
+      "device": { "projectPart": "usrp", "bank": "FP0", "mode": "manual" },
+      "levelShifter": { "projectPart": "shift" },
+      "handshake": { "requestBit": 0, "acknowledgeBit": 1, "deadlineUs": 2000, "pollUs": 50 }
+    }
+  }
+}

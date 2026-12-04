@@ -1,0 +1,30 @@
+{
+  "format": "fluxbench-rf-loopback-acceptance",
+  "version": 1,
+  "interfaceId": "iq-gain-loopback-v1",
+  "description": "Synthetic comparator ranges for exercising the portable worker protocol only.",
+  "alignment": {
+    "minScore": 0.98,
+    "minOffsetSamples": 60,
+    "maxOffsetSamples": 68
+  },
+  "maxLostSamples": 0,
+  "metrics": [
+    {
+      "id": "gain",
+      "key": "gainDb",
+      "label": "Synthetic loopback gain",
+      "min": 5.7,
+      "max": 6.3,
+      "unit": "dB"
+    },
+    {
+      "id": "evm",
+      "key": "evmPercent",
+      "label": "Synthetic error vector magnitude",
+      "min": 0,
+      "max": 2.5,
+      "unit": "%"
+    }
+  ]
+}

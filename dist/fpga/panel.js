@@ -188,7 +188,7 @@ export function mountFpgaPanel(host, hooks = {}) {
   const loadExample = typeof hooks.loadExample === 'function' ? hooks.loadExample : async () => {};
 
   let activeId = null;
-  let loadedId = null;
+  let loadedPart = null;
   let result = null;
   let statusInfo = null;
   let diagnostics = [];
@@ -384,7 +384,7 @@ export function mountFpgaPanel(host, hooks = {}) {
     resetInput.value = String(partValue(part, 'resetCycles', DEFAULTS.resetCycles));
     tailInput.value = String(partValue(part, 'tailCycles', DEFAULTS.tailCycles));
     gpioInput.value = String(partValue(part, 'gpioMask', DEFAULTS.gpioMask));
-    loadedId = part.id;
+    loadedPart = part;
   }
 
   function persistFields({ notify = false } = {}) {
@@ -523,7 +523,7 @@ export function mountFpgaPanel(host, hooks = {}) {
     if (!parts.length) {
       if (activeId) clearAppliedOutputs(activeId);
       activeId = null;
-      loadedId = null;
+      loadedPart = null;
       return;
     }
     const selected = state.parts.find(part => part.id === state.selected && part.type === 'fpga');
@@ -531,7 +531,7 @@ export function mountFpgaPanel(host, hooks = {}) {
     target.replaceChildren(...parts.map((part, index) => new Option(readableId(part, index), part.id)));
     target.value = activeId;
     const part = currentPart(state);
-    if (part && loadedId !== part.id) {
+    if (part && loadedPart !== part) {
       loadFields(part);
       result = null;
       resultsBox.hidden = true;
@@ -714,7 +714,7 @@ export function mountFpgaPanel(host, hooks = {}) {
       controller = null;
       setRunning(false);
       activeId = next.id;
-      loadedId = null;
+      loadedPart = null;
       result = null;
       resultsBox.hidden = true;
     }
@@ -729,7 +729,7 @@ export function mountFpgaPanel(host, hooks = {}) {
     try {
       if (await loadExample() === false) return;
       activeId = null;
-      loadedId = null;
+      loadedPart = null;
       result = null;
       statusInfo = null;
       refresh();

@@ -55,7 +55,7 @@ function modelPinLocal(type, name) {
     usrp: {
       TX: [117, 20, 7],
       RX: [9, 20, 7],
-      GND: [63, 70.4, 9.5],
+      GND: [68.6, 70.4, 9.5],
     },
     amp: {
       IN: [6, 26, 7],
@@ -79,8 +79,20 @@ function modelPinLocal(type, name) {
     iqMonitor: {
       IQ_IN: [6, 29, 7],
     },
+    levelShifter: {
+      LV1: [3.6, 13.6, 9.5],
+      HV1: [54.4, 13.6, 9.5],
+      LV2: [3.6, 25.6, 9.5],
+      HV2: [54.4, 25.6, 9.5],
+      GND: [29, 36.6, 9.5],
+    },
   };
   if (fixed[type]?.[name]) return fixed[type][name];
+
+  if (type === 'usrp') {
+    const fp0 = /^FP0\.([0-7])$/.exec(name);
+    if (fp0) return [32.6 + Number(fp0[1]) * 4, 70.4, 9.5];
+  }
 
   if (type === 'fpga') {
     if (name === 'IQ_IN') return [6, 25, 7];

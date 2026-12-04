@@ -1,0 +1,13 @@
+{
+  "name": "@fluxbench/sil",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "description": "Optional local Arduino Uno firmware SIL backend for Fluxbench",
+  "dependencies": {
+    "avr8js": "0.21.1"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  }
+}
