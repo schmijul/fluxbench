@@ -1,14 +1,14 @@
 # Fluxbench
 
-Build and wire circuits in a 3D workbench. Run Arduino-style GPIO sketches, explore RF signal chains, and simulate Verilog or SystemVerilog blocks with recorded I/Q samples.
+A virtual electronics bench for when you don't have the hardware. Wire a circuit, run an Arduino-style sketch, and probe GPIO in your browser. You can also explore RF signal chains and run local FPGA simulations with recorded I/Q samples.
 
 [Getting started](docs/getting-started.md) · [HDL and I/Q guide](docs/hdl-and-iq.md) · [Documentation](docs/README.md) · [Roadmap](docs/roadmap.md)
 
-![Fluxbench 3D workbench showing the FIR data path, with an I/Q source feeding an FPGA and a signal monitor](docs/screenshots/fpga-workbench.png)
+## Virtual bench in action
 
-## FIR simulation demo
+![A virtual push button switches the Arduino-controlled LED on and off as the digital probe reads LOW, HIGH, then LOW](docs/screenshots/virtual-bench-demo.gif)
 
-![The real workbench opening the FIR editor, running Verilator and displaying the checked waveforms and spectra](docs/screenshots/fpga-demo.gif)
+[Build the button and LED circuit](docs/getting-started.md#build-a-button-and-led-circuit)
 
 ## Run locally
 
@@ -24,6 +24,12 @@ For the static workbench, open <http://localhost:8000>. To try the FIR, open <ht
 1. Choose **FPGA Studio → Load FIR demo**. The project wires **I/Q Source → FPGA → Signal Monitor** and connects a button and LED to FPGA GPIO.
 2. Select **Run HDL**. Verilator builds the top module and runs the fixed testbench. The demo compares all 256 signed I/Q output pairs against an independent numerical FIR reference.
 3. Inspect the time traces, two-sided spectra and GPIO by cycle. To run your own design, import a `.v` or `.sv` file and load signed 16-bit I/Q data from CSV or little-endian sc16.
+
+## FIR simulation demo
+
+![Fluxbench 3D workbench showing the FIR data path, with an I/Q source feeding an FPGA and a signal monitor](docs/screenshots/fpga-workbench.png)
+
+![The workbench opening the FIR editor, running Verilator and displaying the checked waveforms and spectra](docs/screenshots/fpga-demo.gif)
 
 [![FIR result comparing input and output time traces and spectra, with 256 samples matched across 262 cycles](docs/screenshots/fpga-fir-results.png)](docs/hdl-and-iq.md)
 
