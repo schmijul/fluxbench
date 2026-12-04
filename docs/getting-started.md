@@ -10,6 +10,16 @@ python3 -m http.server 8000 --directory dist
 
 The browser loads the workbench directly. Drag a part from the component library to the canvas. Click an existing part to inspect its settings. To add a connection, choose **Connect cable**, then click its source and destination pins. **Connections** lists the wires and lets you remove them. **Save** stores the circuit in the current browser and origin.
 
+## Run the Arduino Blink bench
+
+1. Choose **Project → Load Arduino Blink**. The example opens an Arduino and LED on the bench.
+2. Select **Connect GND to LED K** to complete the ground connection. Select **Probe D13** to show the pin readout.
+3. Select **Start simulation** and watch D13 alternate between HIGH and LOW. Stop it before changing the sketch.
+4. Open **Code Editor**, change the `delay()` values and restart the simulation. Select **Save** to keep the project in this browser; reloading the same origin reopens it.
+5. Choose **Project → Load RF Control** to return to the RF example, or **New blank bench** for an empty project. Confirm replacement if prompted about unsaved changes.
+
+The LED and probe represent logical GPIO state. They do not model actual LED current, resistor sizing or measured voltage. For a portable copy, use **Project → Export project** and reopen the downloaded file with **Open project**.
+
 ## Run the RF control demo
 
 1. On a fresh browser session, **RF Control** opens with an Arduino Uno wired to an RF amplifier. A USRP source feeds the amplifier and a two-way splitter.

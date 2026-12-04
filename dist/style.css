@@ -14,3 +14,5 @@
   max-width: 360px;
   overflow-wrap: anywhere;
 }
+
+.blink-guide{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;margin:10px 0;background:#f2eefb;border:1px solid #ded5f2;border-radius:10px;font-size:.88rem}.blink-guide[hidden]{display:none}.blink-guide p{margin:4px 0;line-height:1.4}.blink-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.blink-actions button:disabled{opacity:.55}.blink-actions span{white-space:nowrap}@media(max-width:700px){.blink-guide{align-items:flex-start;flex-direction:column}}

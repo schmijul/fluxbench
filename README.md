@@ -27,6 +27,12 @@ For the static workbench, open <http://localhost:8000>. To try the FIR, open <ht
 
 [![FIR result comparing input and output time traces and spectra, with 256 samples matched across 262 cycles](docs/screenshots/fpga-fir-results.png)](docs/hdl-and-iq.md)
 
+## Virtual Arduino Blink bench
+
+On the static workbench, choose **Project → Load Arduino Blink**. Use **Connect GND to LED K** to complete the ground connection, then **Probe D13** to watch the pin. Start the simulation to see it alternate HIGH and LOW. Open **Code Editor** to change the `delay()` values, stop and restart the simulation, and use **Save** to keep your changes in this browser. **Project → Load RF Control** returns to the RF demo; **New blank bench** starts a fresh circuit. Switching projects may ask you to confirm replacement of unsaved work.
+
+The LED and probe are logical GPIO indicators, not a physical circuit simulation: they do not calculate LED current, resistor values, or real voltages. [Step-by-step guide](docs/getting-started.md#run-the-arduino-blink-bench)
+
 ## What the simulations cover
 
 - **Sketch preview** runs a documented Arduino-style subset and models digital GPIO. The built-in RF Control example toggles D7 to enable an amplifier.
