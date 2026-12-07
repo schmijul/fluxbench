@@ -1,0 +1,39 @@
+{
+  "format": "fluxbench-verification",
+  "version": 1,
+  "name": "Electronics preflight",
+  "cases": [
+    {
+      "id": "fir-reference",
+      "name": "FPGA FIR reference",
+      "project": "dist/examples/fir.fluxbench.json",
+      "backend": "fpga",
+      "expect": { "status": "passed", "checkId": "fir-reference" }
+    },
+    {
+      "id": "sil-python-good",
+      "name": "GPIO handshake with Python host",
+      "project": "examples/gpio/uno-b200mini-good.fluxbench.json",
+      "backend": "sil",
+      "expect": { "status": "passed", "checkId": "sil-handshake-ack" }
+    },
+    {
+      "id": "sil-cpp-good",
+      "name": "GPIO handshake with C++ host",
+      "project": "examples/gpio/uno-b200mini-good-cpp.fluxbench.json",
+      "backend": "sil",
+      "expect": { "status": "passed", "checkId": "sil-handshake-ack" }
+    },
+    {
+      "id": "sil-wrong-pin",
+      "name": "Detect the wrong firmware pin",
+      "project": "examples/gpio/uno-b200mini-wrong-pin.fluxbench.json",
+      "backend": "sil",
+      "expect": {
+        "status": "failed",
+        "checkId": "sil-handshake-ack",
+        "signal": "usrp.pin.FP0.1"
+      }
+    }
+  ]
+}

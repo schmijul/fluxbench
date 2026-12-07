@@ -6,7 +6,9 @@ import path from 'node:path';
 import { executeProject } from './runner.mjs';
 import { exitCode } from './reports.mjs';
 
-const usage = 'Usage: node cli/fluxbench.mjs run <project.fluxbench.json> --backend fpga|sil|lab [--workspace DIR] [--out DIR] [--lab-config FILE]';
+const usage = `Usage:
+  node cli/fluxbench.mjs run <project.fluxbench.json> [--backend fpga|sil|lab] [--workspace DIR] [--out DIR] [--lab-config FILE]
+  node cli/fluxbench.mjs verify <suite.fluxbench-suite.json> [--workspace DIR] [--out DIR]`;
 
 async function main(args) {
   const { values, positionals } = parseArgs({
@@ -24,7 +26,12 @@ async function main(args) {
   }
   const [command, file] = positionals;
   const backend = values.backend ?? 'fpga';
-  if (command !== 'run' || positionals.length !== 2 || !['fpga', 'sil', 'lab'].includes(backend)) throw new Error(usage);
+  if (!['run', 'verify'].includes(command) || positionals.length !== 2 || !['fpga', 'sil', 'lab'].includes(backend)) {
+    throw new Error(usage);
+  }
+  if (command === 'verify' && (values.backend !== undefined || values['lab-config'] !== undefined)) {
+    throw new Error('Verification uses the FPGA and SIL backends declared in the suite.');
+  }
   if (values['lab-config'] && backend !== 'lab') throw new Error('--lab-config applies to the lab backend.');
   const workspace = await realpath(path.resolve(values.workspace ?? '.'));
   const labConfig = values['lab-config'] ? JSON.parse(await readFile(values['lab-config'], 'utf8')) : null;
@@ -38,9 +45,16 @@ async function main(args) {
   process.once('SIGTERM', cancel);
   try {
     if ((await readdir(outDir)).some(name => name !== path.basename(lock))) throw new Error('Choose an empty output directory.');
-    const report = await executeProject({
-      workspace, relativePath: path.relative(workspace, path.resolve(file)), backend, outDir, labConfig, signal: controller.signal,
-    });
+    const context = { workspace, relativePath: path.relative(workspace, path.resolve(file)), outDir, signal: controller.signal };
+    if (command === 'verify') {
+      const { executeVerification } = await import('./verification.mjs');
+      const summary = await executeVerification(context);
+      console.log(`VERIFY · ${summary.status.toUpperCase()} · ${summary.name}`);
+      for (const entry of summary.cases) console.log(`${entry.status.toUpperCase()} ${entry.name} · ${entry.reason}`);
+      console.log(path.join(outDir, 'index.html'));
+      return exitCode(summary);
+    }
+    const report = await executeProject({ ...context, backend, labConfig });
     console.log(backend.toUpperCase() + ' · ' + report.status.toUpperCase() + ' · ' + (report.projectName ?? file));
     for (const check of report.checks ?? []) console.log((check.passed ? 'PASS ' : 'FAIL ') + (check.label ?? check.id));
     for (const message of report.diagnostics ?? []) console.log(message);

@@ -9,6 +9,7 @@ Build a circuit in the browser, then choose the simulation that fits the experim
 | [FPGA architecture and interfaces](fpga-mvp.md) | Module ports, clock and sample semantics, the local API, and verification limits. |
 | [Wiring export](wiring.md) | Create a printable SVG and cable CSV from the project graph. |
 | [Uno firmware SIL](gpio-sil.md) | Compile firmware and test the B200mini GPIO handshake with Python and C++ hosts. |
+| [Verification suites](verification.md) | Run FPGA and Uno checks together and review their evidence in an offline report. |
 | [B206mini-i lab runner](fpga-lab.md) | Evidence from fixture runs, approved image manifests, and physical loopback setup. |
 | [Roadmap](roadmap.md) | Priorities and acceptance criteria for the next Fluxbench releases. |
 
