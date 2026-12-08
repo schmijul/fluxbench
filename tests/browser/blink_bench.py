@@ -85,6 +85,8 @@ def exercise(page, url):
     run.click()
     expect_blink_cycle(page, grounded=True)
 
+    if page.locator("#consoleDrawer").get_attribute("open") is None:
+        page.locator("#consoleDrawer summary").click()
     page.locator('[data-panel="links"]').click()
     ground_row = page.get_by_role("row").filter(has_text="Ground")
     ground_row.get_by_role("button", name="Remove connection").click()

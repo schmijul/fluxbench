@@ -1,5 +1,6 @@
 import { drawModel, sizes } from './models.js';
 import { catalog } from './data.js';
+import { routeJumper } from './bench/route.js';
 
 const TAU = Math.PI * 2;
 const ISO_YAW = -Math.PI / 4;
@@ -468,7 +469,15 @@ export function createScene(canvas, callbacks = {}) {
     };
   }
 
-  function drawCable(wire, partsById) {
+  function screenRect(part) {
+    const { w, d } = partSize(part.type);
+    const a = project(part.x - w / 2, part.y - d / 2, 0);
+    const b = project(part.x + w / 2, part.y + d / 2, 0);
+    return { left: Math.min(a.x, b.x), right: Math.max(a.x, b.x),
+      top: Math.min(a.y, b.y), bottom: Math.max(a.y, b.y) };
+  }
+
+  function drawCable(wire, partsById, wireIndex = 0, previousRoutes = []) {
     const fromPart = partsById.get(wire.from?.[0]);
     const toPart = partsById.get(wire.to?.[0]);
     if (!fromPart || !toPart) return;
@@ -484,25 +493,46 @@ export function createScene(canvas, callbacks = {}) {
     const ny = distance ? dx / distance : 1;
     const c1 = { x: start.x + dx * 0.32 + nx * bend, y: start.y + dy * 0.15 + ny * bend - 14 };
     const c2 = { x: start.x + dx * 0.68 + nx * bend, y: start.y + dy * 0.85 + ny * bend - 14 };
+    const orthogonal = mode === 'top'
+      ? routeJumper(start, end, screenRect(fromPart), screenRect(toPart),
+        [...partsById.values()].filter(p => p.id !== fromPart.id && p.id !== toPart.id).map(screenRect),
+        wireIndex, previousRoutes, sceneState.wires.length)
+      : null;
+    if (orthogonal) previousRoutes.push(orthogonal);
     const path = () => {
       ctx.beginPath();
       ctx.moveTo(start.x, start.y);
-      ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, end.x, end.y);
+      if (orthogonal) {
+        // Round corners without moving the actual endpoints.
+        for (let i = 1; i < orthogonal.length - 1; i += 1) {
+          const before = orthogonal[i - 1], point = orthogonal[i], after = orthogonal[i + 1];
+          const beforeLength = Math.hypot(point.x - before.x, point.y - before.y);
+          const afterLength = Math.hypot(after.x - point.x, after.y - point.y);
+          const r = Math.min(5, beforeLength / 2, afterLength / 2);
+          if (!r) { ctx.lineTo(point.x, point.y); continue; }
+          ctx.lineTo(point.x + (before.x - point.x) * r / beforeLength,
+            point.y + (before.y - point.y) * r / beforeLength);
+          ctx.quadraticCurveTo(point.x, point.y,
+            point.x + (after.x - point.x) * r / afterLength,
+            point.y + (after.y - point.y) * r / afterLength);
+        }
+        ctx.lineTo(end.x, end.y);
+      } else ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, end.x, end.y);
     };
 
     ctx.save();
     path();
     ctx.strokeStyle = 'rgba(48,35,64,.20)';
-    ctx.lineWidth = clamp(6 * camera.scale, 3.5, 8);
+    ctx.lineWidth = mode === 'top' ? 5 : clamp(6 * camera.scale, 3.5, 8);
     ctx.lineCap = 'round';
     ctx.shadowColor = 'rgba(38,27,53,.32)';
-    ctx.shadowBlur = 8;
-    ctx.shadowOffsetY = 6;
+    ctx.shadowBlur = mode === 'top' ? 2 : 8;
+    ctx.shadowOffsetY = mode === 'top' ? 1 : 6;
     ctx.stroke();
     ctx.shadowColor = 'transparent';
     path();
     ctx.strokeStyle = wire.color || '#7c5cff';
-    ctx.lineWidth = clamp(3.6 * camera.scale, 2.4, 5.5);
+    ctx.lineWidth = mode === 'top' ? 3 : clamp(3.6 * camera.scale, 2.4, 5.5);
     ctx.stroke();
     path();
     ctx.strokeStyle = 'rgba(255,255,255,.44)';
@@ -621,6 +651,38 @@ export function createScene(canvas, callbacks = {}) {
     }
   }
 
+  function drawConnectedPins(part) {
+    const names = new Set(sceneState.wires.flatMap(wire => [wire.from, wire.to])
+      .filter(endpoint => endpoint?.[0] === part.id).map(endpoint => endpoint[1]));
+    for (const name of names) {
+      const pin = pinAnchor(part, name);
+      const point = project(pin.x, pin.y, pin.z + 1);
+      ctx.save();
+      ctx.fillStyle = '#283149';
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, 3.5, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+      // Name each connected pin so the jumper endpoint is interpretable even
+      // when the board is not selected. Draw a subtle backing for contrast.
+      ctx.font = '600 10px Inter, ui-sans-serif, system-ui, sans-serif';
+      const rect = screenRect(part);
+      const above = Math.abs(point.y - rect.top) <= Math.abs(point.y - rect.bottom);
+      const textY = point.y + (above ? -10 : 10);
+      const width = ctx.measureText(String(name)).width + 6;
+      roundedRect(ctx, point.x - width / 2, textY - 6, width, 12, 3);
+      ctx.fillStyle = 'rgba(255,255,255,.92)';
+      ctx.fill();
+      ctx.fillStyle = '#283149';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(name), point.x, textY);
+      ctx.restore();
+    }
+  }
+
   function draw() {
     const changed = syncCanvas();
     if (changed && autoFitted) performFit(false);
@@ -629,7 +691,8 @@ export function createScene(canvas, callbacks = {}) {
 
     const parts = sceneState.parts.map(actualPart);
     const partsById = new Map(parts.map((part) => [part.id, part]));
-    for (const wire of sceneState.wires) drawCable(wire, partsById);
+    const previousRoutes = [];
+    sceneState.wires.forEach((wire, index) => drawCable(wire, partsById, index, previousRoutes));
 
     const sorted = [...parts].sort((a, b) => {
       const da = Math.sin(camera.yaw) * a.x + Math.cos(camera.yaw) * a.y;
@@ -656,6 +719,7 @@ export function createScene(canvas, callbacks = {}) {
         graphics.disc(16.1, 10.1, 5.52, 2.1, '#e4ffeb');
         ctx.restore();
       }
+      if (!staticThumbnail && mode === 'top') drawConnectedPins(part);
       if (!staticThumbnail) drawChipLabel(part, sceneState.parts.findIndex((item) => item.id === part.id) + 1);
       if (!staticThumbnail && (tool === 'wire' || sceneState.selected === part.id)) drawPins(part);
     }

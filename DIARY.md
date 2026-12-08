@@ -39,3 +39,8 @@
 - Reproduce the native baseline with `git checkout e2a48d1` in a fresh clone. Install the [verification tools](docs/verification.md), then run `node cli/fluxbench.mjs verify examples/verification/preflight.fluxbench-suite.json`. The local JUnit file recorded four cases with zero failures and errors. All ten links in the local HTML report opened nonempty artifacts.
 - The Blink walkthrough now exposes the LED state beside D13. The [browser regression](tests/browser/blink_bench.py) tests the missing ground, repair, removal and reconnection under the Pages path. A local Chromium run passed at 1440 × 1000 and 390 × 850. The [publishing guide](docs/browser-demo-publishing.md) gives the same test for a deployed URL.
 - Release decision: the local candidate is ready. The [publication attempt](https://github.com/schmijul/fluxbench/actions/runs/48014863644) stopped at Pages configuration. The next release checks are to enable Pages, test the deployed URL, and observe two first-time users diagnosing the dark LED. For each attempt, record time to diagnosis, hints needed, and whether reconnecting ground restored the blink. Physical phone and USRP checks remain open.
+
+## Bench-first layout and jumper routing
+
+- Made the top view the digital bench default, with the perspective view still available, and moved the component picker, detailed controls, and signal history behind explicit controls.
+- Routed top-view jumpers orthogonally from real pin anchors and kept the existing directed connection graph. A compact live button and the selected digital probe state remain visible with the tools closed. This is still a digital workbench, not modeled breadboard rows or analog circuit simulation.

@@ -348,12 +348,12 @@ function ledModule(g) {
   board(g, 28, 22, "#175a42", "#0c3b2b", 1);
   mountingHole(g, 24, 4);
   header(g, 1.6, 5.0, 3, false, 4.2);
-  // Bezel, lens body and bright core.
+  // Bezel and dark unlit lens. The scene overlays a glow only when active.
   g.disc(17, 11, 2.75, 6.6, "#d6e0dc");
   g.disc(17, 11, 2.9, 5.8, "#18653d");
-  g.disc(17, 11, 4.4, 4.9, "#32b765");
-  g.disc(16.3, 10.1, 5.2, 2.6, "#83f1a4");
-  g.disc(15.7, 9.5, 5.32, 1.15, "#d9ffe2");
+  g.disc(17, 11, 4.4, 4.9, "#235f3e");
+  g.disc(16.3, 10.1, 5.2, 2.6, "#438059");
+  g.disc(15.7, 9.5, 5.32, 1.15, "#84b996");
   smd(g, 8.3, 3.1, 5.0, 2.0, "#71634b");
   trace(g, [[7, 6], [11, 6], [14, 8]], 2.9, C.traceGreen, 0.48);
   trace(g, [[7, 14], [11, 14], [14, 12]], 2.9, C.traceGreen, 0.48);

@@ -2,7 +2,7 @@ import { catalog } from '../data.js';
 import { readDigitalPin } from './logic.js';
 
 /** Mount accessible wiring and logical probe controls into the supplied container. */
-export function mountBenchControls(root, { onConnect, onButton }) {
+export function mountBenchControls(root, { onConnect, onButton, liveInputsHost, onReading }) {
   root.classList.add('bench-tools');
   const el = (tag, text, attrs = {}) => {
     const node = document.createElement(tag);
@@ -29,11 +29,14 @@ export function mountBenchControls(root, { onConnect, onButton }) {
   const buttonsHeading = el('h4', 'Virtual push buttons');
   const buttonHelp = el('p', 'Toggle a modeled button while the simulation is running. Digital preview only; not included in FPGA capture.');
   const buttons = el('div', null, { class: 'bench-buttons' });
-  root.replaceChildren(title, description, grid, connect, wireStatus, reading, traceLabel, trace, buttonsHeading, buttonHelp, buttons);
+  root.replaceChildren(title, description, grid, connect, wireStatus, reading, traceLabel, trace);
+  if (liveInputsHost) liveInputsHost.replaceChildren(buttons);
+  else root.append(buttonsHeading, buttonHelp, buttons);
   let structure = '', buttonStructure = '', currentState = null, isRunning = false, currentOutputs = null, samples = [], lastSampleTime;
   const endpoint = select => { try { const parsed = JSON.parse(select.value); return Array.isArray(parsed) && parsed.length === 2 ? parsed : null; } catch { return null; } };
   const setReading = message => {
     if (reading.textContent !== message) reading.textContent = message;
+    onReading?.(endpoint(probe)?.[1], message.replace('Logical state: ', ''));
   };
   const buttonPressed = id => readDigitalPin(currentState, currentOutputs, id, 'OUT').status === 'high';
   const clearTrace = () => { samples = []; lastSampleTime = undefined; showTrace(); };
@@ -57,6 +60,7 @@ export function mountBenchControls(root, { onConnect, onButton }) {
       setReading('Logical state: not sampled');
     }
     const buttonParts = parts.filter(part => part.type === 'button');
+    if (liveInputsHost) liveInputsHost.hidden = buttonParts.length === 0;
     const bkey = JSON.stringify(buttonParts.map(part => [part.id, parts.indexOf(part)]));
     if (bkey !== buttonStructure) {
       buttonStructure = bkey;
@@ -76,7 +80,8 @@ export function mountBenchControls(root, { onConnect, onButton }) {
     for (const button of buttons.querySelectorAll('button[data-bench-button-id]')) {
       const id = button.getAttribute('data-bench-button-id');
       const pressed = buttonPressed(id);
-      const label = `Push button ${id}: ${pressed ? 'pressed' : 'released'}`;
+      const name = buttons.children.length === 1 ? 'Push button' : `Push button ${Array.from(buttons.children).indexOf(button) + 1}`;
+      const label = `${name}: ${pressed ? 'pressed' : 'released'}`;
       if (button.textContent !== label) button.textContent = label;
       if (button.getAttribute('aria-pressed') !== String(pressed)) button.setAttribute('aria-pressed', String(pressed));
       if (button.disabled === isRunning) button.disabled = !isRunning;

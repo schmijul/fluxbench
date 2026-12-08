@@ -16,3 +16,45 @@
 }
 
 .blink-guide{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;margin:10px 0;background:#f2eefb;border:1px solid #ded5f2;border-radius:10px;font-size:.88rem}.blink-guide[hidden]{display:none}.blink-guide p{margin:4px 0;line-height:1.4}.blink-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.blink-actions button:disabled{opacity:.55}.blink-actions span{white-space:nowrap}@media(max-width:700px){.blink-guide{align-items:flex-start;flex-direction:column}}
+
+/* A canvas-first workspace: secondary tools stay available without shrinking the bench. */
+.shell{position:relative}
+#library{display:none;position:absolute;top:0;bottom:0;left:0;z-index:9;width:min(264px,85vw);background:#fff;box-shadow:6px 0 20px #21162d1c}
+#library.open{display:block}
+.library-toggle{display:inline-flex;margin-left:auto;align-self:center;gap:6px;min-height:32px}
+.worktabs .viewcount{margin-left:auto}
+.worktabs:has(.viewcount) .library-toggle{margin-left:0}
+.path{display:none}
+.project{padding:10px 20px 6px}
+.project h1{font-size:20px;margin:0}
+.workarea{min-height:200px;background:#fff}
+.blink-guide{margin:0;padding:8px 16px;border-radius:0;border-left:0;border-right:0}
+.blink-guide p{margin:2px 0}
+.utility-drawer{flex:none;max-height:42%;overflow:auto;background:white;border-top:1px solid var(--bd)}
+.utility-drawer summary{list-style:none;cursor:pointer;min-height:36px;padding:8px 18px;font-size:13px;font-weight:650;color:#514b61;display:flex;align-items:center;gap:10px}
+.utility-drawer summary::before{content:"▸";display:inline-block;font-size:12px}
+.utility-drawer[open]>summary::before{transform:rotate(90deg)}
+.utility-drawer summary::-webkit-details-marker{display:none}
+.utility-drawer summary:focus-visible{outline:2px solid #8762e0;outline-offset:-3px}
+.utility-drawer summary span{font-size:12px;font-weight:400;color:#817c8a}
+.utility-drawer #benchTools{padding:8px 18px 14px}
+.utility-drawer .console{border-top:1px solid var(--bd)}
+@media(max-width:640px){
+  body>header{height:54px}
+  .brand{font-size:19px}
+  .header-actions{gap:4px}
+  #library{top:0;bottom:0;position:absolute}
+  .library-toggle{font-size:0;padding:0 7px;min-width:36px}
+  .library-toggle span{display:none}
+  .worktabs{gap:10px}
+  .tab{font-size:11px;gap:4px}
+  .workarea{min-height:180px}
+  .blink-guide{padding:6px 12px;gap:5px}
+  .blink-guide p{font-size:12px}
+  .utility-drawer{max-height:42%}
+  .utility-drawer summary{padding:8px 12px}
+  .utility-drawer summary span{display:none}
+}
+.utility-drawer summary output{font-size:12px;font-weight:500;color:#625b73;margin-left:auto;max-width:60%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* A flat, pin-oriented drawing does not need the perspective axes. */
+.workarea:has(#perspective option[value="top"]:checked) .axes { display: none; }

@@ -16,7 +16,7 @@ The browser workbench uses native JavaScript modules and Canvas. Choose the runn
 
 | Experiment | Requirements | Command |
 | --- | --- | --- |
-| 3D workbench, sketch preview and RF levels | Python 3 and a browser | `python3 -m http.server 8000 --directory dist` |
+| Top-view/3D workbench, sketch preview and RF levels | Python 3 and a browser | `python3 -m http.server 8000 --directory dist` |
 | HDL simulation and I/Q plots | Node.js 22+, Verilator 5 with timing support, GNU Make and a C++ toolchain | `npm start` |
 
 For the static workbench, open <http://localhost:8000>. To try the FIR, open <http://127.0.0.1:4174> after starting the local HDL runner.
@@ -35,7 +35,7 @@ For the static workbench, open <http://localhost:8000>. To try the FIR, open <ht
 
 ## Build a virtual circuit
 
-A fresh session starts with an **Untitled bench**; saved projects on the same browser origin are restored. Add an Arduino Uno, Push Button and LED from the library, wire their pins with **Bench Tools**, and use its digital probe and live button control to explore a sketch. [Build the circuit step by step](docs/getting-started.md#build-a-button-and-led-circuit)
+A fresh session starts with an **Untitled bench**; saved projects on the same browser origin are restored. Add an Arduino Uno, Push Button and LED from **Components**, wire their pins with **Bench tools**, and use its digital probe and live button control to explore a sketch. [Build the circuit step by step](docs/getting-started.md#build-a-button-and-led-circuit)
 
 ## Virtual Arduino Blink bench
 

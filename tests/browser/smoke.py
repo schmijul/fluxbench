@@ -88,6 +88,7 @@ def apply_gpio_cycle(page):
     exact_button(page, "Apply cycle to workbench").click()
     page.locator("#viewBench").click()
     expect(page.locator("#canvas")).to_be_visible()
+    page.locator("#consoleDrawer summary").click()
     exact_button(page, "Signal Monitor").click()
     expect(page.locator("#panel")).to_contain_text("GPIO_OUT0")
     page.locator("#viewFpga").click()
