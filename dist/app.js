@@ -49,6 +49,7 @@ function updateBlinkGuide() {
   $('blinkGuide').hidden = !active;
   if (!active) return;
   $('connectBlinkGround').disabled = !!connectionError(state, ['blink-uno', 'GND'], ['blink-led', 'K']);
+  $('blinkLedValue').textContent = running ? (result.active['blink-led'] ? 'on' : 'off') : '—';
   const value = outputs['blink-uno']?.[13];
   $('blinkProbeValue').textContent = !running ? 'not running' : !blinkProbing ? 'not probed' : value == null ? 'not driven' : (value ? 'HIGH' : 'LOW');
 }

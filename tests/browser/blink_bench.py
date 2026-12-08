@@ -5,11 +5,13 @@ Install the existing tests/browser/requirements.txt if Playwright is not availab
 """
 
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
+from shutil import copytree
+from tempfile import TemporaryDirectory
 from threading import Thread
 
 from playwright.sync_api import expect, sync_playwright
@@ -20,15 +22,19 @@ VIEWPORTS = ({"width": 1440, "height": 1000}, {"width": 390, "height": 850})
 
 @contextmanager
 def static_server():
-    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(REPO / "dist")))
-    thread = Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_port}"
-    finally:
-        server.shutdown()
-        thread.join()
-        server.server_close()
+    with TemporaryDirectory(prefix="fluxbench-static-") as directory:
+        # Match the GitHub Pages project path and expose only the built files.
+        copytree(REPO / "dist", Path(directory, "fluxbench"))
+        handler = partial(SimpleHTTPRequestHandler, directory=directory)
+        server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}/fluxbench/"
+        finally:
+            server.shutdown()
+            thread.join()
+            server.server_close()
 
 
 def project_action(page, selector, label):
@@ -38,16 +44,65 @@ def project_action(page, selector, label):
     action.click()
 
 
+def expect_blink_cycle(page, *, grounded):
+    # Read the values together so a tick between separate assertions cannot
+    # pair D13 HIGH with the next tick's LED state.
+    for level in ("HIGH", "LOW"):
+        page.wait_for_function(
+            """({level, led}) =>
+                document.querySelector('#blinkProbeValue').textContent === level
+                && document.querySelector('#blinkLedValue').textContent === led
+                && Array.from(document.querySelectorAll('#panel tbody tr')).some(row =>
+                    row.cells[0].textContent.endsWith(' · D13')
+                    && row.cells[1].textContent === level)""",
+            arg={"level": level, "led": "on" if grounded and level == "HIGH" else "off"},
+            timeout=5000,
+        )
+
+
 def exercise(page, url):
     page.goto(url)
     expect(page.locator("#projectTitle")).to_have_text("Untitled bench")
     project_action(page, "#loadBlinkExample", "Load Arduino Blink")
     expect(page.locator("#projectTitle")).to_have_text("Arduino Blink")
     ground = page.locator("#connectBlinkGround")
+    probe = page.locator("#probeBlinkPin")
+    value = page.locator("#blinkProbeValue")
+    led = page.locator("#blinkLedValue")
+    run = page.locator("#run")
     expect(ground).to_have_text("Connect GND to LED K")
     expect(ground).to_be_enabled()
+    expect(probe).to_have_text("Probe D13")
+    run.click()
+    expect(value).to_have_text("not probed")
+    probe.click()
+    expect_blink_cycle(page, grounded=False)
+
     ground.click()
     expect(ground).to_be_disabled()
+    expect(value).to_have_text("not running")
+    expect(led).to_have_text("—")
+    run.click()
+    expect_blink_cycle(page, grounded=True)
+
+    page.locator('[data-panel="links"]').click()
+    ground_row = page.get_by_role("row").filter(has_text="Ground")
+    ground_row.get_by_role("button", name="Remove connection").click()
+    expect(ground_row).to_have_count(0)
+    expect(ground).to_be_enabled()
+    expect(value).to_have_text("not running")
+    expect(led).to_have_text("—")
+    run.click()
+    expect_blink_cycle(page, grounded=False)
+
+    ground.click()
+    expect(ground).to_be_disabled()
+    expect(value).to_have_text("not running")
+    expect(led).to_have_text("—")
+    run.click()
+    expect_blink_cycle(page, grounded=True)
+    run.click()
+
     # Inspect the portable representation, not merely the button state.
     page.locator("#projectMenu").click()
     with page.expect_download() as downloaded:
@@ -55,14 +110,6 @@ def exercise(page, url):
     project = json.loads(downloaded.value.path().read_text())
     assert any({tuple(w["from"]), tuple(w["to"])} == {("blink-uno", "GND"), ("blink-led", "K")} for w in project["wires"])
     page.keyboard.press("Escape")
-    probe = page.locator("#probeBlinkPin")
-    expect(probe).to_have_text("Probe D13")
-    probe.click()
-    page.locator("#run").click()
-    value = page.locator("#blinkProbeValue")
-    expect(value).to_have_text("HIGH", timeout=5000)
-    expect(value).to_have_text("LOW", timeout=5000)
-    page.locator("#run").click()
     page.locator("#viewCode").click()
     editor = page.locator("#code")
     code = editor.input_value()
@@ -103,8 +150,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--browser", choices=("chromium", "firefox"), required=True)
     parser.add_argument("--executable")
+    parser.add_argument("--url", help="Test a deployed Fluxbench URL instead of serving local dist")
     args = parser.parse_args()
-    with static_server() as url, sync_playwright() as playwright:
+    target = nullcontext(args.url) if args.url else static_server()
+    with target as url, sync_playwright() as playwright:
         browser = getattr(playwright, args.browser).launch(executable_path=args.executable)
         try:
             for viewport in VIEWPORTS:

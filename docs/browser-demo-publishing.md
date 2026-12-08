@@ -6,10 +6,19 @@ This is not a hosted HDL service: FPGA compilation and hardware-connected runs s
 
 ## Maintainer checklist
 
-1. After approval, include the workflow in the default branch. It has no push trigger and will not publish by merging alone.
-2. In GitHub, choose **Settings → Pages → Build and deployment → Source → GitHub Actions**. Use the repository settings rather than adding a domain or tokens.
-3. In **Actions → Publish Fluxbench browser demo**, run the workflow on the default branch. Read the resulting URL from the deployment environment.
-4. Open that URL in a fresh desktop and mobile browser. Check that the blank bench loads, then try **Project → Load Arduino Blink**, connect ground, probe D13, start simulation, and confirm HIGH/LOW. The browser does not need the local runner for this.
-5. Only after the live check, add `[Try Fluxbench in your browser](ACTUAL_DEPLOYMENT_URL)` immediately below the README introduction, alongside the local guides. Do not add a link that still returns 404.
+1. Set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**. This requires access to the repository settings.
+2. In **Actions → Publish Fluxbench browser demo**, run the workflow on the default branch. Record the deployed commit and copy the URL from the successful `github-pages` deployment.
+3. At that URL, start with a fresh browser on desktop and mobile. Load **Project → Load Arduino Blink**, select **Start simulation**, then **Probe D13**. With the return open, D13 should alternate and the LED should stay off. Select **Connect GND to LED K** and restart. The LED should follow D13. Remove the ground connection and restart to reproduce the fault.
+4. Add a **Try Fluxbench in your browser** link below the README introduction once the checks pass at the deployment URL.
 
-For local review under a repository URL prefix, serve a clean temporary directory that contains a copy of `dist/` named `fluxbench/`; then open `/fluxbench/`. Do not point the deployment at the repository root.
+### Repeat the browser check
+
+Install the test tools in a Python virtual environment. From the repository root, run
+
+```sh
+python -m pip install -r tests/browser/requirements.txt
+python -m playwright install chromium
+python tests/browser/blink_bench.py --browser chromium
+```
+
+By default, the test serves only `dist/` under `/fluxbench/` and opens fresh desktop and phone-sized browser contexts. To check a deployed build, append `--url "$DEPLOYED_URL"` using the URL copied in step 2. A physical phone check also covers device touch and scrolling.
