@@ -11,6 +11,7 @@ import {mountBenchControls} from './bench/controls.js';
 
 const $=id=>document.getElementById(id);
 const paths={
+ board:'<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 8h1m6 0h1m-8 4h1m6 0h1m-8 4h1m6 0h1"/>',
  help:'<circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 0 1 6 0c0 2-3 2-3 5m0 2v.1"/>',save:'<path d="M4 3h13l4 4v14H3V3zm3 0v7h9V3M7 21v-7h10v7"/>',play:'<path d="m7 4 13 8-13 8Z" fill="currentColor" stroke="none"/>',stop:'<rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/>',folder:'<path d="M3 6h7l2 3h9v11H3z"/>',cube:'<path d="m12 2 9 5v10l-9 5-9-5V7zm0 10 9-5m-9 5L3 7m9 5v10"/>',code:'<path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/>',cursor:'<path d="m5 3 14 11-7 1-3 6z"/>',cable:'<circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="6" r="2.5"/><path d="M5 15v-4q0-5 5-5h6"/>',orbit:'<ellipse cx="12" cy="12" rx="11" ry="5" transform="rotate(-28 12 12)"/><circle cx="12" cy="12" r="2"/>',fit:'<path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/>',wave:'<path d="M1 12h5l3-7 4 14 3-9 2 2h5"/>',chevron:'<path d="m6 9 6 6 6-6"/>',library:'<path d="M3 4h4v16H3zm7 0h4v16h-4zm6 1 4-1 3 15-4 1z"/>'};
 function icons(){document.querySelectorAll('i[data-icon]').forEach(i=>{if(paths[i.dataset.icon])i.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paths[i.dataset.icon]+'</svg>'})}
 const escapeHTML=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -36,6 +37,8 @@ let nextId = 0;
 let blinkProbing = false;
 let liveInputs = {};
 let benchControls;
+let breadboardMount;
+let activeView = 'workbench';
 let blankGuideDismissed = false;
 const effectiveState = () => ({...state, inputs: {...state.inputs, ...liveInputs}});
 function updateControls() {
@@ -46,7 +49,7 @@ function updateControls() {
 function isBlink() { return state.name === 'Arduino Blink' && part('blink-uno')?.type === 'arduino' && part('blink-led')?.type === 'led'; }
 function updateBlinkGuide() {
   const active = isBlink();
-  $('blinkGuide').hidden = !active;
+  $('blinkGuide').hidden = !active || activeView !== 'workbench';
   if (!active) return;
   $('connectBlinkGround').disabled = !!connectionError(state, ['blink-uno', 'GND'], ['blink-led', 'K']);
   $('blinkLedValue').textContent = running ? (result.active['blink-led'] ? 'on' : 'off') : '—';
@@ -123,7 +126,7 @@ function refresh(){
   result = solve(effectiveState(), circuitOutputs());
   paint();
   $('projectTitle').textContent = state.name || 'Untitled bench';
-  $('blankGuide').hidden = blankGuideDismissed || state.parts.length > 0;
+  $('blankGuide').hidden = activeView !== 'workbench' || blankGuideDismissed || state.parts.length > 0;
   updateControls();
   $('count').textContent = state.parts.length + ' components';
   $('run').disabled = state.parts.length === 0;
@@ -175,18 +178,46 @@ function editCable(index){
  $('wireForm').onsubmit=e=>{e.preventDefault();wire.lengthM=$('lengthM').valueAsNumber;wire.lossPerM=$('lossPerM').valueAsNumber;modal.close();refresh()};modal.showModal()
 }
 function defaultEsp(){return 'void setup() {\n  pinMode(2, OUTPUT);\n}\n\nvoid loop() {\n  digitalWrite(2, HIGH);\n  delay(500);\n  digitalWrite(2, LOW);\n  delay(500);\n}'}
+function ensureBreadboard() {
+  if (breadboardMount) return;
+  const panel = $('breadboardPanel');
+  const message = document.createElement('p');
+  message.className = 'empty';
+  message.setAttribute('role','status');
+  message.textContent = 'Loading the breadboard experiment…';
+  panel.replaceChildren(message);
+  breadboardMount = import('./breadboard/view.mjs').then(({mountBreadboard}) => mountBreadboard(panel)).catch(() => {
+    breadboardMount = undefined;
+    message.textContent = 'Could not open the breadboard experiment.';
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.id = 'retryBreadboard';
+    retry.className = 'secondary retry-breadboard';
+    retry.textContent = 'Try again';
+    retry.addEventListener('click', ensureBreadboard);
+    panel.replaceChildren(message, retry);
+  });
+}
 function setView(requested) {
   const view = requested === true ? 'sketch' : requested === false ? 'workbench' : requested;
-  if (view === 'fpga' && running) stop();
+  activeView = view;
+  const isolated = view === 'fpga' || view === 'breadboard';
+  if (isolated && running) stop();
   $('workarea').hidden = view !== 'workbench';
   $('editor').hidden = view !== 'sketch';
   $('fpgaPanel').hidden = view !== 'fpga';
-  $('consoleDrawer').hidden = view === 'fpga';
-  $('benchToolsDrawer').hidden = view === 'fpga';
+  $('breadboardPanel').hidden = view !== 'breadboard';
+  $('consoleDrawer').hidden = isolated;
+  $('benchToolsDrawer').hidden = isolated;
   $('benchLiveInputs').parentElement.dataset.view = view;
-  if (view === 'fpga') setLibrary(false);
-  $('run').hidden = view === 'fpga';
-  for (const [tabId, kind] of [['viewBench','workbench'], ['viewCode','sketch'], ['viewFpga','fpga']]) {
+  $('blankGuide').hidden = view !== 'workbench' || blankGuideDismissed || state.parts.length > 0;
+  $('blinkGuide').hidden = view !== 'workbench' || !isBlink();
+  $('libraryToggle').hidden = view === 'breadboard';
+  $('save').hidden = view === 'breadboard';
+  $('run').hidden = isolated;
+  if (isolated) setLibrary(false);
+  if (view === 'breadboard') ensureBreadboard();
+  for (const [tabId, kind] of [['viewBench','workbench'], ['viewBreadboard','breadboard'], ['viewCode','sketch'], ['viewFpga','fpga']]) {
     $(tabId).classList.toggle('current', view === kind);
     $(tabId).setAttribute('aria-pressed', String(view === kind));
   }
@@ -224,12 +255,14 @@ benchControls = mountBenchControls($('benchTools'), {
 });
 mountLibrary($('library'),add);
 $('viewFpga').onclick = () => setView('fpga');
+$('viewBreadboard').onclick = () => setView('breadboard');
+$('tryBreadboard').onclick = () => setView('breadboard');
 function setLibrary(open) {
   $('library').classList.toggle('open', open);
   $('libraryToggle').setAttribute('aria-expanded', String(open));
 }
 $('libraryToggle').onclick=()=>setLibrary(!$('library').classList.contains('open'));$('viewBench').onclick=()=>setView(false);$('viewCode').onclick=()=>setView(true);$('board').onchange=showCode;$('code').oninput=()=>{if(running)stop();scripts[$('board').value]=$('code').value;$('codeinfo').textContent='Sketch updated · Ready to run'};$('upload').onchange=async e=>{const f=e.target.files[0];if(!f||!$('board').value)return;$('code').value=await f.text();$('code').oninput();e.target.value=''};
-$('run').onclick=()=>running?stop():start();$('save').onclick=()=>{try{localStorage.setItem(storageKey,JSON.stringify(state));savedSignature=projectSignature();$('footstatus').textContent='Project saved in this browser'}catch{$('footstatus').textContent='Could not save in this browser'}};$('help').onclick=()=>$('dialog').showModal();$('dismiss').onclick=()=>$('dialog').close();$('perspective').onchange=e=>scene.setView(e.target.value);$('plus').onclick=()=>scene.zoom(1.15);$('minus').onclick=()=>scene.zoom(1/1.15);$('fit').onclick=()=>scene.fit();$('fold').onclick=()=>{$('panel').hidden=!$('panel').hidden};document.querySelectorAll('[data-panel]').forEach(b=>b.onclick=()=>setPanel(b.dataset.panel));document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));$('panel').onclick=e=>{const edit=e.target.closest('[data-editwire]');if(edit){editCable(+edit.dataset.editwire);return}const b=e.target.closest('[data-wire]');if(b){invalidate();state.wires.splice(+b.dataset.wire,1);refresh()}};document.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||e.target.matches('input,textarea,select')||document.querySelector('dialog[open]')||!$('fpgaPanel').hidden)return;const k={v:'select',w:'wire',o:'orbit'}[e.key];if(k)setTool(k);if(e.key==='Escape'){setTool('select');select(null);if ($('library').classList.contains('open')) {setLibrary(false);$('libraryToggle').focus()}}});icons();refresh();scene.setView($('perspective').value);
+$('run').onclick=()=>running?stop():start();$('save').onclick=()=>{try{localStorage.setItem(storageKey,JSON.stringify(state));savedSignature=projectSignature();$('footstatus').textContent='Project saved in this browser'}catch{$('footstatus').textContent='Could not save in this browser'}};$('help').onclick=()=>$('dialog').showModal();$('dismiss').onclick=()=>$('dialog').close();$('perspective').onchange=e=>scene.setView(e.target.value);$('plus').onclick=()=>scene.zoom(1.15);$('minus').onclick=()=>scene.zoom(1/1.15);$('fit').onclick=()=>scene.fit();$('fold').onclick=()=>{$('panel').hidden=!$('panel').hidden};document.querySelectorAll('[data-panel]').forEach(b=>b.onclick=()=>setPanel(b.dataset.panel));document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));$('panel').onclick=e=>{const edit=e.target.closest('[data-editwire]');if(edit){editCable(+edit.dataset.editwire);return}const b=e.target.closest('[data-wire]');if(b){invalidate();state.wires.splice(+b.dataset.wire,1);refresh()}};document.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||e.target.matches('input,textarea,select')||document.querySelector('dialog[open]')||activeView==='fpga'||activeView==='breadboard')return;const k={v:'select',w:'wire',o:'orbit'}[e.key];if(k)setTool(k);if(e.key==='Escape'){setTool('select');select(null);if ($('library').classList.contains('open')) {setLibrary(false);$('libraryToggle').focus()}}});icons();refresh();scene.setView($('perspective').value);
 
 $('loadBlinkExample').onclick = () => chooseProject(createBlinkExample);
 $('loadButtonLedExample').onclick = () => chooseProject(createButtonLedExample);
@@ -254,3 +287,5 @@ mountProjectFiles({
     replaceProject(project);
   },
 });
+
+if (window.location.hash === '#breadboard') setView('breadboard');

@@ -4,6 +4,14 @@ A virtual electronics bench for when you don't have the hardware. Wire a circuit
 
 [Getting started](docs/getting-started.md) · [HDL and I/Q guide](docs/hdl-and-iq.md) · [Documentation](docs/README.md) · [Roadmap](docs/roadmap.md)
 
+## Try the breadboard
+
+Start the local browser app with `python3 -m http.server 8000 --directory dist`. Open **Breadboard** from the Workbench, or visit <http://localhost:8000/#breadboard>. Click the physical-style push button to light the LED. Then select the marked ground jumper end and move it across the rail gap: D13 stays HIGH, but the LED goes out. Move it back to repair the circuit.
+
+The breadboard is a guided digital experiment. The ordinary Workbench remains a separate place to build and save your own circuit; it does not simulate analog component values or arbitrary breadboard layouts. The existing RF and FPGA workflows remain separate.
+
+For integrations, the [Python API](docs/python-api.md) drives this experiment, runs supported digital Workbench exports, and calls the existing local FPGA and Uno verification tools. No server or API token is needed.
+
 ## Virtual bench in action
 
 ![A virtual push button switches the Arduino-controlled LED on and off as the digital probe reads LOW, HIGH, then LOW](docs/screenshots/virtual-bench-demo.gif)

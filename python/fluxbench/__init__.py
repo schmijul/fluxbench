@@ -1,0 +1,237 @@
+"""Local Python API for FluxBench's digital breadboard experiment."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+from typing import Any, Mapping, Sequence
+
+__all__ = ["FluxBenchError", "run_breadboard", "run_project", "verify_suite", "run_digital_project"]
+__version__ = "0.1.0"
+_MAX_REQUEST = 65_536
+_MAX_ACTIONS = 256
+_MAX_TIMEOUT = 60.0
+
+
+class FluxBenchError(RuntimeError):
+    """The local FluxBench bridge could not execute an experiment."""
+
+
+def run_breadboard(
+    actions: Sequence[Mapping[str, Any]], *,
+    repo_root: str | os.PathLike[str] | None = None,
+    node: str = "node",
+    timeout: float = 15,
+) -> list[dict[str, Any]]:
+    """Run ordered actions in a fresh session; return each versioned state.
+
+    Actions: {'action':'press', 'pressed':bool},
+    {'action':'move_ground', 'hole':'GND1'..'GND14'}, or {'action':'read'}.
+    Results come from the shared FluxBench session; calls do not share state.
+    """
+    if isinstance(actions, (str, bytes)) or not isinstance(actions, Sequence):
+        raise ValueError("actions must be a sequence of action objects")
+    if len(actions) > _MAX_ACTIONS:
+        raise ValueError("at most 256 actions are allowed")
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0 < timeout <= _MAX_TIMEOUT:
+        raise ValueError("timeout must be greater than zero and at most 60 seconds")
+    try:
+        payload = json.dumps({"version": 1, "actions": list(actions)}, separators=(",", ":"), allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("actions must contain JSON-serializable values") from exc
+    if len(payload.encode("utf-8")) > _MAX_REQUEST:
+        raise ValueError("request exceeds 65536 bytes")
+    root = Path(repo_root).expanduser().resolve() if repo_root is not None else Path(__file__).resolve().parents[2]
+    bridge = root / "cli" / "breadboard-json.mjs"
+    if not bridge.is_file() or not (root / "dist" / "breadboard" / "experiment.mjs").is_file():
+        raise FluxBenchError("FluxBench checkout not found; pass repo_root pointing to the repository")
+    executable = shutil.which(node)
+    if not executable:
+        raise FluxBenchError("Node.js 22 or later is required; executable not found")
+    try:
+        completed = subprocess.run(
+            [executable, str(bridge)], input=payload, text=True, capture_output=True,
+            timeout=float(timeout), check=False, cwd=root,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise FluxBenchError("FluxBench experiment timed out") from exc
+    except OSError as exc:
+        raise FluxBenchError(f"Could not start Node.js: {exc}") from exc
+    if completed.returncode:
+        try:
+            reason = json.loads(completed.stderr).get("error", "bridge failed")
+        except (json.JSONDecodeError, AttributeError):
+            reason = completed.stderr.strip()[:500] or "bridge failed"
+        raise FluxBenchError(f"FluxBench experiment failed: {reason}")
+    try:
+        result = json.loads(completed.stdout)
+        if result.get("version") != 1 or not isinstance(result.get("states"), list):
+            raise ValueError("invalid version or states")
+        if len(result["states"]) != len(actions) or not all(isinstance(s, dict) for s in result["states"]):
+            raise ValueError("invalid results")
+        return [dict(s, schemaVersion=1) for s in result["states"]]
+    except (json.JSONDecodeError, ValueError, AttributeError, TypeError) as exc:
+        raise FluxBenchError("FluxBench bridge returned invalid JSON") from exc
+
+
+def _run_cli(
+    command: str, source_path: str | os.PathLike[str], *,
+    output_dir: str | os.PathLike[str],
+    workspace: str | os.PathLike[str] | None = None,
+    repo_root: str | os.PathLike[str] | None = None,
+    node: str = "node",
+    timeout: float = 300,
+    backend: str | None = None,
+) -> dict[str, Any]:
+    """Invoke a local CLI command with an explicit input root and empty output."""
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0 < timeout <= 900:
+        raise ValueError("timeout must be greater than zero and at most 900 seconds")
+    root = Path(repo_root).expanduser().resolve() if repo_root is not None else Path(__file__).resolve().parents[2]
+    cli = root / "cli" / "fluxbench.mjs"
+    if not cli.is_file():
+        raise FluxBenchError("FluxBench checkout not found; pass repo_root pointing to the repository")
+    workspace_root = Path(workspace).expanduser().resolve() if workspace is not None else root
+    if not workspace_root.is_dir():
+        raise ValueError("workspace must be an existing directory")
+    source = Path(source_path).expanduser()
+    source = (workspace_root / source).resolve() if not source.is_absolute() else source.resolve()
+    try:
+        source.relative_to(workspace_root)
+    except ValueError as exc:
+        raise ValueError("input must be inside workspace") from exc
+    if not source.is_file():
+        raise ValueError("input must be an existing file")
+    output = Path(output_dir).expanduser().resolve()
+    if output.exists() and (not output.is_dir() or any(output.iterdir())):
+        raise ValueError("output_dir must be absent or an empty directory")
+    executable = shutil.which(node)
+    if not executable:
+        raise FluxBenchError("Node.js 22 or later is required; executable not found")
+    argv = [executable, str(cli), command, str(source), "--workspace", str(workspace_root), "--out", str(output)]
+    if backend is not None:
+        argv.extend(["--backend", backend])
+    try:
+        completed = subprocess.run(argv, text=True, capture_output=True, timeout=float(timeout), check=False, cwd=root)
+    except subprocess.TimeoutExpired as exc:
+        raise FluxBenchError(f"FluxBench {command} timed out") from exc
+    except OSError as exc:
+        raise FluxBenchError(f"Could not start Node.js: {exc}") from exc
+    report_path = output / "report.json"
+    report = None
+    if report_path.is_file():
+        try:
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            if not isinstance(report, dict):
+                raise ValueError("expected report object")
+        except (OSError, ValueError) as exc:
+            raise FluxBenchError("FluxBench report could not be read") from exc
+    if report is None and completed.returncode != 0:
+        raise FluxBenchError(f"FluxBench {command} failed before writing a report: {completed.stderr.strip()[:500]}")
+    if report is None:
+        raise FluxBenchError("FluxBench did not produce a report")
+    return {"schemaVersion": 1, "exitCode": completed.returncode, "status": report.get("status"),
+            "report": report, "reportPath": str(report_path),
+            "stdout": completed.stdout, "stderr": completed.stderr}
+
+
+def run_project(
+    project_path: str | os.PathLike[str], *, backend: str = "fpga",
+    output_dir: str | os.PathLike[str],
+    workspace: str | os.PathLike[str] | None = None,
+    repo_root: str | os.PathLike[str] | None = None,
+    node: str = "node", timeout: float = 300,
+) -> dict[str, Any]:
+    """Run a trusted project locally through the FPGA or Uno SIL backend."""
+    if backend not in ("fpga", "sil"):
+        raise ValueError("backend must be 'fpga' or 'sil'; lab is not exposed")
+    return _run_cli("run", project_path, output_dir=output_dir, workspace=workspace,
+                    repo_root=repo_root, node=node, timeout=timeout, backend=backend)
+
+
+def verify_suite(
+    suite_path: str | os.PathLike[str], *, output_dir: str | os.PathLike[str],
+    workspace: str | os.PathLike[str] | None = None,
+    repo_root: str | os.PathLike[str] | None = None,
+    node: str = "node", timeout: float = 300,
+) -> dict[str, Any]:
+    """Run a trusted FPGA/SIL suite; lab execution is not supported."""
+    return _run_cli("verify", suite_path, output_dir=output_dir, workspace=workspace,
+                    repo_root=repo_root, node=node, timeout=timeout)
+
+
+def run_digital_project(
+    project_path_or_dict: str | os.PathLike[str] | Mapping[str, Any],
+    steps: Sequence[Mapping[str, Any]], *,
+    repo_root: str | os.PathLike[str] | None = None,
+    node: str = "node", timeout: float = 30,
+) -> dict[str, Any]:
+    """Run a portable digital circuit through the shared JS runtime locally.
+
+    Each step can advance virtual time and set virtual button inputs. This is
+    the browser's deliberately limited digital model, not an electrical solver.
+    """
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0 < timeout <= 60:
+        raise ValueError("timeout must be greater than zero and at most 60 seconds")
+    if isinstance(steps, (str, bytes)) or not isinstance(steps, Sequence):
+        raise ValueError("steps must be a sequence")
+    if len(steps) > 128:
+        raise ValueError("at most 128 steps are allowed")
+    if isinstance(project_path_or_dict, Mapping):
+        project = dict(project_path_or_dict)
+    elif isinstance(project_path_or_dict, (str, os.PathLike)):
+        path = Path(project_path_or_dict).expanduser().resolve()
+        try:
+            if path.stat().st_size > 5_000_000:
+                raise ValueError("project exceeds 5000000 bytes")
+            with path.open("rb") as stream:
+                raw = stream.read(5_000_001)
+            if len(raw) > 5_000_000:
+                raise ValueError("project exceeds 5000000 bytes")
+            project = json.loads(raw.decode("utf-8-sig"))
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            raise ValueError("project must be a readable JSON file") from exc
+    else:
+        raise ValueError("project must be a JSON object or a path")
+    if not isinstance(project, dict):
+        raise ValueError("project must be a JSON object")
+    try:
+        project_json = json.dumps(project, separators=(",", ":"), allow_nan=False)
+        if len(project_json.encode("utf-8")) > 5_000_000:
+            raise ValueError("project exceeds 5000000 bytes")
+        payload = json.dumps({"schemaVersion": 1, "project": project, "steps": list(steps)},
+                             separators=(",", ":"), allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("project and steps must contain JSON-serializable values within size limits") from exc
+    if len(payload.encode("utf-8")) > 5_200_000:
+        raise ValueError("digital request exceeds 5200000 bytes")
+    root = Path(repo_root).expanduser().resolve() if repo_root is not None else Path(__file__).resolve().parents[2]
+    bridge = root / "cli" / "digital-json.mjs"
+    if not bridge.is_file():
+        raise FluxBenchError("FluxBench digital bridge not found; pass repo_root pointing to the repository")
+    executable = shutil.which(node)
+    if not executable:
+        raise FluxBenchError("Node.js 22 or later is required; executable not found")
+    try:
+        completed = subprocess.run([executable, str(bridge)], input=payload, text=True,
+                                   capture_output=True, timeout=float(timeout), check=False, cwd=root)
+    except subprocess.TimeoutExpired as exc:
+        raise FluxBenchError("FluxBench digital experiment timed out") from exc
+    except OSError as exc:
+        raise FluxBenchError(f"Could not start Node.js: {exc}") from exc
+    if completed.returncode:
+        try:
+            reason = json.loads(completed.stderr).get("error", "bridge failed")
+        except (json.JSONDecodeError, AttributeError):
+            reason = completed.stderr.strip()[:500] or "bridge failed"
+        raise FluxBenchError(f"FluxBench digital experiment failed: {reason}")
+    try:
+        result = json.loads(completed.stdout)
+        if result.get("schemaVersion") != 1 or not isinstance(result.get("states"), list):
+            raise ValueError("invalid version or states")
+        if len(result["states"]) != len(steps) or not all(isinstance(s, dict) for s in result["states"]):
+            raise ValueError("invalid results")
+        return result
+    except (json.JSONDecodeError, ValueError, AttributeError, TypeError) as exc:
+        raise FluxBenchError("FluxBench digital bridge returned invalid JSON") from exc

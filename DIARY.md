@@ -44,3 +44,8 @@
 
 - Made the top view the digital bench default, with the perspective view still available, and moved the component picker, detailed controls, and signal history behind explicit controls.
 - Routed top-view jumpers orthogonally from real pin anchors and kept the existing directed connection graph. A compact live button and the selected digital probe state remain visible with the tools closed. This is still a digital workbench, not modeled breadboard rows or analog circuit simulation.
+
+## Integrated breadboard experiment and Python API
+
+- Integrate the tested direct-manipulation breadboard as a Workbench tab with an isolated state, rather than a separate teaser page. Existing saved projects and optional 3D, RF and HDL modes stay in their own views.
+- A single digital session drives the browser and the Python bridge: button pressed, D13 high, LED on; split ground rail, D13 still high, LED off; restore ground, LED on. No electrical values are inferred.
