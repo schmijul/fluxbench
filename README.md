@@ -39,9 +39,11 @@ A fresh session starts with an **Untitled bench**; saved projects on the same br
 
 ## Virtual Arduino Blink bench
 
-On the static workbench, choose **Project → Load Arduino Blink**. Use **Connect GND to LED K** to complete the ground connection, then **Probe D13** to watch the pin. Start the simulation to see it alternate HIGH and LOW. Open **Code Editor** to change the `delay()` values, stop and restart the simulation, and use **Save** to keep your changes in this browser. **Project → Load RF Control** returns to the RF demo; **New blank bench** starts a fresh circuit. Switching projects may ask you to confirm replacement of unsaved work.
+1. Choose **Project → Load Arduino Blink**. Select **Start simulation**, then **Probe D13**. D13 alternates HIGH and LOW. The LED stays off because its ground wire is missing.
+2. Select **Connect GND to LED K**. Editing the wiring stops the run. Select **Start simulation** again. The LED now turns on when D13 is HIGH and off when D13 is LOW.
+3. Stop the simulation, change the `delay()` values in **Code Editor**, then restart to try the new blink rate. **Save** keeps the project in this browser.
 
-The LED and probe are logical GPIO indicators, not a physical circuit simulation: they do not calculate LED current, resistor values, or real voltages. [Step-by-step guide](docs/getting-started.md#run-the-arduino-blink-bench)
+The probe and LED show digital states. For wire removal, sketch editing and project export, follow the [Blink walkthrough](docs/getting-started.md#run-the-arduino-blink-bench).
 
 ## What the simulations cover
 

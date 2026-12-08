@@ -34,13 +34,13 @@ This is a digital logic model, not an electrical simulation: it does not calcula
 
 ## Run the Arduino Blink bench
 
-1. Choose **Project → Load Arduino Blink**. The example opens an Arduino and LED on the bench.
-2. Select **Connect GND to LED K** to complete the ground connection. Select **Probe D13** to show the pin readout.
-3. Select **Start simulation** and watch D13 alternate between HIGH and LOW. Stop it before changing the sketch.
-4. Open **Code Editor**, change the `delay()` values and restart the simulation. Select **Save** to keep the project in this browser; reloading the same origin reopens it.
-5. Choose **Project → Load RF Control** to return to the RF example, or **New blank bench** for an empty project. Confirm replacement if prompted about unsaved changes.
+1. Choose **Project → Load Arduino Blink**. D13 is wired to the LED anode (A). The cathode (K) starts disconnected.
+2. Select **Start simulation**, then **Probe D13**. The D13 readout and its Signal Monitor trace alternate between HIGH and LOW once per second. The LED stays off because the return path is open.
+3. Select **Connect GND to LED K**. A wiring change stops the simulation. Select **Start simulation** again and compare the two readouts. The LED is on while D13 is HIGH and off while D13 is LOW.
+4. To reproduce the fault, open **Connections** and remove the **Ground** row. Restart. D13 still toggles, and the LED stays off. Reconnect ground and restart to restore the blink.
+5. Stop the simulation, open **Code Editor** and change both `delay(1000)` calls to `delay(250)`. Restart to see a faster blink. **Save** keeps the project in this browser. **Project → Export project** saves a copy that you can reopen with **Open project**.
 
-The LED and probe represent logical GPIO state. They do not model actual LED current, resistor sizing or measured voltage. For a portable copy, use **Project → Export project** and reopen the downloaded file with **Open project**.
+This example models digital GPIO. LED current and resistor sizing require an electrical model. For a circuit you can operate while the sketch runs, try the [button and LED exercise](#build-a-button-and-led-circuit).
 
 ## Run the RF control demo
 
