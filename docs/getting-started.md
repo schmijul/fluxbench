@@ -8,11 +8,11 @@ Clone or download the repository. Run this command from its root and open <http:
 python3 -m http.server 8000 --directory dist
 ```
 
-A fresh browser session opens an **Untitled bench**. A previously saved project on the same origin is restored instead. Drag a part from the component library to the canvas. Click an existing part to inspect its settings. To add a connection, choose **Connect cable**, then click its source and destination pins. **Connections** lists the wires and lets you remove them. **Save** stores the circuit in the current browser and origin.
+A fresh browser session opens an **Untitled bench**. A previously saved project on the same origin is restored instead. Open **Components** and add a part. The workbench starts in **Top view**; switch to **3D perspective** from the view menu if you prefer. Click an existing part to inspect its settings. To add a connection, choose **Connect cable**, then click its source and destination pins. Open **Signals & connections → Connections** to inspect or remove wires. **Save** stores the circuit in the current browser and origin.
 
 ## Build a button and LED circuit
 
-1. On the blank bench, add **Arduino Uno**, **Push Button** and **LED** from the component library (on mobile, open the library using its button).
+1. On the blank bench, add **Arduino Uno**, **Push Button** and **LED** using **Components**.
 2. In **Bench Tools**, connect button OUT → Uno D2, Uno D13 → LED A, and Uno GND → LED K. The pin selectors validate each connection.
 3. Open **Code Editor** and enter this sketch for the Uno:
 
@@ -27,7 +27,7 @@ void loop() {
 }
 ```
 
-4. Return to the workbench and start the simulation. Select D2 or D13 in the digital probe, then toggle the virtual push button while the simulation runs. The readout changes LOW → HIGH → LOW as you press and release it.
+4. Return to the workbench and start the simulation. Open **Bench tools** and select D2 or D13 in the digital probe. Collapse the drawer if you like; the measurement and virtual push button remain available while the simulation runs. The readout changes LOW → HIGH → LOW as you press and release it.
 5. Use **Project → Export project** to download the circuit and sketch, and **Open project** to restore them in another browser.
 
 This is a digital logic model, not an electrical simulation: it does not calculate voltage, current, resistance or real button wiring.

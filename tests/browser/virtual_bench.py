@@ -4,6 +4,7 @@ python tests/browser/virtual_bench.py --browser chromium --executable /usr/bin/c
 """
 import argparse
 import json
+import re
 from playwright.sync_api import expect, sync_playwright
 from blink_bench import static_server, VIEWPORTS
 
@@ -18,8 +19,8 @@ void loop() {
 
 
 def add(page, name, mobile):
-    if mobile:
-        page.locator('#libraryToggle').click()
+    # The catalog is a closed drawer at every viewport.
+    page.locator('#libraryToggle').click()
     page.get_by_role('button', name='Add ' + name, exact=True).click()
 
 
@@ -67,6 +68,24 @@ def exercise(browser, page, url, viewport):
     page.goto(url)
     expect(page.locator('#projectTitle')).to_have_text('Untitled bench')
     expect(page.locator('#count')).to_have_text('0 components')
+    expect(page.locator('#perspective')).to_have_value('top')
+    expect(page.locator('#benchToolsDrawer')).not_to_have_attribute('open', '')
+    expect(page.locator('#consoleDrawer')).not_to_have_attribute('open', '')
+    expect(page.locator('#library')).not_to_have_class(re.compile(r'\bopen\b'))
+    assert page.evaluate('document.documentElement.scrollWidth') <= viewport['width']
+
+    # The new drawers are usable without a mouse, and 3D remains opt-in.
+    page.locator('#libraryToggle').focus()
+    page.keyboard.press('Enter')
+    expect(page.locator('#library')).to_have_class(re.compile(r'\bopen\b'))
+    page.keyboard.press('Escape')
+    expect(page.locator('#library')).not_to_have_class(re.compile(r'\bopen\b'))
+    page.locator('#perspective').select_option('iso')
+    expect(page.locator('#perspective')).to_have_value('iso')
+    page.locator('#perspective').select_option('top')
+    page.locator('#benchToolsDrawer summary').focus()
+    page.keyboard.press('Enter')
+    expect(page.locator('#benchToolsDrawer')).to_have_attribute('open', '')
     for name in ('Arduino Uno', 'Push Button', 'LED'):
         add(page, name, viewport['width'] < 500)
     uno = endpoint(page, 'arduino', 'D2')[0]
@@ -102,7 +121,49 @@ def exercise(browser, page, url, viewport):
         imported.locator('#viewCode').click()
         expect(imported.locator('#code')).to_have_value(SKETCH)
         imported.locator('#viewBench').click()
+        imported.locator('#benchToolsDrawer summary').click()
         check_live(imported, uno, button)
+
+
+def exercise_pointer_wiring(page, url):
+    # Collect real projected pin labels from the canvas drawing, then use
+    # pointer events rather than the form controls to rebuild the return.
+    page.add_init_script(r'''
+      window.__fluxbenchPins = {};
+      const original = CanvasRenderingContext2D.prototype.arc;
+      const text = CanvasRenderingContext2D.prototype.fillText;
+      const anchors = new WeakMap();
+      CanvasRenderingContext2D.prototype.arc = function(x, y, radius, ...rest) {
+        if (this.canvas.id === 'canvas') {
+          if (radius === 3.5) anchors.set(this, { x, y });
+          else anchors.delete(this);
+        }
+        return original.call(this, x, y, radius, ...rest);
+      };
+      CanvasRenderingContext2D.prototype.fillText = function(label, ...args) {
+        const pin = anchors.get(this);
+        if (pin && (label === 'GND' || label === 'K')) window.__fluxbenchPins[label] = pin;
+        return text.call(this, label, ...args);
+      };
+    ''')
+    page.goto(url)
+    page.locator('#blankExamples').click()
+    page.locator('#loadButtonLedExample').click()
+    expect(page.locator('#perspective')).to_have_value('top')
+    page.wait_for_function('window.__fluxbenchPins.GND && window.__fluxbenchPins.K')
+    anchors = page.evaluate('window.__fluxbenchPins')
+    page.locator('#consoleDrawer summary').click()
+    page.get_by_role('row').filter(has_text='Ground').get_by_role('button', name='Remove connection').click()
+    expect(page.locator('#linkcount')).to_have_text('2')
+    page.locator('#consoleDrawer summary').click()
+    page.locator('[data-tool="wire"]').click()
+    for name in ('GND', 'K'):
+        pin = anchors[name]
+        page.locator('#canvas').click(position={'x': pin['x'], 'y': pin['y']})
+    expect(page.locator('#linkcount')).to_have_text('3')
+    expect(page.locator('#hint')).to_have_text('Connection added')
+    page.locator('#consoleDrawer summary').click()
+    expect(page.get_by_role('row').filter(has_text='Ground')).to_contain_text('LED')
 
 
 def main():
@@ -121,6 +182,8 @@ def main():
                     exercise(browser, page, url, viewport)
                     assert page.evaluate('document.documentElement.scrollWidth') <= viewport['width']
                     assert not errors, errors
+                    with browser.new_context(viewport=viewport) as pointer_context:
+                        exercise_pointer_wiring(pointer_context.new_page(), url)
                     print(f"{args.browser} {viewport['width']}×{viewport['height']}: passed", flush=True)
         finally:
             browser.close()

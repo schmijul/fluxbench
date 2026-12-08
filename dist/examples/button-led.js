@@ -23,9 +23,9 @@ export function createButtonLedExample() {
       { id: 'button-led-led', type: 'led', x: 590, y: 240, props: { ...catalog.led.props } },
     ],
     wires: [
-      { from: ['button-led-button', 'OUT'], to: ['button-led-uno', 'D2'], color: '#f5c451' },
-      { from: ['button-led-uno', 'D13'], to: ['button-led-led', 'A'], color: '#f5c451' },
-      { from: ['button-led-uno', 'GND'], to: ['button-led-led', 'K'], color: '#64748b' },
+      { from: ['button-led-button', 'OUT'], to: ['button-led-uno', 'D2'], color: '#b44187' },
+      { from: ['button-led-uno', 'D13'], to: ['button-led-led', 'A'], color: '#a65b12' },
+      { from: ['button-led-uno', 'GND'], to: ['button-led-led', 'K'], color: '#465569' },
     ],
     scripts: { 'button-led-uno': BUTTON_LED_SKETCH }, selected: null, code: '',
   };

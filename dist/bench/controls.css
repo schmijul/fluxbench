@@ -9,3 +9,14 @@
 .bench-trace { min-height: 2rem; overflow-x: auto; white-space: pre; font-family: monospace; letter-spacing: .12em; }
 .bench-trace-label { font-size: .85em; }
 @media (max-width: 400px) { .bench-controls-grid { grid-template-columns: minmax(0, 1fr); } .bench-buttons button { width: 100%; } }
+/* Spacing is contained inside the disclosure panel rather than consuming the canvas. */
+.bench-tools{font-size:13px}
+.bench-tools h3{font-size:14px}
+.bench-tools p{line-height:1.35}
+.bench-tools select{border:1px solid #dcdbe5;border-radius:6px;background:#fff;padding:6px}
+.bench-tools button{border:1px solid #dcdbe5;border-radius:6px;background:#fff;padding:6px 10px}
+
+.bench-live-inputs { padding: .35rem .85rem; border-top: 1px solid var(--bd); background: white; }
+.bench-live-inputs button { min-height: 36px; border: 1px solid var(--bd); border-radius: 6px; padding: 0 .75rem; background: #f7f5ff; font-size: .85rem; }
+.bench-live-inputs button[aria-pressed="true"] { background: #ede5fc; border-color: #8d65dc; }
+[data-view="fpga"] .bench-live-inputs { display: none; }
