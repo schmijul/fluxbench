@@ -81,10 +81,15 @@ jobs:
           "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/blink_bench.py --browser "${{ matrix.browser }}"
 
   firmware-sil:
-    name: Arduino Uno firmware SIL
+    name: Firmware SIL and electronics preflight
     runs-on: ubuntu-24.04
+    container: debian:13.6-slim@sha256:d7e12182ce18b85b93007c1dedf31f2d29e01ccf3182cc4017c709b6259bc132
     timeout-minutes: 12
     steps:
+      - name: Install build tools and the pinned simulator
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git make g++ python3 verilator=5.032-1+b2
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           persist-credentials: false
@@ -105,3 +110,13 @@ jobs:
         env:
           FLUXBENCH_RUN_SIL_INTEGRATION: '1'
         run: node --test tests/sil/*.test.mjs
+      - name: Verify the bundled FPGA and Uno cases
+        run: |
+          node cli/fluxbench.mjs verify examples/verification/preflight.fluxbench-suite.json --out "$RUNNER_TEMP/fluxbench-preflight"
+      - name: Archive the preflight report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: electronics-preflight
+          path: ${{ runner.temp }}/fluxbench-preflight
+          if-no-files-found: ignore

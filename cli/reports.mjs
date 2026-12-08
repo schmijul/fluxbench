@@ -19,7 +19,10 @@ export function junit(report) {
   for (const check of report.checks || []) {
     const name = xml(check.label || check.id || check.signal || 'Check');
     let body = '';
-    if (!check.passed) {
+    if (check.status === 'error') {
+      errors++;
+      body = '<error message="' + xml(check.message || 'Check could not run') + '"/>';
+    } else if (!check.passed) {
       failures++;
       const reason = check.message || `At ${check.atMs ?? '?'} ms expected ${JSON.stringify(check.expected)}, observed ${JSON.stringify(check.actual)}`;
       body = '<failure message="' + xml(reason) + '"/>';
@@ -29,7 +32,7 @@ export function junit(report) {
   if (report.status === 'failed' && !failures) {
     failures++;
     cases.push('<testcase name="Run"><failure message="' + xml(report.diagnostics?.join('; ') || 'Assertion failed') + '"/></testcase>');
-  } else if (!['passed','failed','completed'].includes(report.status)) {
+  } else if (!errors && !['passed','failed','completed'].includes(report.status)) {
     errors++;
     cases.push('<testcase name="Run"><error type="' + xml(report.status) + '" message="' + xml(report.diagnostics?.join('; ')) + '"/></testcase>');
   }
@@ -37,7 +40,7 @@ export function junit(report) {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="Fluxbench ${xml(report.backend)}" tests="${cases.length}" failures="${failures}" errors="${errors}">\n${cases.join('\n')}\n</testsuite>\n`;
 }
 
-async function atomicFile(file, data) {
+export async function atomicFile(file, data) {
   const temporary = file + '.' + randomUUID() + '.tmp';
   try {
     await writeFile(temporary,data,{flag:'wx'});

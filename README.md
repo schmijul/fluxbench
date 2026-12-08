@@ -60,3 +60,13 @@ node cli/fluxbench.mjs run dist/examples/fir.fluxbench.json --backend fpga
 ```
 
 The optional CLI also runs compiled Uno firmware with B200mini GPIO hosts and submits commissioned B206mini-i loopback jobs. Runs record input hashes, reports and traces under `.fluxbench/runs/`. [Uno firmware SIL](docs/gpio-sil.md) · [B206mini-i lab runner](docs/fpga-lab.md)
+
+## Verify before the lab
+
+Run the FPGA FIR reference, both Uno GPIO hosts and the deliberate wrong-pin case in one command. Open the generated `index.html` to inspect the outcome and trace of each case. The same run produces JSON and JUnit reports for CI.
+
+```sh
+node cli/fluxbench.mjs verify examples/verification/preflight.fluxbench-suite.json
+```
+
+[Install the optional tools and write your own suite](docs/verification.md)

@@ -26,3 +26,9 @@
 - Stacked on PR #2. A fresh browser opens an Untitled bench rather than a demo. Add parts and wire an original experiment on the canvas or with keyboard-accessible pin selectors. Blink, Button and LED, RF Control, and FPGA FIR are still explicit examples.
 - Bench Tools probes digital logic and shows a sampled trace, not voltage, current, or hardware timing. The Arduino sketch sees live push-button toggles without restarting. Toggles are cleared on stop or project replacement, never written to the project, and do not affect native FPGA captures.
 - Verified project export and re-import, including wiring and sketch preservation. With pinned Verilator 5.032, Node tests passed 73 of 74, with optional Arduino SIL skipped. Chromium passed the virtual bench, Blink, RF Control and FIR checks at desktop and mobile widths. Firefox verification is pending.
+
+## Electronics preflight
+
+- Added `verify` to run a versioned suite of FPGA and Uno tests. A deliberate failure passes the suite case when the first failed check and optional signal match the manifest.
+- Ran the four-case preflight with real Verilator, Arduino CLI, avr8js and both host languages. Checked the offline report at desktop and mobile widths and verified links to the run evidence. CI runs the same suite and archives its report.
+- Confirmed that the browser job on `main` already fixes Firefox startup. The hosted Firefox runs passed RF and FIR smoke tests, Virtual Bench and Blink at both viewport sizes.
