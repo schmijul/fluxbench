@@ -1,0 +1,12 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fluxbench-local"
+version = "0.1.0"
+description = "Local Python integration for the FluxBench breadboard"
+requires-python = ">=3.9"
+
+[tool.setuptools]
+packages = ["fluxbench"]

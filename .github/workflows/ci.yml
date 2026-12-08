@@ -25,7 +25,7 @@ jobs:
       - name: Install build tools and the pinned simulator
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates git make g++ verilator=5.032-1+b2
+          apt-get install -y --no-install-recommends ca-certificates git make g++ python3 verilator=5.032-1+b2
           verilator --version
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
@@ -39,6 +39,8 @@ jobs:
           node --test
       - name: Run the bundled portable FIR project
         run: node cli/fluxbench.mjs run dist/examples/fir.fluxbench.json --backend fpga
+      - name: Test Python API including the real native FIR
+        run: FLUXBENCH_TEST_NATIVE=1 python3 -m unittest discover -s tests/python -v
 
   browser:
     name: Browser virtual bench and smoke (${{ matrix.browser }})
@@ -79,6 +81,9 @@ jobs:
       - name: Exercise the Blink bench
         run: |
           "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/blink_bench.py --browser "${{ matrix.browser }}"
+      - name: Exercise the integrated breadboard
+        run: |
+          "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/breadboard_product.py --browser "${{ matrix.browser }}"
 
   firmware-sil:
     name: Firmware SIL and electronics preflight

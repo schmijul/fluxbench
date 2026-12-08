@@ -58,3 +58,16 @@
 .utility-drawer summary output{font-size:12px;font-weight:500;color:#625b73;margin-left:auto;max-width:60%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* A flat, pin-oriented drawing does not need the perspective axes. */
 .workarea:has(#perspective option[value="top"]:checked) .axes { display: none; }
+
+/* The breadboard session is separate from the open workbench project. */
+#breadboardPanel { flex: 1; min-height: 0; overflow: auto; }
+main[data-view="breadboard"] > .project,
+main[data-view="breadboard"] #count,
+main[data-view="breadboard"] > .bench-live-inputs { display: none; }
+@media (max-width: 640px) {
+  .worktabs { flex-wrap: wrap; column-gap: .55rem; row-gap: 0; }
+  .worktabs .tab { gap: .25rem; white-space: nowrap; }
+  .worktabs .tab i { display: none; }
+}
+
+.retry-breadboard { margin: 0 16px 16px; }
