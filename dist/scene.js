@@ -45,6 +45,7 @@ function pointInPolygon(point, vertices) {
 }
 
 function partSize(type) {
+  if (type === 'rfAirPath') return { w: 118, d: 34 };
   const raw = sizes[type] || {};
   if (Array.isArray(raw)) return { w: finite(raw[0], 54), d: finite(raw[1], 38) };
   return {
@@ -67,6 +68,7 @@ function modelPinLocal(type, name) {
       GND: [45.2, 44.1, 9.5],
     },
     rfFilter: { IN: [6, 16, 7], OUT: [72, 16, 7] },
+    rfAirPath: { IN: [7, 17, 7], OUT: [111, 17, 7] },
     splitter: {
       IN: [6, 24, 7],
       OUT1: [66, 13, 7],
@@ -597,11 +599,11 @@ export function createScene(canvas, callbacks = {}) {
   function drawChipLabel(part, number) {
     const { w, d } = partSize(part.type);
     const anchor = project(part.x + w / 2 + 7, part.y + d / 2 + 7, 3);
-    const custom = customComponentName(part);
+    const clampLabel = customComponentName(part) || part.type === 'rfAirPath';
     let title = componentTitle(part);
     ctx.save();
     ctx.font = '600 11px Inter, ui-sans-serif, system-ui, sans-serif';
-    if (custom) {
+    if (clampLabel) {
       const limit = Math.max(20, Math.min(140, canvas.clientWidth - 36));
       const letters = Array.from(title);
       while (letters.length && ctx.measureText(title).width > limit) {
@@ -610,7 +612,7 @@ export function createScene(canvas, callbacks = {}) {
       }
     }
     const width = ctx.measureText(title).width + 26;
-    const x = custom && anchor.x >= 0 && anchor.x <= canvas.clientWidth
+    const x = clampLabel && anchor.x >= 0 && anchor.x <= canvas.clientWidth
       ? Math.max(2, Math.min(anchor.x - 10, canvas.clientWidth - width - 2))
       : anchor.x - 10;
     const y = anchor.y - 12;
@@ -711,6 +713,23 @@ export function createScene(canvas, callbacks = {}) {
     }
   }
 
+  function drawAirPath(g) {
+    // Open space between the two antennas is not an RF cable. Only the
+    // external connectors participate in wire routing or cable attenuation.
+    const tx = '#5d3ec7', rx = '#16676a';
+    g.box(0, 0, 0, 118, 34, 6, '#ded5ed');
+    for (const [x, color] of [[7, tx], [111, rx]]) {
+      const dir = x < 50 ? 1 : -1;
+      g.disc(x, 17, 7, 4, '#46395f');
+      g.line(x, 17, 7.5, x + dir * 16, 17, 7.5, color, 1.8);
+      g.line(x + dir * 17, 10, 7.5, x + dir * 17, 24, 7.5, color, 2.7);
+      g.line(x + dir * 18, 12, 7.5, x + dir * 25, 17, 7.5, color, 1.7);
+      g.line(x + dir * 18, 22, 7.5, x + dir * 25, 17, 7.5, color, 1.7);
+      g.label(x + dir * 22, 28, 8, dir > 0 ? 'TX' : 'RX', color, 6.5);
+    }
+    for (let x = 43; x <= 73; x += 8) g.line(x, 17, 7.5, x + 3, 17, 7.5, '#705d90', 1.5);
+  }
+
   function draw() {
     const changed = syncCanvas();
     if (changed && autoFitted) performFit(false);
@@ -733,7 +752,8 @@ export function createScene(canvas, callbacks = {}) {
       if (sceneState.selected === part.id) drawSelection(part);
       const graphics = makeGraphics(part);
       try {
-        drawModel(part.type, graphics);
+        if (part.type === 'rfAirPath') drawAirPath(graphics);
+        else drawModel(part.type, graphics);
       } catch (error) {
         const { w, d } = partSize(part.type);
         graphics.box(0, 0, 0, w, d, 7, '#75658e');
@@ -881,7 +901,12 @@ export function createScene(canvas, callbacks = {}) {
         kind: 'drag', id: event.pointerId, start: point, part: hit,
         offsetX: hit.x - worldPoint.x, offsetY: hit.y - worldPoint.y,
       };
-      if (!measure) events.onSelect(hit.id);
+      if (!measure) {
+        // The inspector can open over the finger. Suppress compatibility mouse
+        // presses so selecting a part cannot also edit the field underneath.
+        if (event.pointerType === 'touch') event.preventDefault();
+        events.onSelect(hit.id);
+      }
     } else if (!hit && tool === 'select') {
       events.onSelect(null);
     }

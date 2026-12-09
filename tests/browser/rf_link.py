@@ -2,6 +2,7 @@
 import argparse
 from contextlib import nullcontext
 from playwright.sync_api import expect, sync_playwright
+from rf_airpath import exercise as free_space_workflow
 from blink_bench import static_server
 from uhd_replay import exercise as uhd_file_workflow
 from click_measure import exercise as measure_workflow, exercise_gpio as measure_gpio
@@ -192,6 +193,15 @@ def main():
                     component_names_workflow(browser, naming_page, url, viewport)
                     assert not errors, f'JavaScript errors: {errors}'
                     print(f"{args.browser} {viewport['width']}x{viewport['height']}: component naming passed", flush=True)
+            for viewport in VIEWPORTS:
+                with browser.new_context(viewport=viewport, has_touch=viewport['width'] < 500,
+                                         accept_downloads=True) as airpath_context:
+                    airpath_page = airpath_context.new_page()
+                    errors = []
+                    airpath_page.on('pageerror', lambda error: errors.append(str(error)))
+                    free_space_workflow(browser, airpath_page, url, viewport)
+                    assert not errors, f'JavaScript errors: {errors}'
+                    print(f"{args.browser} {viewport['width']}x{viewport['height']}: free-space RF workbench passed", flush=True)
             with browser.new_context(viewport=VIEWPORTS[0]) as context:
                 page = context.new_page()
                 errors = []

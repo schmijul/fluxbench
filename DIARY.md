@@ -56,8 +56,20 @@
 - Target one configurable BPSK chain with filter, linear gain, seeded noise, path loss and carrier offset. Measure signal power at each stage. Decode data and the return ACK independently, including a return-only fault. Expose the same model through the local Python bridge; no real hardware is accessed.
 - Local checks: Node 91 passed plus five optional skips; Python 15 passed plus native Verilator skip. Chromium desktop and mobile cover nominal link, weak signal, offset at the same RX power, ACK-only failure, actual touch/keyboard, and loading-fragment retry. Baseline signal-only RX is -45.42 dBm; the weak preset is -110.42 dBm; 2.5 kHz offset fails at the unchanged high-SNR power. Hosted Chromium, Firefox and native verification remain merge gates.
 
+## Static RF power from Python
+
+- Added a bounded, local runner for the versioned workbench project. It calls the same solver as the browser and exposes RX, filter input, air path, and cable readings keyed by project IDs. It does not execute sketches or backends.
+- The existing wired project returns −18 dBm at RX. Local bridge checks cover normalized IDs, ignored duplicate cables, inert sketch/backend fields, invalid schemas, and request limits. The directional fixture adds angle, feeder-loss, and invalid-geometry checks.
+
 ## Click to measure (Workbench)
 - Approved interaction: the first RX level is visible without an extra mode; click a cable or pin to read it, then pin one comparison. Workbench RF readings are simulated scalar power. Digital reads actual supported logic, not voltage. UHD SC16 replay remains a separate sampled experiment.
 - Check normal selection, wire editing, direct tap, keyboard equivalence and removal/stopped states. Demonstrate using a real mobile-sized view and a configured lossy cable/filter, not a canned measurement overlay.
 
 - Mobile portrait acceptance: running RX −18.0 dBm inline; tap two points and pin one for a live difference. Tests cover true canvas touch, desktop pointer, keyboard position and outcomes after disconnect.
+
+## Directional free-space power budget
+
+- A single RF Link component represents two independently configurable antenna ends and a direct far-field path; its ordinary IN/OUT can connect to any compatible Workbench scalar RF stage. Geometry is explicit in meters, not canvas pixels. Cables are separate and use the existing dB-per-meter model.
+- Implementation lane ownership: pure model and solver, Workbench UI, and bounded Python CLI bridge all start at 25f5761. The shared portable example is `dist/examples/free-space-link.fluxbench.json`. Integration gate: same imported project and both independent frontend/headless readings, no regressions in existing RF/digital workflows, desktop/mobile tests, independent review and GitHub CI before merge.
+- No reflection, live or replayed waveforms, arbitrary code execution, hardware or calibrated antenna claims. This is a modeled carrier power budget.
+- Integration retains RF cabling in CSV/SVG and marks the virtual air-path ports as uncharacterized; no pinout is fabricated. Astra's first pass caught invalid imported TX power silently falling back to 0 dBm before the new model; added a regression and scoped warning/unavailable path while retaining older wired behavior. The free-space browser checks run in the existing Chromium/Firefox RF CI entry point.

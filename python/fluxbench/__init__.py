@@ -1,4 +1,4 @@
-"""Local Python API for FluxBench's digital breadboard experiment."""
+"""Local Python API for FluxBench projects and experiments."""
 from __future__ import annotations
 
 import json
@@ -8,11 +8,13 @@ import shutil
 import subprocess
 from typing import Any, Mapping, Sequence
 
-__all__ = ["FluxBenchError", "run_breadboard", "run_project", "verify_suite", "run_digital_project", "run_rf_link"]
+__all__ = ["FluxBenchError", "run_breadboard", "run_project", "verify_suite",
+           "run_digital_project", "run_rf_link", "run_rf_power_project"]
 __version__ = "0.1.0"
 _MAX_REQUEST = 65_536
 _MAX_ACTIONS = 256
 _MAX_TIMEOUT = 60.0
+_MAX_PROJECT_BYTES = 5_000_000
 
 
 class FluxBenchError(RuntimeError):
@@ -161,6 +163,30 @@ def verify_suite(
                     repo_root=repo_root, node=node, timeout=timeout)
 
 
+def _read_project(project_path_or_dict: str | os.PathLike[str] | Mapping[str, Any]) -> dict[str, Any]:
+    if isinstance(project_path_or_dict, Mapping):
+        project = dict(project_path_or_dict)
+    elif isinstance(project_path_or_dict, (str, os.PathLike)):
+        path = Path(project_path_or_dict).expanduser().resolve()
+        try:
+            if not path.is_file():
+                raise ValueError("project must be a readable JSON file")
+            if path.stat().st_size > _MAX_PROJECT_BYTES:
+                raise ValueError("project exceeds 5000000 bytes")
+            with path.open("rb") as stream:
+                raw = stream.read(_MAX_PROJECT_BYTES + 1)
+            if len(raw) > _MAX_PROJECT_BYTES:
+                raise ValueError("project exceeds 5000000 bytes")
+            project = json.loads(raw.decode("utf-8-sig"))
+        except (OSError, UnicodeError, json.JSONDecodeError, RecursionError) as exc:
+            raise ValueError("project must be a readable JSON file") from exc
+    else:
+        raise ValueError("project must be a JSON object or a path")
+    if not isinstance(project, dict):
+        raise ValueError("project must be a JSON object")
+    return project
+
+
 def run_digital_project(
     project_path_or_dict: str | os.PathLike[str] | Mapping[str, Any],
     steps: Sequence[Mapping[str, Any]], *,
@@ -178,27 +204,10 @@ def run_digital_project(
         raise ValueError("steps must be a sequence")
     if len(steps) > 128:
         raise ValueError("at most 128 steps are allowed")
-    if isinstance(project_path_or_dict, Mapping):
-        project = dict(project_path_or_dict)
-    elif isinstance(project_path_or_dict, (str, os.PathLike)):
-        path = Path(project_path_or_dict).expanduser().resolve()
-        try:
-            if path.stat().st_size > 5_000_000:
-                raise ValueError("project exceeds 5000000 bytes")
-            with path.open("rb") as stream:
-                raw = stream.read(5_000_001)
-            if len(raw) > 5_000_000:
-                raise ValueError("project exceeds 5000000 bytes")
-            project = json.loads(raw.decode("utf-8-sig"))
-        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-            raise ValueError("project must be a readable JSON file") from exc
-    else:
-        raise ValueError("project must be a JSON object or a path")
-    if not isinstance(project, dict):
-        raise ValueError("project must be a JSON object")
+    project = _read_project(project_path_or_dict)
     try:
         project_json = json.dumps(project, separators=(",", ":"), allow_nan=False)
-        if len(project_json.encode("utf-8")) > 5_000_000:
+        if len(project_json.encode("utf-8")) > _MAX_PROJECT_BYTES:
             raise ValueError("project exceeds 5000000 bytes")
         payload = json.dumps({"schemaVersion": 1, "project": project, "steps": list(steps)},
                              separators=(",", ":"), allow_nan=False)
@@ -293,3 +302,58 @@ def run_rf_link(
         return result
     except (json.JSONDecodeError, ValueError, TypeError) as exc:
         raise FluxBenchError("FluxBench RF bridge returned invalid JSON") from exc
+
+
+def run_rf_power_project(
+    project_path_or_dict: str | os.PathLike[str] | Mapping[str, Any], *,
+    repo_root: str | os.PathLike[str] | None = None,
+    node: str = "node", timeout: float = 30,
+) -> dict[str, Any]:
+    """Solve a portable workbench project's static RF power budget locally.
+
+    Reports modeled RF values only. Project scripts, samples and backend
+    metadata are inert; no firmware, host code or hardware is run.
+    """
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0 < timeout <= _MAX_TIMEOUT:
+        raise ValueError("timeout must be greater than zero and at most 60 seconds")
+    if not isinstance(node, str) or not node:
+        raise ValueError("node must be a non-empty executable name")
+    project = _read_project(project_path_or_dict)
+    try:
+        project_json = json.dumps(project, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+        project_bytes = project_json.encode("utf-8")
+    except (TypeError, ValueError, RecursionError) as exc:
+        raise ValueError("project must contain JSON-serializable values") from exc
+    if len(project_bytes) > _MAX_PROJECT_BYTES:
+        raise ValueError("project exceeds 5000000 bytes")
+    payload = b'{"schemaVersion":1,"project":' + project_bytes + b'}'
+    root = Path(repo_root).expanduser().resolve() if repo_root is not None else Path(__file__).resolve().parents[2]
+    bridge = root / "cli" / "rf-power-json.mjs"
+    if not bridge.is_file() or not (root / "dist" / "data.js").is_file():
+        raise FluxBenchError("FluxBench RF power bridge not found; pass repo_root pointing to the repository")
+    executable = shutil.which(node)
+    if not executable:
+        raise FluxBenchError("Node.js 22 or later is required; executable not found")
+    try:
+        completed = subprocess.run([executable, str(bridge)], input=payload, capture_output=True,
+                                   timeout=float(timeout), check=False, cwd=root)
+    except subprocess.TimeoutExpired as exc:
+        raise FluxBenchError("FluxBench RF power experiment timed out") from exc
+    except OSError as exc:
+        raise FluxBenchError(f"Could not start Node.js: {exc}") from exc
+    if completed.returncode:
+        try:
+            reason = json.loads(completed.stderr).get("error", "bridge failed")
+        except (ValueError, AttributeError):
+            reason = completed.stderr.decode("utf-8", errors="replace").strip()[:500] or "bridge failed"
+        raise FluxBenchError(f"FluxBench RF power experiment failed: {reason}")
+    try:
+        result = json.loads(completed.stdout)
+        if (not isinstance(result, dict) or result.get("schemaVersion") != 1 or
+                not all(isinstance(result.get(key), dict)
+                        for key in ("received", "filterInputs", "rfAirPaths", "rfWireSignals")) or
+                not isinstance(result.get("warnings"), list)):
+            raise ValueError("invalid RF power result")
+        return result
+    except ValueError as exc:
+        raise FluxBenchError("FluxBench RF power bridge returned invalid JSON") from exc

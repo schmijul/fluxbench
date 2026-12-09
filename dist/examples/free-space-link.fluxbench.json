@@ -1,0 +1,21 @@
+{
+  "format": "fluxbench",
+  "version": 1,
+  "name": "Directional link",
+  "parts": [
+    {"id": "tx", "type": "usrp", "name": "TX radio", "x": -85, "y": -132, "props": {"frequencyHz": 915000000, "txPower": -15}},
+    {"id": "air", "type": "rfAirPath", "name": "Direct air path", "x": -10, "y": 0, "props": {
+      "txXM": 0, "txYM": 0, "rxXM": 10, "rxYM": 0,
+      "txAzimuthDeg": 0, "rxAzimuthDeg": 180,
+      "txGainDbi": 8, "rxGainDbi": 8,
+      "txBeamwidthDeg": 60, "rxBeamwidthDeg": 60,
+      "txFrontBackDb": 25, "rxFrontBackDb": 25
+    }},
+    {"id": "rx", "type": "usrp", "name": "RX radio", "x": 68, "y": 132, "props": {}}
+  ],
+  "wires": [
+    {"id": "feed-tx", "from": ["tx", "TX"], "to": ["air", "IN"], "color": "#e93bb1", "lengthM": 1, "lossPerM": 1},
+    {"id": "feed-rx", "from": ["air", "OUT"], "to": ["rx", "RX"], "color": "#2099ee", "lengthM": 1, "lossPerM": 1}
+  ],
+  "scripts": {}
+}

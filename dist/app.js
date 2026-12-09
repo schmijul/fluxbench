@@ -1,6 +1,7 @@
 import { componentLabel, componentTitle, customComponentName, normalizeComponentName, MAX_COMPONENT_NAME_LENGTH } from './component-names.js';
 import { mountProjectFiles } from './project/files.js';
-import {catalog,demo,solve,connectionError,readInput} from './data.js';
+import { parseProject } from './project/codec.js';
+import {catalog,demo,solve,connectionError,readInput,pinInfo} from './data.js';
 import {createScene} from './scene.js';
 import {mountLibrary} from './library.js';
 import {compileSketch, DEFAULT_SKETCH} from './runtime.js';
@@ -45,6 +46,7 @@ let nextId = 0;
 let blinkProbing = false;
 let liveInputs = {};
 let benchControls;
+let showAirPathBudget;
 let breadboardMount;
 let rfLinkMount;
 let activeView = 'workbench';
@@ -123,7 +125,7 @@ function add(type,x,y){if(!catalog[type])return;invalidate();const id=type+'-'+D
 function select(id){state.selected=id;refresh()}
 function connect(from,to){const err=connectionError(state,from,to);if(err)return err;invalidate();state.wires.push({id:'wire-'+Date.now().toString(36)+'-'+(++nextId),from,to,color:colorFor(from,to)});refresh();return null}
 function pin(id,name){if(tool!=='wire')return;if(!pending){pending=[id,name];note(name+' selected · Click the destination pin');return}const to=[id,name],from=pending;pending=null;const err=connect(from,to);note(err || 'Connection added')}
-function isRF(w){return ['usrp','amp','rfFilter','splitter'].includes(part(w.from[0])?.type)&&/^(TX|OUT[12]?)$/.test(w.from[1])}
+function isRF(w){const pin=pinInfo(part(w.from[0])?.type,w.from[1]);return pin.domain==='rf'&&pin.direction==='out'}
 function isIQ(wire) { return wire.from[1] === 'IQ_OUT'; }
 function colorFor(from,to) {
   if ([from[1],to[1]].includes('GND') || from[1] === 'K' || to[1] === 'K') return '#494657';
@@ -149,6 +151,7 @@ const scene=createScene($('canvas'),{
   onMeasure:selectMeasurement,onReceivers:positions=>measurements.receivers(positions),
 });
 function paint(){
+  showAirPathBudget?.();
   measurements.sample({state:effectiveState(),result,outputs:circuitOutputs(),running});
   scene.render({...state,active:result.active,measurements:measurements.points()});
 }
@@ -176,7 +179,7 @@ function showCode() {
   $('code').value = board ? sketchFor(board) : '';
   $('code').disabled = !board;
 }
-function inspector(){const p=part(state.selected),box=$('inspector');box.hidden=!p||tool!=='select';if(box.hidden)return;box.replaceChildren();const h=document.createElement('h3');h.textContent=componentTitle(p);box.append(h);const close=document.createElement('button');close.className='close';close.textContent='×';close.setAttribute('aria-label','Close properties');close.onclick=()=>select(null);box.append(close);const desc=document.createElement('p');desc.textContent=catalog[p.type].description;box.append(desc);
+function inspector(){const p=part(state.selected),box=$('inspector');showAirPathBudget=undefined;box.hidden=!p||tool!=='select';box.classList.toggle('airpath-inspector',p?.type==='rfAirPath');if(box.hidden)return;box.replaceChildren();const h=document.createElement('h3');h.id='inspectorTitle';h.textContent=componentTitle(p);box.append(h);const close=document.createElement('button');close.className='close';close.textContent='×';close.setAttribute('aria-label','Close properties');close.onclick=()=>select(null);box.append(close);const desc=document.createElement('p');desc.textContent=p.type==='rfAirPath'?'Two antennas with a direct path.':catalog[p.type].description;box.append(desc);
  const nameLabel = document.createElement('label');
  nameLabel.textContent = 'Name';
  const nameInput = document.createElement('input');
@@ -235,8 +238,133 @@ function inspector(){const p=part(state.selected),box=$('inspector');box.hidden=
    };
    box.append(open);
  }
- for(const [k,v] of Object.entries({...catalog[p.type].props,...p.props})){if(typeof v!=='number'||p.type==='fpga')continue;const label=document.createElement('label');label.textContent=({voltage:'Voltage (V)',clockMHz:'Clock (MHz)',frequencyHz:'Transmit carrier (Hz; scalar RF model)',centerMHz:'Band center (MHz)',passbandMHz:'Passband width (MHz)',rejectionDB:'Out-of-band loss (dB)',bandwidthHz:'Bandwidth (Hz)',txPower:'Transmit power (dBm)',gain:'Gain (dB)',attenuation:'Attenuation (dB)',enabled:'Enabled with EN disconnected (0/1)',pressed:'Pressed (0/1)',outputs:'Outputs',insertionLoss:'Insertion loss (dB)',forwardVoltage:'Forward voltage (V)',currentMA:'Rated current (mA)'})[k]??k;const input=document.createElement('input');input.type='number';input.step='any';input.disabled=['clockMHz','voltage','outputs','currentMA','forwardVoltage','bandwidthHz'].includes(k);if(k==='frequencyHz'||p.type==='rfFilter')input.min='0';input.value=v;input.onchange=()=>{if(!Number.isFinite(input.valueAsNumber)||!input.validity.valid){input.value=v;return}if(p.type==='button')invalidate();p.props[k]=input.valueAsNumber;refresh()};label.append(input);box.append(label)}
+ if (p.type === 'rfAirPath') mountAirPathInspector(box, p);
+ else for(const [k,v] of Object.entries({...catalog[p.type].props,...p.props})){if(typeof v!=='number'||p.type==='fpga')continue;const label=document.createElement('label');label.textContent=({voltage:'Voltage (V)',clockMHz:'Clock (MHz)',frequencyHz:'Transmit carrier (Hz; scalar RF model)',centerMHz:'Band center (MHz)',passbandMHz:'Passband width (MHz)',rejectionDB:'Out-of-band loss (dB)',bandwidthHz:'Bandwidth (Hz)',txPower:'Transmit power (dBm)',gain:'Gain (dB)',attenuation:'Attenuation (dB)',enabled:'Enabled with EN disconnected (0/1)',pressed:'Pressed (0/1)',outputs:'Outputs',insertionLoss:'Insertion loss (dB)',forwardVoltage:'Forward voltage (V)',currentMA:'Rated current (mA)'})[k]??k;const input=document.createElement('input');input.type='number';input.step='any';input.disabled=['clockMHz','voltage','outputs','currentMA','forwardVoltage','bandwidthHz'].includes(k);if(k==='frequencyHz'||p.type==='rfFilter')input.min='0';input.value=v;input.onchange=()=>{if(!Number.isFinite(input.valueAsNumber)||!input.validity.valid){input.value=v;return}if(p.type==='button')invalidate();p.props[k]=input.valueAsNumber;refresh()};label.append(input);box.append(label)}
  const del=document.createElement('button');del.className='remove';del.textContent='Remove component';del.onclick=()=>{invalidate();state.parts=state.parts.filter(x=>x!==p);state.wires=state.wires.filter(w=>w.from[0]!==p.id&&w.to[0]!==p.id);delete scripts[p.id];select(null)};box.append(del)}
+function mountAirPathInspector(box, p) {
+ const make = (tag, text, className) => {
+   const el = document.createElement(tag);
+   if (text) el.textContent = text;
+   if (className) el.className = className;
+   return el;
+ };
+ const get = key => p.props?.[key] ?? catalog.rfAirPath.props[key];
+ const geometry = make('div', null, 'airpath-pair');
+ const pattern = make('details', null, 'airpath-pattern');
+ const plan = make('div', null, 'airpath-plan');
+ plan.setAttribute('aria-hidden', 'true');
+ const status = make('p', null, 'airpath-status');
+ status.setAttribute('role', 'status');
+ const budget = make('dl', null, 'airpath-budget');
+ budget.setAttribute('aria-label', 'Free-space link budget');
+ const fields = [
+   ['distance', 'Separation'], ['carrier', 'Carrier'], ['input', 'RF IN'],
+   ['loss', 'Free-space loss'], ['txGain', 'TX effective gain'], ['rxGain', 'RX effective gain'],
+   ['output', 'RF OUT'],
+ ];
+ const values = {};
+ for (const [key, title] of fields) {
+   const row = make('div');
+   values[key] = make('dd');
+   values[key].id = 'airPath' + key[0].toUpperCase() + key.slice(1);
+   row.append(make('dt', title), values[key]);
+   budget.append(row);
+ }
+ const group = (title, side, entries) => {
+   const fieldset = make('fieldset');
+   fieldset.append(make('legend', title));
+   for (const [suffix, title, min, max] of entries) {
+     const key = side + suffix;
+     const label = make('label', title);
+     const input = make('input');
+     input.type = 'number';
+     input.step = 'any';
+     input.required = true;
+     if (min != null) input.min = String(min);
+     if (max != null) input.max = String(max);
+     input.value = get(key);
+     input.onchange = () => {
+       const value = input.valueAsNumber;
+       if (!Number.isFinite(value) || !input.validity.valid || (suffix === 'BeamwidthDeg' && value <= 0)) {
+         input.value = get(key);
+         return;
+       }
+       (p.props ??= {})[key] = value;
+       drawPlan();
+       result = solve(effectiveState(), circuitOutputs());
+       paint();
+       if (tab === 'signals') renderPanel();
+     };
+     input.onkeydown = event => {
+       if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); input.blur(); }
+     };
+     label.append(input);
+     fieldset.append(label);
+   }
+   return fieldset;
+ };
+ const positionFields = [['XM','X (m)'], ['YM','Y (m)'], ['AzimuthDeg','Heading (°)']];
+ const patternFields = [['GainDbi','Peak gain (dBi)'], ['BeamwidthDeg','Beamwidth (°)',0,360], ['FrontBackDb','Front/back (dB)',0]];
+ geometry.append(group('TX', 'tx', positionFields), group('RX', 'rx', positionFields));
+ const patterns = make('div', null, 'airpath-pair');
+ patterns.append(group('TX pattern', 'tx', patternFields), group('RX pattern', 'rx', patternFields));
+ pattern.append(make('summary', 'Antenna patterns'), make('p', '360° is omnidirectional; narrower beamwidths make heading matter.'), patterns);
+ const distance = () => Math.hypot(get('rxXM') - get('txXM'), get('rxYM') - get('txYM'));
+ function drawPlan() {
+   const dx = get('rxXM') - get('txXM');
+   const dy = get('rxYM') - get('txYM');
+   const span = Math.max(Math.abs(dx), Math.abs(dy));
+   const x = Number.isFinite(span) && span > 0 ? dx / span : 0;
+   const y = Number.isFinite(span) && span > 0 ? dy / span : 0;
+   const scale = x || y ? 1 / Math.max(Math.abs(x) / 157, Math.abs(y) / 31) : 0;
+   const tx = [132 - x * scale / 2, 33 + y * scale / 2];
+   const rx = [132 + x * scale / 2, 33 - y * scale / 2];
+   const antenna = ([x, y], side, color, label) => {
+     const degrees = get(side + 'AzimuthDeg') % 360;
+     const shape = get(side + 'BeamwidthDeg') === 360
+       ? '<circle r="8" fill="none" opacity=".55"/>'
+       : `<path d="M4 0h12m-5-4 5 4-5 4" fill="none" transform="rotate(${-degrees})"/>`;
+     return `<g transform="translate(${x} ${y})" fill="${color}" stroke="${color}">
+       ${shape}<circle r="3" /><text x="0" y="${label === 'TX' ? -10 : 14}" text-anchor="middle" stroke="none">${label}</text>
+     </g>`;
+   };
+   // This sketch fits the actual relative geometry to the inset; it never
+   // reads or writes the component's unrelated workbench coordinates.
+   plan.innerHTML = `<svg viewBox="0 0 264 64" focusable="false">
+     <path d="M14 47V31m-3 3 3-3 3 3m-3 13h16m-3-3 3 3-3 3" fill="none" stroke="#847891"/>
+     <text x="11" y="27" fill="#62546f">Y</text><text x="34" y="50" fill="#62546f">X</text>
+     <line x1="${tx[0]}" y1="${tx[1]}" x2="${rx[0]}" y2="${rx[1]}" stroke="#9683ab" stroke-dasharray="3 4"/>
+     ${antenna(tx, 'tx', '#5d3ec7', 'TX')}${antenna(rx, 'rx', '#16676a', 'RX')}
+   </svg>`;
+ }
+ const headingNote = make('p', '0° points along +X; 90° along +Y. Moving the workbench card does not move the antennas.', 'airpath-note');
+ const caveat = make('p', 'Scalar estimate only. No waveform or live transmission. Set cable loss on each RF cable.', 'airpath-note');
+ box.append(plan, geometry, headingNote, status, budget, pattern, caveat);
+ drawPlan();
+ const fixed = (value, digits) => Math.abs(value) >= 1e5 ? value.toExponential(2) : value.toFixed(digits);
+ const write = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+ showAirPathBudget = () => {
+   const detail = running ? result.rfAirPaths?.[p.id] : null;
+   const separation = distance();
+   const hasInput = Number.isFinite(result.rfPinLevels.get(JSON.stringify([p.id, 'IN'])));
+   const message = !(separation > 0 && Number.isFinite(separation)) ? 'TX and RX need distinct positions.'
+     : !running ? `Start simulation for the link budget · ${fixed(separation, 2)} m`
+     : !hasInput ? 'No carrier at RF IN.'
+     : !detail ? 'No valid free-space estimate at this distance and carrier.' : '';
+   status.hidden = !message;
+   budget.hidden = !detail;
+   write(status, message);
+   if (!detail) return;
+   write(values.distance, fixed(detail.distanceM, 2) + ' m');
+   write(values.carrier, fixed(detail.frequencyHz / 1e6, 3) + ' MHz');
+   write(values.input, fixed(detail.inputDbm, 1) + ' dBm');
+   write(values.loss, fixed(detail.freeSpaceLossDb, 1) + ' dB');
+   write(values.txGain, fixed(detail.txGainDbi, 1) + ' dBi');
+   write(values.rxGain, fixed(detail.rxGainDbi, 1) + ' dBi');
+   write(values.output, fixed(detail.outputDbm, 1) + ' dBm');
+ };
+ showAirPathBudget();
+}
 function endpoint([id,pin]){const p=part(id);return escapeHTML(p?componentLabel(p,state.parts,undefined,false):'?')+' <span class="pin">'+escapeHTML(pin)+'</span>'}
 function renderPanel(){const panel=$('panel');if(tab==='links'){panel.innerHTML='<table><thead><tr><th>Cable</th><th>From</th><th>To</th><th class="delcol"></th></tr></thead><tbody>'+state.wires.map((w,i)=>'<tr><td><i class="wirechip" style="background:'+(/^#[0-9a-f]{3,8}$/i.test(w.color)?w.color:'#80728e')+'"></i>'+(isRF(w)?'<button class="wireedit" data-editwire="'+i+'" title="Edit cable length and attenuation">RF cable</button>':isIQ(w)?'I/Q stream':w.from[1]==='GND'||w.to[1]==='GND'?'Ground':'GPIO')+'</td><td>'+endpoint(w.from)+'</td><td>'+endpoint(w.to)+'</td><td><button class="delete" data-wire="'+i+'" aria-label="Remove connection">×</button></td></tr>').join('')+'</tbody></table>';return}
  const traces=signalRows();panel.innerHTML='<table><thead><tr><th>Signal</th><th>Value</th><th>History · 10 s</th></tr></thead><tbody>'+traces.map(([k,v,unit,key])=>'<tr><td>'+escapeHTML(k)+'</td><td>'+ (v==null?'—':unit==='GPIO'?(v?'HIGH':'LOW'):v.toFixed(1)+' dBm')+'</td><td>'+spark(history[key]||[])+'</td></tr>').join('')+'</tbody></table>'+result.warnings.map(w=>'<div class="empty">'+escapeHTML(w)+'</div>').join('')}
@@ -247,8 +375,9 @@ function signalRows() {
    const push = (suffix, value, unit) => rows.push([
      suffix ? label + ' · ' + suffix : label, value, unit, JSON.stringify([p.id, unit, suffix]),
    ]);
-   if (p.type === 'rfFilter') {
-     push('IN', running ? result.filterInputs[p.id] : null, 'RF');
+   if (p.type === 'rfFilter' || p.type === 'rfAirPath') {
+     const input = p.type === 'rfAirPath' ? result.rfPinLevels.get(JSON.stringify([p.id, 'IN'])) : result.filterInputs[p.id];
+     push('IN', running ? input : null, 'RF');
      push('OUT', running ? result.levels[p.id] : null, 'RF');
    }
    if (['usrp','amp','splitter','antenna'].includes(p.type)) {
@@ -394,6 +523,16 @@ $('loadFirExample').onclick = async () => { try { if (await loadFirExample()) { 
 $('blankExamples').onclick = () => $('projectMenu').click();
 $('dismissBlankGuide').onclick = () => { blankGuideDismissed = true; $('blankGuide').hidden = true; };
 $('loadRfExample').onclick = () => chooseProject(rfProject);
+$('loadAirPathExample').onclick = async () => {
+  try {
+    const response = await fetch(new URL('./examples/free-space-link.fluxbench.json', import.meta.url));
+    if (!response.ok) throw new Error('The bundled project could not be opened.');
+    const project = parseProject(await response.text());
+    if ($('projectDialog').open) chooseProject(() => project);
+  } catch (error) {
+    $('projectFileStatus').textContent = 'Could not load the free-space example. ' + error.message;
+  }
+};
 $('newBlankProject').onclick = () => chooseProject(blankProject);
 $('connectBlinkGround').onclick = () => {
   if (!isBlink() || connectionError(state, ['blink-uno','GND'], ['blink-led','K'])) return;
