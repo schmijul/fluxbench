@@ -147,6 +147,34 @@ Its actions run in an isolated Node subprocess with a bounded JSON request and
 timeout, so callers should still use trusted project files. Set `repo_root`
 when the checkout is not in the default editable-install location.
 
+## Build in Python, rewire in the Workbench
+
+The [Arduino round-trip example](../examples/python/arduino_round_trip.py) writes a
+versioned FluxBench file directly from a Python dictionary. The browser opens the
+file as a normal project. It does not execute the Python script.
+
+From the repository root (Python 3.9+ and Node.js 22+):
+
+```sh
+PYTHONPATH=python python3 examples/python/arduino_round_trip.py make python-bench.fluxbench.json
+PYTHONPATH=python python3 examples/python/arduino_round_trip.py probe python-bench.fluxbench.json
+```
+
+D13 reads LOW, HIGH, then LOW when the script releases, presses, then releases
+the button. The LED stays off because its ground return is missing.
+
+1. In FluxBench, choose **Project → Open project** and select the file. **Start
+   simulation** and press the on-screen button to compare D13 and the LED.
+2. Open **Bench tools** and connect **Controller GND → Indicator K**. Restart the
+   simulation and press the button. The LED now follows D13.
+3. Choose **Project → Export project** and save it as `repaired.fluxbench.json`.
+   Run the same `probe` command with the repaired file. D13 is LOW, HIGH, LOW;
+   the LED is off, on, off.
+
+The example uses stable part IDs and the same sketch and wiring format as the
+Workbench. The script compares digital states at each stimulus, not the
+browser's wall-clock trace or analog voltage.
+
 ## Solve a workbench RF power budget
 
 `run_rf_power_project` accepts a workbench-exported FluxBench JSON file or a
