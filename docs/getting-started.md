@@ -51,6 +51,12 @@ This example models digital GPIO. LED current and resistor sizing require an ele
 
 This is a fixed sampled BPSK experiment, not a hardware emulator. It leaves the open Workbench project unchanged and does not transmit on real RF equipment.
 
+## Replay a UHD-style I/Q file
+
+Open **RF Link → UHD file example**. Use the bundled recording or select your own little-endian interleaved SC16 file and set its sample rate. Compare input and simulated receive levels in dBFS, then adjust the filter.
+
+The input settings follow the [Ettus UHD file example](https://github.com/EttusResearch/uhd/blob/v4.9.0.0/host/examples/tx_samples_from_file.cpp). This workflow replays I/Q in the same file format. It does not compile C++, load UHD, discover radios, or transmit over the air.
+
 ## Run the RF control demo
 
 1. Choose **Project → Load RF Control**. An Arduino Uno is wired to an RF amplifier; a USRP source feeds the amplifier and a two-way splitter.
