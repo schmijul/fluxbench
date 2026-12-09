@@ -1,8 +1,8 @@
-# Python API: digital breadboard
+# FluxBench Python API
 
-Run the same breadboard experiment used by the FluxBench workbench from Python,
-without opening a browser. This initial API is local: Python launches a Node.js
-process and communicates over stdin/stdout. It does not start a network service.
+Run FluxBench workbench experiments and portable projects from Python without
+opening a browser. Python launches a local Node.js process and communicates
+over stdin/stdout. It does not start a network service.
 
 ## Requirements
 
@@ -21,6 +21,8 @@ directory. Imports and calls can then be made from any working directory.
 Editable installation keeps the API connected to your checkout; this is not a
 published PyPI package. For a non-editable installation, set repo_root to the
 checkout explicitly.
+
+## Run the digital breadboard experiment
 
 ```python
 from fluxbench import run_breadboard
@@ -144,6 +146,55 @@ electrical SPICE, analog, general breadboard, or native FPGA simulation.
 Its actions run in an isolated Node subprocess with a bounded JSON request and
 timeout, so callers should still use trusted project files. Set `repo_root`
 when the checkout is not in the default editable-install location.
+
+## Solve a workbench RF power budget
+
+`run_rf_power_project` accepts a workbench-exported FluxBench JSON file or a
+matching Python dictionary. It uses the same static power model as the GUI.
+Build and wire the circuit in the GUI, export it, then use Python to change the
+same properties and repeat the experiment.
+
+```python
+import json
+from pathlib import Path
+from fluxbench import run_rf_power_project
+
+file = Path("dist/examples/free-space-link.fluxbench.json")
+aligned = run_rf_power_project(file)
+print(aligned["received"]["rx"])  # -52.676 dBm
+print(aligned["rfAirPaths"]["air"]["freeSpaceLossDb"])  # about 51.68 dB
+
+project = json.loads(file.read_text(encoding="utf-8"))
+air = next(part for part in project["parts"] if part["id"] == "air")
+air["props"]["txAzimuthDeg"] = 180
+turned = run_rf_power_project(project)
+print(turned["received"]["rx"])  # -77.676 dBm, 25 dB below aligned
+```
+
+The versioned result (`schemaVersion: 1`) contains:
+
+- `received`: RX power in dBm by radio part ID, or `None` if no signal reaches it.
+  A radio's own TX power is never reported as its RX power.
+- `rfAirPaths`: details by part ID for active, valid free-space links:
+  `distanceM`, `frequencyHz`, effective `txGainDbi` and `rxGainDbi` at the
+  current aim, `freeSpaceLossDb`, `inputDbm`, and `outputDbm`.
+  The input is after the upstream cable; the output is before the next cable.
+- `rfWireSignals`: energized cables by wire ID with `launchDbm` and
+  `lossDb`. At the far end of a cable the modeled power is launch minus loss.
+- `filterInputs`: input power in dBm by RF filter part ID, or `None` when
+  no signal reaches it. `warnings` lists solver diagnostics, including invalid
+  connections and free-space paths that could not be calculated.
+
+See the [directional link walkthrough](free-space-link.md) for the separation
+between the bench layout and physical antenna coordinates. This is a scalar
+power budget, not I/Q, packet decoding, reflections, or a calibrated prediction.
+The runner does not execute sketches, firmware, or native backends. If an
+amplifier's EN input is wired to a controller, no sketch drives it HIGH here.
+Input is limited to 5 MB, 32 parts and 128 wires. Relative project paths resolve
+from the caller's working directory; `repo_root` points to the local checkout.
+A timeout defaults to 30 seconds and may be set up to 60. Invalid Python
+arguments raise `ValueError`; project validation and execution failures raise
+`FluxBenchError`.
 
 ## Simulate a virtual packet and ACK over an RF link
 

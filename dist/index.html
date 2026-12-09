@@ -24,7 +24,7 @@
   <div id="measurementPinned" class="measurement-pinned" hidden><span id="measurementBaselineLabel"></span><output id="measurementBaseline" aria-label="Pinned measurement"></output></div>
   <output id="measurementDelta" hidden></output>
 </section>
-<div id="hint" role="status" hidden></div><section id="inspector" hidden></section></section>
+<div id="hint" role="status" hidden></div><section id="inspector" aria-labelledby="inspectorTitle" hidden></section></section>
 <section id="editor" hidden><div class="editorbar"><strong>Sketch</strong><select id="board"></select><label class="secondary">Load .ino<input type="file" accept=".ino,.txt" id="upload" hidden></label></div><textarea id="code" spellcheck="false" aria-label="Arduino sketch"></textarea><div id="codeinfo">Arduino subset · GPIO and virtual time</div></section>
 <section id="fpgaPanel" hidden aria-label="FPGA Studio"></section>
 <section id="breadboardPanel" hidden aria-label="Breadboard experiment"><p class="empty" role="status">Loading the breadboard experiment…</p></section>
@@ -41,6 +41,7 @@
     <button id="loadButtonLedExample" type="button" class="secondary">Load Button and LED</button>
     <button id="loadFirExample" type="button" class="secondary">Load FPGA FIR</button>
     <button id="loadRfExample" type="button" class="secondary">Load RF Control</button>
+    <button id="loadAirPathExample" type="button" class="secondary">Load free-space link</button>
     <button id="newBlankProject" type="button" class="secondary">New blank bench</button>
     <button id="importProject" type="button" class="secondary">Open project</button>
     <input id="projectFile" type="file" accept=".json,application/json" hidden>

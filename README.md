@@ -46,6 +46,10 @@ Open **RF Link** (or `/#rf-link` on your local FluxBench URL). Send a short BPSK
 
 The RF Link experiment has a fixed, configurable chain with a sampled baseband model and an idealized receiver. It does not import arbitrary Workbench wiring, emulate a particular USRP, or transmit on hardware. In the **Workbench**, drag an **RF Bandpass Filter** from **RF Modules** and wire **USRP TX → Filter IN/OUT → Amplifier IN/OUT → USRP RX**. Set the amplifier to enabled if EN is disconnected, then start the simulation. The signal monitor shows the filter's input and output power. Try a transmit carrier of 915 MHz and then 945 MHz with the default 915 MHz filter: its loss changes from 1 dB to 40 dB. This is a carrier-only power budget, with a rectangular passband and no I/Q processing or hardware involved. The [local Python API](docs/python-api.md) runs the same RF Link model for scripted tests and sweeps.
 
+### Directional free-space link
+
+In the Workbench, choose **Project → Load free-space link** to compare aligned and misaligned antennas, physical cable losses, and a direct line-of-sight power budget. See the [walkthrough](docs/free-space-link.md) for the controls and model limits.
+
 ### Click to measure on the Workbench
 
 Open the [RF filter diagnostic project](dist/examples/rf-probe.fluxbench.json) via **Project → Open project**, then start the simulation. The receiver shows its RX power on the Workbench. Click or tap a cable or pin to read it, and pin the reading to compare it with another point. **Bench tools** provides the keyboard-accessible measurement selector.

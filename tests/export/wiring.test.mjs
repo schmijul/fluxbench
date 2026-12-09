@@ -177,3 +177,14 @@ test("the RF demo exports the exact configured loss and leaves unspecified lengt
   assert.equal(source.domain, "rf");
   assert.equal(rows.find((row) => row.from_logical_pin === "OUT").length_m, "");
 });
+
+test("the free-space link exports two RF cables without implying physical link connectors", async () => {
+  const project = JSON.parse(await readFile(new URL("../../dist/examples/free-space-link.fluxbench.json", import.meta.url), "utf8"));
+  const [send, receive] = csvRows(wiringCsv(project));
+  assert.equal(send.domain, "rf");
+  assert.equal(receive.domain, "rf");
+  assert.equal(send.to_characterized, "no");
+  assert.equal(receive.from_characterized, "no");
+  assert.match(send.notes, /Virtual free-space link port/);
+  assert.match(receive.notes, /Virtual free-space link port/);
+});

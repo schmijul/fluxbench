@@ -15,6 +15,7 @@ const TYPE_INFO = Object.freeze({
   "usrp-b200mini": { prefix: "SDR", name: "USRP B200mini", logicV: 3.3 },
   amp: { prefix: "AMP", name: "RF amplifier" },
   rffilter: { prefix: "BPF", name: "RF bandpass filter" },
+  rfairpath: { prefix: "AIR", name: "Free-space RF link" },
   splitter: { prefix: "SPL", name: "RF splitter" },
   antenna: { prefix: "ANT", name: "RF antenna" },
   led: { prefix: "D", name: "LED module" },
@@ -130,6 +131,9 @@ function b200miniPin(pin) {
 function genericPin(part, pin) {
   const type = canonicalType(part?.type);
   const domain = pinDomain(part, pin);
+  if (type === "rfairpath") {
+    return unknownPin(pin, "Virtual free-space link port; not a physical connector specification.");
+  }
   if (["fpga", "iqsource", "iqmonitor"].includes(type)) {
     return {
       connector: domain === "iq" ? "Virtual I/Q stream" : "Logical FPGA port",
@@ -205,7 +209,7 @@ function pinDomain(part, pin) {
   if (type === "fpga" && /^GPIO_(?:IN|OUT)[0-7]$/.test(normalized)) return "gpio";
   if (["3V3", "5V", "VIN", "VCC"].includes(normalized)) return "power";
   if (["TX", "RX", "RX2", "TX/RX", "TRX", "IN", "OUT", "OUT1", "OUT2"].includes(normalized)
-      && ["usrp", "amp", "rffilter", "splitter", "antenna"].includes(type)) return "rf";
+      && ["usrp", "amp", "rffilter", "rfairpath", "splitter", "antenna"].includes(type)) return "rf";
   if (/^(D\d+|A\d+|GPIO_?\d+|FP0\.\d+|EN|OUT|A|LV[12]|HV[12])$/.test(normalized)) return "gpio";
   return "unknown";
 }

@@ -3,6 +3,8 @@
  * All exported functions are pure; persistence belongs to the application.
  */
 
+import { airPathDefaults, calculateAirPath } from "./bench/rf-airpath.js";
+
 export const catalog = {
   arduino: {
     name: "Arduino Uno",
@@ -38,6 +40,13 @@ export const catalog = {
     pins: ["IN", "OUT"],
     props: { centerMHz: 915, passbandMHz: 20, insertionLoss: 1, rejectionDB: 40 },
     description: "Passes carriers in its band and attenuates carriers outside it. Uses scalar power, not I/Q samples.",
+  },
+  rfAirPath: {
+    name: "Free-space RF Link",
+    category: "RF Modules",
+    pins: ["IN", "OUT"],
+    props: { ...airPathDefaults },
+    description: "Two antennas and a direct free-space path. Models scalar carrier power with azimuth-only antenna patterns.",
   },
   splitter: {
     name: "2-Way RF Splitter",
@@ -160,6 +169,10 @@ function finite(value, fallback = 0) {
   return Number.isFinite(number) ? number : fallback;
 }
 
+function isTwoPortRf(type) {
+  return type === "amp" || type === "rfFilter" || type === "rfAirPath";
+}
+
 export function pinInfo(type, pin) {
   if (pin === "GND") return { domain: "ground", direction: "passive" };
   if (type === "iqSource" && pin === "IQ_OUT") return { domain: "iq", direction: "out" };
@@ -181,7 +194,7 @@ export function pinInfo(type, pin) {
     if (pin === "LV2") return { domain: "gpio", direction: "out", voltage: 3.3 };
     if (pin === "HV2") return { domain: "gpio", direction: "in", voltage: 5 };
   }
-  if (type === "amp" || type === "rfFilter") {
+  if (isTwoPortRf(type)) {
     if (pin === "IN") return { domain: "rf", direction: "in" };
     if (pin === "OUT") return { domain: "rf", direction: "out" };
     if (type === "amp" && pin === "EN") return { domain: "gpio", direction: "in" };
@@ -295,7 +308,7 @@ function wouldCreateRfCycle(state, from, to, existingWires = wires(state)) {
   const adjacency = new Map();
 
   for (const part of parts(state)) {
-    if (part.type === "amp" || part.type === "rfFilter") addEdge(adjacency, [part.id, "IN"], [part.id, "OUT"]);
+    if (isTwoPortRf(part.type)) addEdge(adjacency, [part.id, "IN"], [part.id, "OUT"]);
     if (part.type === "splitter") {
       for (const pin of catalog.splitter.pins.filter((candidate) => /^OUT\d+$/.test(candidate))) {
         addEdge(adjacency, [part.id, "IN"], [part.id, pin]);
@@ -460,13 +473,15 @@ function roundedLevel(value) {
 /**
  * Solve digital enable/ground state and the directed RF chain. `levels` holds
  * TX/output levels and `received` independently holds USRP RX power, both in
- * dBm. `filterInputs` holds filter input power after cable loss. A null
- * value means that no active RF signal reaches that endpoint.
+ * dBm. `filterInputs` holds filter input power after cable loss. `rfAirPaths`
+ * holds link-budget detail only for active, valid free-space paths. A null
+ * level means that no active RF signal reaches that endpoint.
  */
 export function solve(state, outputs = {}) {
   const levels = {};
   const received = {};
   const filterInputs = {};
+  const rfAirPaths = new Map();
   // Wire identity is intentional: an imported second wire may reuse an ID or
   // endpoints but must not inherit the accepted wire’s reading.
   const rfWireSignals = new Map();
@@ -531,7 +546,15 @@ export function solve(state, outputs = {}) {
   // changes that USRP's independent TX level.
   const queue = allParts
     .filter((part) => part.type === "usrp")
-    .map((part) => ({ id: part.id, pin: "TX", level: levels[part.id], frequencyHz: Math.max(0, finite(propsFor(part).frequencyHz, catalog.usrp.props.frequencyHz)), visited: new Set([part.id]) }));
+    .map((part) => {
+      const { frequencyHz: rawFrequencyHz, txPower } = propsFor(part);
+      return {
+        id: part.id, pin: "TX", level: levels[part.id], rawFrequencyHz,
+        frequencyHz: Math.max(0, finite(rawFrequencyHz, catalog.usrp.props.frequencyHz)),
+        validTxPower: Number.isFinite(txPower),
+        visited: new Set([part.id]),
+      };
+    });
 
   while (queue.length) {
     const signal = queue.shift();
@@ -548,7 +571,28 @@ export function solve(state, outputs = {}) {
       // A disabled amplifier can still receive energy at IN, but cannot drive OUT.
       if (target.type === "amp" && !enabledAmplifiers.has(target.id)) continue;
       if (target.type === "rfFilter") filterInputs[target.id] = roundedLevel(inputLevel);
-      const nextLevel = roundedLevel(transformRfLevel(target, inputLevel, signal.frequencyHz));
+      let nextLevel;
+      if (target.type === "rfAirPath") {
+        // Keep legacy wired readouts, but never turn their fallback into a
+        // valid free-space budget when the original TX power was malformed.
+        if (!signal.validTxPower) {
+          warnings.push(`Free-space RF Link “${target.id}”: the upstream transmit power must be a finite number in dBm.`);
+          continue;
+        }
+        const path = calculateAirPath(propsFor(target), signal.rawFrequencyHz, inputLevel);
+        if (path.error) {
+          warnings.push(`Free-space RF Link “${target.id}”: ${path.error}`);
+          continue;
+        }
+        nextLevel = roundedLevel(path.outputDbm);
+        if (!Number.isFinite(nextLevel)) {
+          warnings.push(`Free-space RF Link “${target.id}”: the output power is outside the numeric range.`);
+          continue;
+        }
+        rfAirPaths.set(target.id, path);
+      } else {
+        nextLevel = roundedLevel(transformRfLevel(target, inputLevel, signal.frequencyHz));
+      }
       if (target.type === "usrp") {
         if (received[target.id] == null || nextLevel > received[target.id]) received[target.id] = nextLevel;
       } else if (levels[target.id] == null || nextLevel > levels[target.id]) {
@@ -558,13 +602,13 @@ export function solve(state, outputs = {}) {
 
       const visited = new Set(signal.visited);
       visited.add(target.id);
-      if (target.type === "amp" || target.type === "rfFilter") {
+      if (isTwoPortRf(target.type)) {
         if (Number.isFinite(nextLevel)) rfPinLevels.set(endpointKey([target.id, "OUT"]), nextLevel);
-        queue.push({ id: target.id, pin: "OUT", level: nextLevel, frequencyHz: signal.frequencyHz, visited });
+        queue.push({ ...signal, id: target.id, pin: "OUT", level: nextLevel, visited });
       } else if (target.type === "splitter") {
         for (const pin of catalog.splitter.pins.filter((candidate) => /^OUT\d+$/.test(candidate))) {
           if (Number.isFinite(nextLevel)) rfPinLevels.set(endpointKey([target.id, pin]), nextLevel);
-          queue.push({ id: target.id, pin, level: nextLevel, frequencyHz: signal.frequencyHz, visited: new Set(visited) });
+          queue.push({ ...signal, id: target.id, pin, level: nextLevel, visited: new Set(visited) });
         }
       }
     }
@@ -584,5 +628,5 @@ export function solve(state, outputs = {}) {
     }
   }
 
-  return { levels, received, filterInputs, rfWireSignals, rfPinLevels, gpioWires, active, warnings: [...new Set(warnings)] };
+  return { levels, received, filterInputs, rfAirPaths: Object.fromEntries(rfAirPaths), rfWireSignals, rfPinLevels, gpioWires, active, warnings: [...new Set(warnings)] };
 }

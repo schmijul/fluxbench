@@ -102,3 +102,26 @@ main[data-view="rf-link"] > .bench-live-inputs { display: none; }
 #inspector #componentName{width:100%;min-width:0}
 #inspector h3,#componentNameStatus,#measurementLabel,#measurementBaselineLabel,#panel td,.bench-buttons button{overflow-wrap:anywhere}
 .editorbar select{min-width:0;max-width:100%;text-overflow:ellipsis}
+
+/* The free-space card uses physical coordinates separate from canvas layout. */
+#inspector.airpath-inspector{z-index:4;width:min(321px,calc(100% - 24px));max-height:calc(100% - 77px);overflow-y:auto;overscroll-behavior:contain}
+.airpath-inspector p{margin:6px 0}
+.airpath-plan{display:block;border:1px solid #e6deee;border-radius:6px;padding:0 6px;background:#faf8fc}
+.airpath-plan svg{display:block;width:100%;height:64px;font-size:10px;font-weight:650}
+.airpath-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:8px}
+.airpath-pair fieldset{margin:0;min-width:0;padding:2px 6px 5px;border:1px solid #e5deed;border-radius:6px}
+.airpath-pair legend{font-weight:650;color:#514265}
+#inspector .airpath-pair label{margin:4px 0;gap:3px;font-size:11px}
+#inspector .airpath-pair input{min-width:0;width:54px;padding:4px;font-size:12px}
+#inspector .airpath-note,.airpath-pattern p{font-size:11px}
+.airpath-status{font-weight:650}
+.airpath-budget{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 10px;margin:9px 0;padding:7px 8px;background:#f4eff9;border-radius:6px;font-size:11px}
+.airpath-budget dt{color:#5d506f}
+.airpath-budget dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.airpath-budget div:last-child{grid-column:span 2;border-top:1px solid #e1d8ed;padding-top:5px}
+.airpath-pattern summary{padding:7px 0;cursor:pointer;font-weight:650}
+@media(max-width:640px){
+  #inspector.airpath-inspector{right:8px;top:50px;max-height:calc(100% - 58px)}
+  #inspector .airpath-pair input{font-size:16px;min-height:32px}
+  .airpath-pattern summary{min-height:34px}
+}
