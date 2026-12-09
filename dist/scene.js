@@ -1,4 +1,5 @@
 import { drawModel, sizes } from './models.js';
+import { componentTitle, customComponentName } from './component-names.js';
 import { catalog } from './data.js';
 import { routeJumper } from './bench/route.js';
 import { routeMetrics, projectRoutePoint, pointAlongRoute, quadraticPoints, cubicPoints } from './bench/measure-route.js';
@@ -594,15 +595,24 @@ export function createScene(canvas, callbacks = {}) {
   }
 
   function drawChipLabel(part, number) {
-    const info = catalog[part.type] || {};
     const { w, d } = partSize(part.type);
     const anchor = project(part.x + w / 2 + 7, part.y + d / 2 + 7, 3);
-    const title = info.name || part.type;
+    const custom = customComponentName(part);
+    let title = componentTitle(part);
     ctx.save();
     ctx.font = '600 11px Inter, ui-sans-serif, system-ui, sans-serif';
-    const textWidth = ctx.measureText(title).width;
-    const width = textWidth + 26;
-    const x = anchor.x - 10;
+    if (custom) {
+      const limit = Math.max(20, Math.min(140, canvas.clientWidth - 36));
+      const letters = Array.from(title);
+      while (letters.length && ctx.measureText(title).width > limit) {
+        letters.pop();
+        title = letters.join('') + '…';
+      }
+    }
+    const width = ctx.measureText(title).width + 26;
+    const x = custom && anchor.x >= 0 && anchor.x <= canvas.clientWidth
+      ? Math.max(2, Math.min(anchor.x - 10, canvas.clientWidth - width - 2))
+      : anchor.x - 10;
     const y = anchor.y - 12;
     ctx.shadowColor = 'rgba(48,35,69,.15)';
     ctx.shadowBlur = 9;

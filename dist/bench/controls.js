@@ -1,3 +1,4 @@
+import { componentLabel } from '../component-names.js';
 import { catalog } from '../data.js';
 import { readDigitalPin } from './logic.js';
 
@@ -32,7 +33,7 @@ export function mountBenchControls(root, { onConnect, onButton, liveInputsHost, 
   root.replaceChildren(title, description, grid, connect, wireStatus, reading, traceLabel, trace);
   if (liveInputsHost) liveInputsHost.replaceChildren(buttons);
   else root.append(buttonsHeading, buttonHelp, buttons);
-  let structure = '', buttonStructure = '', currentState = null, isRunning = false, currentOutputs = null, samples = [], lastSampleTime;
+  let structure = '', endpointIds = '', buttonStructure = '', currentState = null, isRunning = false, currentOutputs = null, samples = [], lastSampleTime;
   const endpoint = select => { try { const parsed = JSON.parse(select.value); return Array.isArray(parsed) && parsed.length === 2 ? parsed : null; } catch { return null; } };
   const setReading = message => {
     if (reading.textContent !== message) reading.textContent = message;
@@ -47,7 +48,7 @@ export function mountBenchControls(root, { onConnect, onButton, liveInputsHost, 
   function update(state) {
     currentState = state;
     const parts = Array.isArray(state?.parts) ? state.parts : [];
-    const endpoints = parts.flatMap((part, index) => (catalog[part.type]?.pins || []).map(pin => ({ value: JSON.stringify([part.id, pin]), label: `${catalog[part.type].name} #${index + 1} (${part.id}) · ${pin}` })));
+    const endpoints = parts.flatMap(part => (catalog[part.type]?.pins || []).map(pin => ({ value: JSON.stringify([part.id, pin]), label: `${componentLabel(part, parts)} (${part.id}) · ${pin}` })));
     const key = JSON.stringify(endpoints);
     if (key !== structure) {
       structure = key;
@@ -56,8 +57,12 @@ export function mountBenchControls(root, { onConnect, onButton, liveInputsHost, 
         select.replaceChildren(el('option', endpoints.length ? 'Select a pin' : 'No pins available', { value: '' }), ...endpoints.map(item => el('option', item.label, { value: item.value })));
         if (endpoints.some(item => item.value === previous)) select.value = previous;
       }
-      clearTrace();
-      setReading('Logical state: not sampled');
+      const ids = JSON.stringify(endpoints.map(item => item.value));
+      if (ids !== endpointIds) {
+        endpointIds = ids;
+        clearTrace();
+        setReading('Logical state: not sampled');
+      }
     }
     const buttonParts = parts.filter(part => part.type === 'button');
     if (liveInputsHost) liveInputsHost.hidden = buttonParts.length === 0;
@@ -80,7 +85,10 @@ export function mountBenchControls(root, { onConnect, onButton, liveInputsHost, 
     for (const button of buttons.querySelectorAll('button[data-bench-button-id]')) {
       const id = button.getAttribute('data-bench-button-id');
       const pressed = buttonPressed(id);
-      const name = buttons.children.length === 1 ? 'Push button' : `Push button ${Array.from(buttons.children).indexOf(button) + 1}`;
+      const fallback = buttons.children.length === 1 ? 'Push button' : `Push button ${Array.from(buttons.children).indexOf(button) + 1}`;
+      const parts = currentState?.parts ?? [];
+      const part = parts.find(p => p.id === id);
+      const name = part ? componentLabel(part, parts, fallback, false) : fallback;
       const label = `${name}: ${pressed ? 'pressed' : 'released'}`;
       if (button.textContent !== label) button.textContent = label;
       if (button.getAttribute('aria-pressed') !== String(pressed)) button.setAttribute('aria-pressed', String(pressed));
