@@ -4,6 +4,14 @@ A virtual electronics bench for when you don't have the hardware. Wire a circuit
 
 [Getting started](docs/getting-started.md) · [HDL and I/Q guide](docs/hdl-and-iq.md) · [Documentation](docs/README.md) · [Roadmap](docs/roadmap.md)
 
+## Arduino in action
+
+Drag an Uno and LED onto the Workbench, wire D13 and ground, run a Blink sketch, then tap the signal wire to see it change between HIGH and LOW.
+
+<img src="docs/screenshots/arduino-tap-to-measure.gif" alt="FluxBench: drag an Arduino and LED, run the Blink sketch, and tap the wire to see live HIGH and LOW logic" width="352">
+
+[Try the Arduino bench](docs/getting-started.md#build-a-button-and-led-circuit)
+
 ## Watch the product demo
 
 See the Breadboard tab in action: press the button, move the ground jumper across the split rail, and watch the LED go dark while pin D13 stays HIGH. The last part replays the experiment and a digital Workbench export through the [local Python API](docs/python-api.md).
