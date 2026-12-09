@@ -49,3 +49,9 @@
 
 - Integrate the tested direct-manipulation breadboard as a Workbench tab with an isolated state, rather than a separate teaser page. Existing saved projects and optional 3D, RF and HDL modes stay in their own views.
 - A single digital session drives the browser and the Python bridge: button pressed, D13 high, LED on; split ground rail, D13 still high, LED off; restore ground, LED on. No electrical values are inferred.
+
+## Virtual RF link
+
+- Add a separate RF Link view from the Workbench tabs and USRP inspector. Preserve the existing scalar cable model, project state and FPGA/I/Q workflow.
+- Target one configurable BPSK chain with filter, linear gain, seeded noise, path loss and carrier offset. Measure signal power at each stage. Decode data and the return ACK independently, including a return-only fault. Expose the same model through the local Python bridge; no real hardware is accessed.
+- Local checks: Node 91 passed plus five optional skips; Python 15 passed plus native Verilator skip. Chromium desktop and mobile cover nominal link, weak signal, offset at the same RX power, ACK-only failure, actual touch/keyboard, and loading-fragment retry. Baseline signal-only RX is -45.42 dBm; the weak preset is -110.42 dBm; 2.5 kHz offset fails at the unchanged high-SNR power. Hosted Chromium, Firefox and native verification remain merge gates.

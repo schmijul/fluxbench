@@ -60,10 +60,13 @@
 .workarea:has(#perspective option[value="top"]:checked) .axes { display: none; }
 
 /* The breadboard session is separate from the open workbench project. */
-#breadboardPanel { flex: 1; min-height: 0; overflow: auto; }
+#breadboardPanel, #rfLinkPanel { flex: 1; min-height: 0; overflow: auto; }
 main[data-view="breadboard"] > .project,
 main[data-view="breadboard"] #count,
-main[data-view="breadboard"] > .bench-live-inputs { display: none; }
+main[data-view="breadboard"] > .bench-live-inputs,
+main[data-view="rf-link"] > .project,
+main[data-view="rf-link"] #count,
+main[data-view="rf-link"] > .bench-live-inputs { display: none; }
 @media (max-width: 640px) {
   .worktabs { flex-wrap: wrap; column-gap: .55rem; row-gap: 0; }
   .worktabs .tab { gap: .25rem; white-space: nowrap; }

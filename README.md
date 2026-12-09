@@ -26,6 +26,12 @@ For integrations, the [Python API](docs/python-api.md) drives this experiment, r
 
 [Build the button and LED circuit](docs/getting-started.md#build-a-button-and-led-circuit)
 
+## Try a virtual RF link
+
+Open **RF Link** (or `/#rf-link` on your local FluxBench URL). Send a short BPSK packet between two virtual USRPs, inspect simulated signal power at the filter, amplifier, channel and receiver, then see whether the return ACK decodes. Try a weak signal, carrier offset or a fault on the return path alone, or adjust the parameters yourself.
+
+The RF Link experiment has a fixed, configurable chain with a sampled baseband model and an idealized receiver. It does not import arbitrary Workbench wiring, emulate a particular USRP, or transmit on hardware. The separate Workbench still supports free-form RF cable and power-budget experiments. The [local Python API](docs/python-api.md) runs the same RF Link model for scripted tests and sweeps.
+
 ## Run locally
 
 The browser workbench uses native JavaScript modules and Canvas. Choose the runner for the experiment you want to run.
