@@ -32,6 +32,13 @@ export const catalog = {
     props: { gain: 20, attenuation: 0, enabled: 0 },
     description: "Switchable RF amplifier; EN requires GPIO HIGH and a common ground.",
   },
+  rfFilter: {
+    name: "RF Bandpass Filter",
+    category: "RF Modules",
+    pins: ["IN", "OUT"],
+    props: { centerMHz: 915, passbandMHz: 20, insertionLoss: 1, rejectionDB: 40 },
+    description: "Passes carriers in its band and attenuates carriers outside it. Uses scalar power, not I/Q samples.",
+  },
   splitter: {
     name: "2-Way RF Splitter",
     category: "RF Modules",
@@ -174,10 +181,10 @@ function pinInfo(type, pin) {
     if (pin === "LV2") return { domain: "gpio", direction: "out", voltage: 3.3 };
     if (pin === "HV2") return { domain: "gpio", direction: "in", voltage: 5 };
   }
-  if (type === "amp") {
+  if (type === "amp" || type === "rfFilter") {
     if (pin === "IN") return { domain: "rf", direction: "in" };
     if (pin === "OUT") return { domain: "rf", direction: "out" };
-    if (pin === "EN") return { domain: "gpio", direction: "in" };
+    if (type === "amp" && pin === "EN") return { domain: "gpio", direction: "in" };
   }
   if (type === "splitter") {
     if (pin === "IN") return { domain: "rf", direction: "in" };
@@ -288,7 +295,7 @@ function wouldCreateRfCycle(state, from, to, existingWires = wires(state)) {
   const adjacency = new Map();
 
   for (const part of parts(state)) {
-    if (part.type === "amp") addEdge(adjacency, [part.id, "IN"], [part.id, "OUT"]);
+    if (part.type === "amp" || part.type === "rfFilter") addEdge(adjacency, [part.id, "IN"], [part.id, "OUT"]);
     if (part.type === "splitter") {
       for (const pin of catalog.splitter.pins.filter((candidate) => /^OUT\d+$/.test(candidate))) {
         addEdge(adjacency, [part.id, "IN"], [part.id, pin]);
@@ -417,9 +424,16 @@ function amplifierEnable(state, amplifier, outputs, warnings) {
   return false;
 }
 
-function transformRfLevel(part, inputLevel) {
+function transformRfLevel(part, inputLevel, frequencyHz) {
   const props = propsFor(part);
   if (part.type === "amp") return inputLevel + finite(props.gain) - finite(props.attenuation);
+  if (part.type === "rfFilter") {
+    const center = Math.max(0, finite(props.centerMHz, catalog.rfFilter.props.centerMHz));
+    const halfWidth = Math.max(0, finite(props.passbandMHz, catalog.rfFilter.props.passbandMHz)) / 2;
+    const inBand = Math.abs(frequencyHz / 1e6 - center) <= halfWidth;
+    const key = inBand ? "insertionLoss" : "rejectionDB";
+    return inputLevel - Math.max(0, finite(props[key], catalog.rfFilter.props[key]));
+  }
   if (part.type === "splitter") {
     const outputCount = Math.max(1, finite(props.outputs, 2));
     return inputLevel - 10 * Math.log10(outputCount) - finite(props.insertionLoss ?? props.loss);
@@ -446,11 +460,13 @@ function roundedLevel(value) {
 /**
  * Solve digital enable/ground state and the directed RF chain. `levels` holds
  * TX/output levels and `received` independently holds USRP RX power, both in
- * dBm. A null value means that no active RF signal reaches that endpoint.
+ * dBm. `filterInputs` holds filter input power after cable loss. A null
+ * value means that no active RF signal reaches that endpoint.
  */
 export function solve(state, outputs = {}) {
   const levels = {};
   const received = {};
+  const filterInputs = {};
   const active = {};
   const warnings = [];
   const allParts = parts(state);
@@ -461,6 +477,7 @@ export function solve(state, outputs = {}) {
     levels[part.id] = null;
     active[part.id] = ["arduino", "esp32", "fpga"].includes(part.type);
     if (part.type === "usrp") received[part.id] = null;
+    if (part.type === "rfFilter") filterInputs[part.id] = null;
   }
 
   for (const wire of wires(state)) {
@@ -506,7 +523,7 @@ export function solve(state, outputs = {}) {
   // changes that USRP's independent TX level.
   const queue = allParts
     .filter((part) => part.type === "usrp")
-    .map((part) => ({ id: part.id, pin: "TX", level: levels[part.id], visited: new Set([part.id]) }));
+    .map((part) => ({ id: part.id, pin: "TX", level: levels[part.id], frequencyHz: Math.max(0, finite(propsFor(part).frequencyHz, catalog.usrp.props.frequencyHz)), visited: new Set([part.id]) }));
 
   while (queue.length) {
     const signal = queue.shift();
@@ -518,7 +535,8 @@ export function solve(state, outputs = {}) {
       if (target.type === "amp" && !enabledAmplifiers.has(target.id)) continue;
 
       const inputLevel = signal.level - cableLoss(wire);
-      const nextLevel = roundedLevel(transformRfLevel(target, inputLevel));
+      if (target.type === "rfFilter") filterInputs[target.id] = roundedLevel(inputLevel);
+      const nextLevel = roundedLevel(transformRfLevel(target, inputLevel, signal.frequencyHz));
       if (target.type === "usrp") {
         if (received[target.id] == null || nextLevel > received[target.id]) received[target.id] = nextLevel;
       } else if (levels[target.id] == null || nextLevel > levels[target.id]) {
@@ -528,11 +546,11 @@ export function solve(state, outputs = {}) {
 
       const visited = new Set(signal.visited);
       visited.add(target.id);
-      if (target.type === "amp") {
-        queue.push({ id: target.id, pin: "OUT", level: nextLevel, visited });
+      if (target.type === "amp" || target.type === "rfFilter") {
+        queue.push({ id: target.id, pin: "OUT", level: nextLevel, frequencyHz: signal.frequencyHz, visited });
       } else if (target.type === "splitter") {
         for (const pin of catalog.splitter.pins.filter((candidate) => /^OUT\d+$/.test(candidate))) {
-          queue.push({ id: target.id, pin, level: nextLevel, visited: new Set(visited) });
+          queue.push({ id: target.id, pin, level: nextLevel, frequencyHz: signal.frequencyHz, visited: new Set(visited) });
         }
       }
     }
@@ -552,5 +570,5 @@ export function solve(state, outputs = {}) {
     }
   }
 
-  return { levels, received, active, warnings: [...new Set(warnings)] };
+  return { levels, received, filterInputs, active, warnings: [...new Set(warnings)] };
 }

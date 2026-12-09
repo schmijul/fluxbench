@@ -11,6 +11,7 @@ export const sizes = Object.freeze({
   esp32: [80, 44],
   usrp: [126, 76],
   amp: [80, 52],
+  rfFilter: [78, 32],
   splitter: [72, 48],
   antenna: [70, 35],
   led: [28, 22],
@@ -305,6 +306,17 @@ function amplifier(g) {
   g.label(66, 29, 3.08, "RF OUT", C.silk, 1.5);
 }
 
+function rfFilter(g) {
+  // A sealed inline module rather than another exposed PCB.
+  sma(g, 6, 16, "left");
+  sma(g, 72, 16, "right");
+  g.box(13, 3, 0, 52, 26, 6, "#354352");
+  g.box(14, 4, 6, 50, 24, 1, "#c8d7e1");
+  g.box(17, 7, 7, 44, 18, 0.3, "#e0eaf0");
+  trace(g, [[23, 16], [27, 16], [31, 12], [46, 12], [50, 16], [54, 16]], 7.4, "#087e9a", 1.15);
+  g.label(39, 21, 7.45, "BANDPASS", "#263447", 2.8);
+}
+
 function splitter(g) {
   // A shielded Wilkinson splitter: black carrier PCB under a machined lid.
   board(g, 72, 48, C.pcbBlack, C.pcbBlackEdge, 2);
@@ -480,6 +492,7 @@ const drawers = Object.freeze({
   esp32,
   usrp,
   amp: amplifier,
+  rfFilter,
   splitter,
   antenna,
   led: ledModule,

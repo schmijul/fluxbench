@@ -30,7 +30,7 @@ For integrations, the [Python API](docs/python-api.md) drives this experiment, r
 
 Open **RF Link** (or `/#rf-link` on your local FluxBench URL). Send a short BPSK packet between two virtual USRPs, inspect simulated signal power at the filter, amplifier, channel and receiver, then see whether the return ACK decodes. Try a weak signal, carrier offset or a fault on the return path alone, or adjust the parameters yourself.
 
-The RF Link experiment has a fixed, configurable chain with a sampled baseband model and an idealized receiver. It does not import arbitrary Workbench wiring, emulate a particular USRP, or transmit on hardware. The separate Workbench still supports free-form RF cable and power-budget experiments. The [local Python API](docs/python-api.md) runs the same RF Link model for scripted tests and sweeps.
+The RF Link experiment has a fixed, configurable chain with a sampled baseband model and an idealized receiver. It does not import arbitrary Workbench wiring, emulate a particular USRP, or transmit on hardware. In the **Workbench**, drag an **RF Bandpass Filter** from **RF Modules** and wire **USRP TX → Filter IN/OUT → Amplifier IN/OUT → USRP RX**. Set the amplifier to enabled if EN is disconnected, then start the simulation. The signal monitor shows the filter's input and output power. Try a transmit carrier of 915 MHz and then 945 MHz with the default 915 MHz filter: its loss changes from 1 dB to 40 dB. This is a carrier-only power budget, with a rectangular passband and no I/Q processing or hardware involved. The [local Python API](docs/python-api.md) runs the same RF Link model for scripted tests and sweeps.
 
 ## Run locally
 
@@ -70,7 +70,7 @@ The probe and LED show digital states. For wire removal, sketch editing and proj
 ## What the simulations cover
 
 - **Sketch preview** runs a documented Arduino-style subset and models digital GPIO. The built-in RF Control example toggles D7 to enable an amplifier.
-- **RF levels** use a matched scalar power model for transmit power, cable loss, gain and power splitting.
+- **RF levels** use a matched scalar power model for transmit power, cable loss, gain, power splitting and carrier-dependent filter loss.
 - **FPGA simulation** requires the native local Verilator and C++ toolchain and verifies one HDL block at its declared ports. It supports a configurable clock, synchronous reset, I/Q streams and eight GPIO inputs and outputs. Physical timing, vendor IP and FPGA images require the corresponding device flow. Use the local runner with HDL you trust. [Architecture and port contract](docs/fpga-mvp.md)
 
 Run `node --test` from the checkout. Install Verilator and put it on PATH to include the native simulation tests.
