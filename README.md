@@ -26,6 +26,12 @@ For integrations, the [Python API](docs/python-api.md) drives this experiment, r
 
 [Build the button and LED circuit](docs/getting-started.md#build-a-button-and-led-circuit)
 
+## Try the UHD file workflow without hardware
+
+Open **RF Link → UHD file example**. Run the included SC16 recording, or choose your own little-endian interleaved I/Q file and set its sample rate. The familiar `--file`, `--type short`, `--rate` and `--freq` parameters come from the [Ettus UHD 4.9 `tx_samples_from_file.cpp` example](https://github.com/EttusResearch/uhd/blob/v4.9.0.0/host/examples/tx_samples_from_file.cpp). Compare the input and simulated receive levels in dBFS and change the virtual filter to see its effect on the samples.
+
+This browser starter replays the **same file format**; it does not compile C++, load UHD, discover devices, or transmit RF. No UHD or USRP is needed to run it.
+
 ## Try a virtual RF link
 
 Open **RF Link** (or `/#rf-link` on your local FluxBench URL). Send a short BPSK packet between two virtual USRPs, inspect simulated signal power at the filter, amplifier, channel and receiver, then see whether the return ACK decodes. Try a weak signal, carrier offset or a fault on the return path alone, or adjust the parameters yourself.

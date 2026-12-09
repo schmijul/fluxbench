@@ -3,6 +3,7 @@ import argparse
 from contextlib import nullcontext
 from playwright.sync_api import expect, sync_playwright
 from blink_bench import static_server
+from uhd_replay import exercise as uhd_file_workflow
 
 VIEWPORTS = ({"width": 1440, "height": 1000}, {"width": 390, "height": 850})
 
@@ -170,6 +171,9 @@ def main():
                     exercise(page, url, viewport)
                     direct_hash(context.new_page(), url)
                     retry_fragment(context.new_page(), url)
+                    uhd_page = context.new_page()
+                    uhd_page.on('pageerror', lambda error: errors.append(str(error)))
+                    uhd_file_workflow(uhd_page, url, viewport)
                     assert not errors, f'JavaScript errors: {errors}'
                     print(f"{args.browser} {viewport['width']}x{viewport['height']}: radio link passed", flush=True)
             with browser.new_context(viewport=VIEWPORTS[0]) as context:

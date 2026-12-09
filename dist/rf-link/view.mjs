@@ -1,4 +1,5 @@
 import { runRfLink, RF_LINK_DEFAULTS, RF_LINK_PRESETS } from './model.mjs';
+import { exampleSc16, simulateSc16, plotPath, MAX_BYTES } from './uhd-replay.mjs';
 
 const mounts = new WeakMap();
 const fields = ['payload','txDbm','ampGainDb','filterCutoffHz','attenuationDb','returnAttenuationDb','frequencyOffsetHz','seed'];
@@ -100,6 +101,68 @@ async function initialize(host) {
       $('rfError').hidden = false;
       $('rfError').textContent = error instanceof Error ? error.message : 'Could not run simulation.';
     }
+  });
+  let uhdBytes = exampleSc16();
+  let uhdFileName = 'example.sc16';
+  let uhdGeneration = 0;
+  const uhdClear = () => { $('uhdError').hidden = true; $('uhdError').textContent = ''; $('uhdResults').hidden = true; };
+  const uhdFail = error => {
+    uhdClear(); $('uhdError').hidden = false;
+    $('uhdError').textContent = error instanceof Error ? error.message : 'Could not replay SC16.';
+    $('uhdSummary').textContent = 'No replay result.';
+  };
+  $('uhdOpen').addEventListener('click', () => {
+    const shown = $('uhdExample').hidden;
+    $('uhdExample').hidden = !shown;
+    $('uhdOpen').setAttribute('aria-expanded', String(shown));
+    $('uhdOpen').textContent = shown ? 'Close file example' : 'Open file example';
+  });
+  $('uhdFile').addEventListener('change', async event => {
+    const file = event.currentTarget.files?.[0];
+    const generation = ++uhdGeneration;
+    uhdBytes = null;
+    uhdClear();
+    if (!file) { $('uhdSummary').textContent = 'Choose a file or use the example file.'; return; }
+    if (file.size > MAX_BYTES) { uhdFail(new RangeError('SC16 input cannot exceed 8,192 samples (32,768 bytes).')); return; }
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (generation !== uhdGeneration) return;
+      simulateSc16(bytes, 80000);
+      uhdBytes = bytes; uhdFileName = file.name;
+      $('uhdSummary').textContent = uhdFileName + ' ready. Run replay to see the samples.';
+    } catch (error) { if (generation === uhdGeneration) uhdFail(error); }
+  });
+  for (const id of ['uhdCutoff','uhdGain','uhdRate']) $(id).addEventListener('input', () => {
+    uhdClear(); $('uhdSummary').textContent = 'Settings changed. Run replay to update the result.';
+  });
+  $('uhdRun').addEventListener('click', () => {
+    uhdClear();
+    try {
+      if (!uhdBytes) throw new Error('Choose a valid SC16 file first.');
+      if (!$('uhdCutoff').value || !$('uhdGain').value || !$('uhdRate').value) throw new Error('Sample rate, cutoff and gain are required.');
+      const result = simulateSc16(uhdBytes, Number($('uhdCutoff').value), Number($('uhdGain').value), Number($('uhdRate').value));
+      const db = n => Number.isFinite(n) ? n.toFixed(2) + ' dBFS' : '−∞ dBFS';
+      $('uhdInputPower').textContent = db(result.inputDbfs);
+      $('uhdOutputPower').textContent = db(result.outputDbfs);
+      $('uhdCount').textContent = String(result.sampleCount);
+      $('uhdTxWave').setAttribute('d', plotPath(result.input));
+      $('uhdRxWave').setAttribute('d', plotPath(result.output));
+      $('uhdResults').hidden = false;
+      $('uhdSummary').textContent = 'Replayed ' + uhdFileName + ' at ' + Number($('uhdRate').value).toLocaleString('en-US') + ' samples/s.';
+    } catch (error) { uhdFail(error); }
+  });
+  $('uhdReset').addEventListener('click', () => {
+    uhdGeneration++;
+    uhdBytes = exampleSc16();
+    uhdFileName = 'example.sc16';
+    $('uhdFile').value = '';
+    uhdClear();
+    $('uhdSummary').textContent = 'Example file ready. Run replay to see the samples.';
+  });
+  $('uhdDownload').addEventListener('click', () => {
+    const href = URL.createObjectURL(new Blob([exampleSc16()], {type:'application/octet-stream'}));
+    const a = document.createElement('a'); a.href = href; a.download = 'example.sc16'; a.click();
+    setTimeout(() => URL.revokeObjectURL(href), 1000);
   });
   load('nominal');
   return {shadow};
