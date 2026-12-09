@@ -8,6 +8,7 @@ const FALLBACK_DESCRIPTORS = {
   esp32: "Wi-Fi & Bluetooth · 3,3 V",
   usrp: "Software-Defined Radio",
   amp: "20 dB · switchable",
+  rffilter: "Bandpass · passive",
   splitter: "1-to-2 · passive",
   antenna: "2 dBi · RF",
   led: "Indicator · 10 mA",

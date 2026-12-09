@@ -64,6 +64,7 @@ function modelPinLocal(type, name) {
       EN: [32.6, 44.1, 9.5],
       GND: [45.2, 44.1, 9.5],
     },
+    rfFilter: { IN: [6, 16, 7], OUT: [72, 16, 7] },
     splitter: {
       IN: [6, 24, 7],
       OUT1: [66, 13, 7],

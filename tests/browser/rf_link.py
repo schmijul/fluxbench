@@ -105,6 +105,54 @@ def retry_fragment(page, url):
     expect(page.locator('#rfLinkPanel')).to_have_attribute('data-rf-ack', 'true')
 
 
+def workbench_filter(page, url):
+    page.goto(url)
+    def add(name):
+        page.locator('#libraryToggle').click()
+        page.get_by_role('button', name='Add ' + name, exact=True).click()
+        expect(page.locator('#inspector h3')).to_have_text(name)
+
+    add('USRP B200mini')
+    tx = page.get_by_label('Transmit carrier (Hz; scalar RF model)', exact=True)
+    tx.fill('945000000')
+    tx.press('Tab')
+    add('RF Bandpass Filter')
+    add('RF Amplifier')
+    en = page.get_by_label('Enabled with EN disconnected', exact=False)
+    en.fill('1')
+    en.press('Tab')
+    add('USRP B200mini')
+    page.locator('#inspector .close').click()
+    page.locator('#benchToolsDrawer summary').click()
+
+    def pin(name, connector, occurrence=0):
+        options = page.locator('#benchFrom option').evaluate_all(
+            '(options) => options.map(o => [o.textContent, o.value])')
+        return [v for text, v in options if name in text and text.endswith(' · ' + connector)][occurrence]
+    for a, b in [
+        (pin('USRP B200mini', 'TX'), pin('RF Bandpass Filter', 'IN')),
+        (pin('RF Bandpass Filter', 'OUT'), pin('RF Amplifier', 'IN')),
+        (pin('RF Amplifier', 'OUT'), pin('USRP B200mini', 'RX', 1)),
+    ]:
+        page.locator('#benchFrom').select_option(a)
+        page.locator('#benchTo').select_option(b)
+        page.locator('#benchConnect').click()
+        expect(page.locator('#benchWireStatus')).to_have_text('Pins connected.')
+
+    page.locator('#save').click()
+    page.reload()
+    expect(page.locator('#count')).to_have_text('4 components')
+    expect(page.locator('#linkcount')).to_have_text('3')
+    page.locator('#run').click()
+    page.locator('#consoleDrawer summary').click()
+    for name, value in [
+        ('RF Bandpass Filter #2 · IN', '-0.3 dBm'),
+        ('RF Bandpass Filter #2 · OUT', '-40.3 dBm'),
+        ('USRP B200mini #4 · RX', '-20.9 dBm'),
+    ]:
+        expect(page.locator('#panel tr').filter(has_text=name).locator('td').nth(1)).to_have_text(value)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--browser', choices=('chromium', 'firefox'), required=True)
@@ -124,6 +172,13 @@ def main():
                     retry_fragment(context.new_page(), url)
                     assert not errors, f'JavaScript errors: {errors}'
                     print(f"{args.browser} {viewport['width']}x{viewport['height']}: radio link passed", flush=True)
+            with browser.new_context(viewport=VIEWPORTS[0]) as context:
+                page = context.new_page()
+                errors = []
+                page.on('pageerror', lambda error: errors.append(str(error)))
+                workbench_filter(page, url)
+                assert not errors, f'JavaScript errors: {errors}'
+                print(f'{args.browser}: draggable Workbench filter passed', flush=True)
         finally:
             browser.close()
 
