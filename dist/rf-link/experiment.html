@@ -1,5 +1,30 @@
 <main class="rf-page">
   <header class="rf-heading"><div><h2>Radio link</h2><p>Send a packet, trace its power, and check the reply.</p></div><span class="rf-tag">SIMULATED · BPSK</span></header>
+  <section class="uhd-starter" aria-label="UHD file example">
+    <div class="uhd-starter-head"><div><h3>UHD: tx_samples_from_file</h3><p>Replay SC16 I/Q through a simulated filter and amplifier, without a USRP.</p></div><button id="uhdOpen" type="button" aria-expanded="false" aria-controls="uhdExample">Open file example</button></div>
+    <div id="uhdExample" hidden>
+      <p class="uhd-note">Based on the file format used by Ettus <a href="https://github.com/EttusResearch/uhd/blob/v4.9.0.0/host/examples/tx_samples_from_file.cpp" target="_blank" rel="noopener noreferrer">tx_samples_from_file.cpp (UHD 4.9)</a>. This browser replay reads SC16 samples; it does <strong>not</strong> run or emulate the UHD program. No hardware is accessed.</p>
+      <p class="uhd-options">Example parameters: <code>--file example.sc16</code> · <code>--type short</code> · <code>--rate 1000000</code> · <code>--freq 915000000</code></p>
+      <p class="uhd-note">The displayed center frequency is context only for this baseband replay; it does not tune a radio. I and Q are interleaved little-endian signed 16-bit integers. Maximum 8,192 samples.</p>
+      <div class="uhd-controls">
+        <label>Input SC16 file <input id="uhdFile" type="file" accept=".sc16,.dat,.bin,application/octet-stream"></label>
+        <label>Sample rate (samples/s) <input id="uhdRate" type="number" value="1000000" min="2001" max="100000000" step="1"></label>
+        <label>FIR cutoff (Hz) <input id="uhdCutoff" type="number" value="80000" min="1000" max="499999" step="1000"></label>
+        <label>Linear gain (dB) <input id="uhdGain" type="number" value="0" min="-30" max="12" step="1"></label>
+        <button id="uhdRun" type="button">Run replay</button>
+        <button id="uhdReset" type="button" class="uhd-secondary">Use example file</button>
+        <button id="uhdDownload" type="button" class="uhd-secondary">Download example SC16</button>
+      </div>
+      <p id="uhdError" class="rf-error" role="alert" hidden></p>
+      <p id="uhdSummary" role="status">Example file ready. Run replay to see the samples.</p>
+      <div id="uhdResults" hidden aria-live="polite">
+        <p class="uhd-route">SC16 file → virtual TX → 65-tap low-pass FIR → linear amplifier → virtual RX</p>
+        <div class="uhd-meters"><div>TX input <strong id="uhdInputPower">—</strong></div><div>RX output <strong id="uhdOutputPower">—</strong></div><div>Samples <strong id="uhdCount">—</strong></div></div>
+        <div class="uhd-plots"><figure><figcaption>TX I waveform · first 256 samples</figcaption><svg viewBox="0 0 300 90" role="img" aria-label="TX I waveform"><path class="uhd-axis" d="M0 45 H300"/><path id="uhdTxWave" class="uhd-wave" d=""/></svg></figure><figure><figcaption>RX I waveform · first 256 samples</figcaption><svg viewBox="0 0 300 90" role="img" aria-label="RX I waveform"><path class="uhd-axis" d="M0 45 H300"/><path id="uhdRxWave" class="uhd-wave" d=""/></svg></figure></div>
+        <p class="uhd-note">Mean complex power relative to unit magnitude (dBFS), not calibrated dBm. The filter starts at zero; a finite burst includes FIR startup. The plots show I only, limited to ±1.2 full scale; dBFS calculations use unclipped I and Q. Linear gain is not a hardware amplifier or clipping model. This separate replay is not connected to the draggable Workbench or packet/ACK simulation.</p>
+      </div>
+    </div>
+  </section>
   <section class="rf-bench" aria-label="Simulated radio signal path">
     <div class="rf-chain" aria-label="Fixed forward signal path: USRP transmitter, filter, amplifier, channel, USRP receiver">
       <div class="rf-part radio rf-edit" role="button" tabindex="0" data-edit="txDbm" aria-label="Edit USRP A transmit power"><span class="rf-kind">TRANSMITTER</span><strong>USRP A</strong><small>TX</small><span class="rf-meter" data-stage="tx">— dBm</span></div>
