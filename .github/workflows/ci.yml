@@ -85,6 +85,10 @@ jobs:
         run: |
           "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/breadboard_product.py --browser "${{ matrix.browser }}"
 
+      - name: Exercise the virtual RF link
+        run: |
+          "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/rf_link.py --browser "${{ matrix.browser }}"
+
   firmware-sil:
     name: Firmware SIL and electronics preflight
     runs-on: ubuntu-24.04

@@ -144,3 +144,48 @@ electrical SPICE, analog, general breadboard, or native FPGA simulation.
 Its actions run in an isolated Node subprocess with a bounded JSON request and
 timeout, so callers should still use trusted project files. Set `repo_root`
 when the checkout is not in the default editable-install location.
+
+## Simulate a virtual packet and ACK over an RF link
+
+`run_rf_link` uses the same fixed-topology complex-baseband model as the RF
+Link browser view. It runs locally in Node.js; it does not connect to a USRP or
+start a network service. This is a deterministic educational model, **not** a
+UHD radio, calibrated RF prediction, or implementation of a wireless standard.
+The receiver assumes perfect sample timing and initial carrier phase, with no
+frequency-offset correction. The signal passes an FIR low-pass filter and an ideal linear amplifier,
+then an impaired channel with seeded AWGN. Power readings
+are model-derived dBm values, not measurements from real hardware.
+
+```python
+from fluxbench import run_rf_link
+
+result = run_rf_link({"payload": "Hello RF", "seed": 2026})
+print("DATA:", result["forward"]["decoded"], result["forward"]["payload"])
+print("RX dBm:", result["forward"]["rxPowerDbm"], "SNR dB:", result["forward"]["snrDb"])
+print("ACK received:", result["ackReceived"])
+
+# Repeat a model experiment with different channel losses.
+for loss in (35, 60, 80, 100):
+    r = run_rf_link({"payload": "Hello RF", "attenuationDb": loss, "seed": 2026})
+    print(loss, r["forward"]["rxPowerDbm"], r["forward"]["snrDb"], r["ackReceived"])
+```
+
+Options are an optional dictionary: `payload` (at most 64 UTF-8 bytes),
+`txDbm` (-80 to 10), `ampGainDb` (0 to 40), `attenuationDb` (0 to 140),
+`returnAttenuationDb` (0 to 140, **additional** reverse-path loss),
+`frequencyOffsetHz` (-20000 to 20000), `filterCutoffHz` (3000 to 35000),
+and `seed` (integer from 1 to 4294967295). Other fields or out-of-range
+values are rejected. The default configuration succeeds; e.g.
+`{"attenuationDb": 100}` or `{"frequencyOffsetHz": 2500}` disrupts the data
+packet, while `{"returnAttenuationDb": 65}` loses the ACK while the forward
+packet succeeds for the default seed.
+
+The returned object contains `schemaVersion`, the effective `settings`,
+`forward`, `reverse` and `ackReceived`. Each transmission result includes
+stage powers, modeled signal `rxPowerDbm`, `snrDb`, `decoded`, `reason`, and
+`payload`. No ACK is sent if forward decoding fails, so `reverse` is `None`.
+Otherwise the ACK is separately encoded and decoded on the return path.
+Identical settings and seed produce identical output. Each call is isolated;
+the default timeout is 30 seconds, with a maximum of 60. Invalid options from
+the model and execution failures raise `FluxBenchError`; invalid Python
+arguments raise `ValueError`.

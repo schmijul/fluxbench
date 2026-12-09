@@ -42,6 +42,15 @@ This is a digital logic model, not an electrical simulation: it does not calcula
 
 This example models digital GPIO. LED current and resistor sizing require an electrical model. For a circuit you can operate while the sketch runs, try the [button and LED exercise](#build-a-button-and-led-circuit).
 
+## Send a packet in RF Link
+
+1. Open **RF Link** and select **Send packet**. In the baseline case the receiver decodes the data, then sends a separately encoded acknowledgment back to the transmitter.
+2. Try **Weak signal** and **Frequency offset**. Compare received signal power and SNR: a strong signal can still fail to decode if the carrier is offset.
+3. Try **Lost ACK**. The first receiver accepts the data, but extra loss on the return path prevents the sender from decoding the acknowledgment.
+4. Adjust the filter cutoff, amplifier gain and channel in the same fixed topology. Compare the simulated power readings and rerun. Use the [local Python API](python-api.md) to repeat the run or sweep settings.
+
+This is a fixed sampled BPSK experiment, not a hardware emulator. It leaves the open Workbench project unchanged and does not transmit on real RF equipment.
+
 ## Run the RF control demo
 
 1. Choose **Project → Load RF Control**. An Arduino Uno is wired to an RF amplifier; a USRP source feeds the amplifier and a two-way splitter.

@@ -8,7 +8,7 @@ import shutil
 import subprocess
 from typing import Any, Mapping, Sequence
 
-__all__ = ["FluxBenchError", "run_breadboard", "run_project", "verify_suite", "run_digital_project"]
+__all__ = ["FluxBenchError", "run_breadboard", "run_project", "verify_suite", "run_digital_project", "run_rf_link"]
 __version__ = "0.1.0"
 _MAX_REQUEST = 65_536
 _MAX_ACTIONS = 256
@@ -235,3 +235,61 @@ def run_digital_project(
         return result
     except (json.JSONDecodeError, ValueError, AttributeError, TypeError) as exc:
         raise FluxBenchError("FluxBench digital bridge returned invalid JSON") from exc
+
+
+def run_rf_link(
+    options: Mapping[str, Any] | None = None, *,
+    repo_root: str | os.PathLike[str] | None = None,
+    node: str | None = None, timeout: float = 30,
+) -> dict[str, Any]:
+    """Simulate a packet and return ACK on the local, idealized RF link.
+
+    Uses the exact model used by the RF Link browser experiment. Options are
+    validated by that model. It does not access or emulate physical hardware.
+    """
+    if options is None:
+        options = {}
+    if not isinstance(options, Mapping):
+        raise ValueError("options must be a mapping")
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0 < timeout <= _MAX_TIMEOUT:
+        raise ValueError("timeout must be greater than zero and at most 60 seconds")
+    if node is not None and (not isinstance(node, str) or not node):
+        raise ValueError("node must be a non-empty executable name")
+    try:
+        payload = json.dumps({"schemaVersion": 1, "options": dict(options)},
+                             separators=(",", ":"), allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("options must contain JSON-serializable values") from exc
+    if len(payload.encode("utf-8")) > _MAX_REQUEST:
+        raise ValueError("request exceeds 65536 bytes")
+    root = Path(repo_root).expanduser().resolve() if repo_root is not None else Path(__file__).resolve().parents[2]
+    bridge = root / "cli" / "rf-link-json.mjs"
+    if not bridge.is_file() or not (root / "dist" / "rf-link" / "model.mjs").is_file():
+        raise FluxBenchError("FluxBench RF link not found; pass repo_root pointing to the repository")
+    executable = shutil.which(node or "node")
+    if not executable:
+        raise FluxBenchError("Node.js 22 or later is required; executable not found")
+    try:
+        completed = subprocess.run([executable, str(bridge)], input=payload, text=True,
+                                   capture_output=True, timeout=float(timeout), check=False, cwd=root)
+    except subprocess.TimeoutExpired as exc:
+        raise FluxBenchError("FluxBench RF link timed out") from exc
+    except OSError as exc:
+        raise FluxBenchError(f"Could not start Node.js: {exc}") from exc
+    if completed.returncode:
+        try:
+            reason = json.loads(completed.stderr).get("error", "bridge failed")
+        except (json.JSONDecodeError, AttributeError):
+            reason = completed.stderr.strip()[:500] or "bridge failed"
+        raise FluxBenchError(f"FluxBench RF link failed: {reason}")
+    try:
+        result = json.loads(completed.stdout)
+        if (not isinstance(result, dict) or result.get("schemaVersion") != 1 or
+                not isinstance(result.get("forward"), dict) or
+                not isinstance(result.get("ackReceived"), bool) or
+                not isinstance(result.get("settings"), dict) or
+                (result.get("reverse") is not None and not isinstance(result["reverse"], dict))):
+            raise ValueError("invalid RF result")
+        return result
+    except (json.JSONDecodeError, ValueError, TypeError) as exc:
+        raise FluxBenchError("FluxBench RF bridge returned invalid JSON") from exc

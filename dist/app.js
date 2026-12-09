@@ -38,6 +38,7 @@ let blinkProbing = false;
 let liveInputs = {};
 let benchControls;
 let breadboardMount;
+let rfLinkMount;
 let activeView = 'workbench';
 let blankGuideDismissed = false;
 const effectiveState = () => ({...state, inputs: {...state.inputs, ...liveInputs}});
@@ -147,6 +148,15 @@ function showCode() {
   $('code').disabled = !board;
 }
 function inspector(){const p=part(state.selected),box=$('inspector');box.hidden=!p||tool!=='select';if(box.hidden)return;box.replaceChildren();const h=document.createElement('h3');h.textContent=catalog[p.type].name;box.append(h);const close=document.createElement('button');close.className='close';close.textContent='×';close.setAttribute('aria-label','Close properties');close.onclick=()=>select(null);box.append(close);const desc=document.createElement('p');desc.textContent=catalog[p.type].description;box.append(desc);
+ if (p.type === 'usrp') {
+   const open = document.createElement('button');
+   open.type = 'button';
+   open.className = 'secondary';
+   open.textContent = 'Open RF Link experiment';
+   open.title = 'Open the separate two-radio experiment without changing this project';
+   open.onclick = () => setView('rf-link');
+   box.append(open);
+ }
  if (['fpga', 'iqSource', 'iqMonitor'].includes(p.type)) {
    const open = document.createElement('button');
    open.className = 'secondary';
@@ -198,26 +208,54 @@ function ensureBreadboard() {
     panel.replaceChildren(message, retry);
   });
 }
+function ensureRfLink() {
+  if (rfLinkMount) return;
+  const panel = $('rfLinkPanel');
+  const message = document.createElement('p');
+  message.className = 'empty';
+  message.setAttribute('role','status');
+  message.textContent = 'Loading RF Link…';
+  panel.replaceChildren(message);
+  rfLinkMount = import('./rf-link/view.mjs').then(({mountRfLink}) => mountRfLink(panel)).catch(() => {
+    rfLinkMount = undefined;
+    message.textContent = 'Could not open the RF Link experiment.';
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.id = 'retryRfLink';
+    retry.className = 'secondary retry-breadboard';
+    retry.textContent = 'Try again';
+    retry.addEventListener('click', ensureRfLink);
+    panel.replaceChildren(message, retry);
+  });
+}
 function setView(requested) {
   const view = requested === true ? 'sketch' : requested === false ? 'workbench' : requested;
   activeView = view;
-  const isolated = view === 'fpga' || view === 'breadboard';
+  const standalone = view === 'breadboard' || view === 'rf-link';
+  const isolated = view === 'fpga' || standalone;
   if (isolated && running) stop();
   $('workarea').hidden = view !== 'workbench';
   $('editor').hidden = view !== 'sketch';
   $('fpgaPanel').hidden = view !== 'fpga';
   $('breadboardPanel').hidden = view !== 'breadboard';
+  $('rfLinkPanel').hidden = view !== 'rf-link';
   $('consoleDrawer').hidden = isolated;
   $('benchToolsDrawer').hidden = isolated;
   $('benchLiveInputs').parentElement.dataset.view = view;
   $('blankGuide').hidden = view !== 'workbench' || blankGuideDismissed || state.parts.length > 0;
   $('blinkGuide').hidden = view !== 'workbench' || !isBlink();
-  $('libraryToggle').hidden = view === 'breadboard';
-  $('save').hidden = view === 'breadboard';
+  $('libraryToggle').hidden = standalone;
+  $('save').hidden = standalone;
   $('run').hidden = isolated;
   if (isolated) setLibrary(false);
   if (view === 'breadboard') ensureBreadboard();
-  for (const [tabId, kind] of [['viewBench','workbench'], ['viewBreadboard','breadboard'], ['viewCode','sketch'], ['viewFpga','fpga']]) {
+  if (view === 'rf-link') {
+    if (location.hash !== '#rf-link') window.history.replaceState(null, '', '#rf-link');
+    ensureRfLink();
+  } else if (location.hash === '#rf-link') {
+    window.history.replaceState(null, '', location.pathname + location.search);
+  }
+  for (const [tabId, kind] of [['viewBench','workbench'], ['viewBreadboard','breadboard'], ['viewRfLink','rf-link'], ['viewCode','sketch'], ['viewFpga','fpga']]) {
     $(tabId).classList.toggle('current', view === kind);
     $(tabId).setAttribute('aria-pressed', String(view === kind));
   }
@@ -256,13 +294,14 @@ benchControls = mountBenchControls($('benchTools'), {
 mountLibrary($('library'),add);
 $('viewFpga').onclick = () => setView('fpga');
 $('viewBreadboard').onclick = () => setView('breadboard');
+$('viewRfLink').onclick = () => setView('rf-link');
 $('tryBreadboard').onclick = () => setView('breadboard');
 function setLibrary(open) {
   $('library').classList.toggle('open', open);
   $('libraryToggle').setAttribute('aria-expanded', String(open));
 }
 $('libraryToggle').onclick=()=>setLibrary(!$('library').classList.contains('open'));$('viewBench').onclick=()=>setView(false);$('viewCode').onclick=()=>setView(true);$('board').onchange=showCode;$('code').oninput=()=>{if(running)stop();scripts[$('board').value]=$('code').value;$('codeinfo').textContent='Sketch updated · Ready to run'};$('upload').onchange=async e=>{const f=e.target.files[0];if(!f||!$('board').value)return;$('code').value=await f.text();$('code').oninput();e.target.value=''};
-$('run').onclick=()=>running?stop():start();$('save').onclick=()=>{try{localStorage.setItem(storageKey,JSON.stringify(state));savedSignature=projectSignature();$('footstatus').textContent='Project saved in this browser'}catch{$('footstatus').textContent='Could not save in this browser'}};$('help').onclick=()=>$('dialog').showModal();$('dismiss').onclick=()=>$('dialog').close();$('perspective').onchange=e=>scene.setView(e.target.value);$('plus').onclick=()=>scene.zoom(1.15);$('minus').onclick=()=>scene.zoom(1/1.15);$('fit').onclick=()=>scene.fit();$('fold').onclick=()=>{$('panel').hidden=!$('panel').hidden};document.querySelectorAll('[data-panel]').forEach(b=>b.onclick=()=>setPanel(b.dataset.panel));document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));$('panel').onclick=e=>{const edit=e.target.closest('[data-editwire]');if(edit){editCable(+edit.dataset.editwire);return}const b=e.target.closest('[data-wire]');if(b){invalidate();state.wires.splice(+b.dataset.wire,1);refresh()}};document.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||e.target.matches('input,textarea,select')||document.querySelector('dialog[open]')||activeView==='fpga'||activeView==='breadboard')return;const k={v:'select',w:'wire',o:'orbit'}[e.key];if(k)setTool(k);if(e.key==='Escape'){setTool('select');select(null);if ($('library').classList.contains('open')) {setLibrary(false);$('libraryToggle').focus()}}});icons();refresh();scene.setView($('perspective').value);
+$('run').onclick=()=>running?stop():start();$('save').onclick=()=>{try{localStorage.setItem(storageKey,JSON.stringify(state));savedSignature=projectSignature();$('footstatus').textContent='Project saved in this browser'}catch{$('footstatus').textContent='Could not save in this browser'}};$('help').onclick=()=>$('dialog').showModal();$('dismiss').onclick=()=>$('dialog').close();$('perspective').onchange=e=>scene.setView(e.target.value);$('plus').onclick=()=>scene.zoom(1.15);$('minus').onclick=()=>scene.zoom(1/1.15);$('fit').onclick=()=>scene.fit();$('fold').onclick=()=>{$('panel').hidden=!$('panel').hidden};document.querySelectorAll('[data-panel]').forEach(b=>b.onclick=()=>setPanel(b.dataset.panel));document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));$('panel').onclick=e=>{const edit=e.target.closest('[data-editwire]');if(edit){editCable(+edit.dataset.editwire);return}const b=e.target.closest('[data-wire]');if(b){invalidate();state.wires.splice(+b.dataset.wire,1);refresh()}};document.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||e.target.matches('input,textarea,select')||document.querySelector('dialog[open]')||activeView==='fpga'||activeView==='breadboard'||activeView==='rf-link')return;const k={v:'select',w:'wire',o:'orbit'}[e.key];if(k)setTool(k);if(e.key==='Escape'){setTool('select');select(null);if ($('library').classList.contains('open')) {setLibrary(false);$('libraryToggle').focus()}}});icons();refresh();scene.setView($('perspective').value);
 
 $('loadBlinkExample').onclick = () => chooseProject(createBlinkExample);
 $('loadButtonLedExample').onclick = () => chooseProject(createButtonLedExample);
@@ -289,3 +328,4 @@ mountProjectFiles({
 });
 
 if (window.location.hash === '#breadboard') setView('breadboard');
+if (window.location.hash === '#rf-link') setView('rf-link');

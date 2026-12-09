@@ -1,0 +1,40 @@
+<main class="rf-page">
+  <header class="rf-heading"><div><h2>Radio link</h2><p>Send a packet, trace its power, and check the reply.</p></div><span class="rf-tag">SIMULATED · BPSK</span></header>
+  <section class="rf-bench" aria-label="Simulated radio signal path">
+    <div class="rf-chain" aria-label="Fixed forward signal path: USRP transmitter, filter, amplifier, channel, USRP receiver">
+      <div class="rf-part radio rf-edit" role="button" tabindex="0" data-edit="txDbm" aria-label="Edit USRP A transmit power"><span class="rf-kind">TRANSMITTER</span><strong>USRP A</strong><small>TX</small><span class="rf-meter" data-stage="tx">— dBm</span></div>
+      <span class="rf-arrow" aria-hidden="true">→</span>
+      <div class="rf-part rf-edit" role="button" tabindex="0" data-edit="filterCutoffHz" aria-label="Edit filter cutoff"><span class="rf-kind">BASEBAND</span><strong>Filter</strong><small>Low-pass FIR</small><span class="rf-meter" data-stage="filter">— dBm</span></div>
+      <span class="rf-arrow" aria-hidden="true">→</span>
+      <div class="rf-part rf-edit" role="button" tabindex="0" data-edit="ampGainDb" aria-label="Edit amplifier gain"><span class="rf-kind">RF STAGE</span><strong>Amplifier</strong><small>Linear gain</small><span class="rf-meter" data-stage="amp">— dBm</span></div>
+      <span class="rf-arrow" aria-hidden="true">→</span>
+      <div class="rf-part rf-edit" role="button" tabindex="0" data-edit="attenuationDb" aria-label="Edit channel loss and impairments"><span class="rf-kind">CHANNEL</span><strong>Impairments</strong><small>Loss · CFO · noise</small><span class="rf-meter" data-stage="channel">— dBm</span></div>
+      <span class="rf-arrow" aria-hidden="true">→</span>
+      <div class="rf-part radio"><span class="rf-kind">RECEIVER</span><strong>USRP B</strong><small>RX · total</small><span class="rf-meter" data-stage="rx">— dBm</span></div>
+    </div>
+    <div class="rf-return">← Reverse path: receiver sends an ACK back after decoding</div>
+  </section>
+  <section class="rf-actions" aria-label="Radio experiment controls">
+    <div class="rf-action-main"><label>Scenario<select id="rfLinkPreset"><option value="nominal">Normal link</option><option value="weakSignal">Too much attenuation</option><option value="frequencyOffset">Frequency offset</option><option value="lostAck">Lost ACK on return path</option><option value="custom" disabled>Custom settings</option></select></label><button id="rfLinkSend" type="button">Send packet</button></div>
+    <p class="rf-cue">Choose a scenario and send a packet. Select a component to adjust its settings.</p>
+    <details class="rf-advanced"><summary>Adjust link parameters</summary><div class="rf-inputs">
+      <label>Payload<input id="rf-payload" type="text" autocomplete="off"></label>
+      <label>TX power <span>dBm</span><input id="rf-txDbm" type="number" step="any" inputmode="decimal"></label>
+      <label>Amplifier gain <span>dB</span><input id="rf-ampGainDb" type="number" step="any" inputmode="decimal"></label>
+      <label>Filter cutoff <span>Hz</span><input id="rf-filterCutoffHz" type="number" step="any" inputmode="decimal"></label>
+      <label>Channel attenuation <span>dB</span><input id="rf-attenuationDb" type="number" step="any" inputmode="decimal"></label>
+      <label>Extra ACK path attenuation <span>dB</span><input id="rf-returnAttenuationDb" type="number" step="any" inputmode="decimal"></label>
+      <label>Frequency offset <span>Hz</span><input id="rf-frequencyOffsetHz" type="number" step="any" inputmode="decimal"></label>
+      <label>Noise seed<input id="rf-seed" type="number" step="1" inputmode="numeric"></label>
+    </div></details>
+    <p id="rfError" class="rf-error" role="alert" hidden></p>
+  </section>
+  <section class="rf-results" aria-labelledby="rf-results-title" aria-live="polite">
+    <h3 id="rf-results-title">Packet results</h3><p id="rfLinkSummary">Send a packet to see what the receiver detects.</p>
+    <div class="rf-readouts"><div><span>DATA at USRP B</span><strong id="rfForwardStatus">—</strong></div><div><span>ACK at USRP A</span><strong id="rfAckStatus">—</strong></div><div><span>RX signal power</span><strong id="rfRxPower">—</strong></div><div><span>Receiver SNR</span><strong id="rfSnr">—</strong></div></div>
+    <p id="rfDetail" class="rf-detail"></p>
+    <div id="rfReturnMetrics" class="rf-return-metrics" hidden><span>ACK RX signal at USRP A: <strong id="rfAckRxPower">—</strong></span><span>ACK SNR: <strong id="rfAckSnr">—</strong></span></div>
+    <p id="rfDecodedPayload" class="rf-detail" hidden></p>
+  </section>
+  <p class="rf-note">A fixed, simulated digital link, not connected to a physical USRP. Signal levels are model estimates, not instrument measurements. RX stage shows total signal + noise; the result shows signal-only power and SNR against fixed −90 dBm model noise. Idealized BPSK assumes known timing and phase; there is no frequency-offset correction. This is not a hardware-accurate or standard-specific radio.</p>
+</main>
