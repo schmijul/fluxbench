@@ -1,6 +1,8 @@
 import json
+import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -34,6 +36,32 @@ class DigitalApiTest(unittest.TestCase):
                                      [False, True, False])
                     self.assertEqual([x["active"]["button-led-led"] for x in result["states"]],
                                      [False, True, False])
+
+    def test_python_authored_round_trip_example(self):
+        script = ROOT / "examples" / "python" / "arduino_round_trip.py"
+        env = dict(os.environ, PYTHONPATH=str(ROOT / "python"))
+
+        def call(action, path, *, check=True):
+            return subprocess.run([sys.executable, str(script), action, str(path)],
+                                  check=check, env=env, capture_output=True, text=True,
+                                  timeout=15)
+
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "python-bench.fluxbench.json"
+            call("make", path)
+            original = path.read_bytes()
+            self.assertNotEqual(call("make", path, check=False).returncode, 0)
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(call("probe", path).stdout.splitlines(), [
+                "1: D13 LOW, LED off", "2: D13 HIGH, LED off", "3: D13 LOW, LED off",
+            ])
+            project = json.loads(original)
+            project["wires"].append({"id": "return", "from": ["uno", "GND"], "to": ["led", "K"]})
+            repaired = Path(temp) / "repaired.fluxbench.json"
+            repaired.write_text(json.dumps(project))
+            self.assertEqual(call("probe", repaired).stdout.splitlines(), [
+                "1: D13 LOW, LED off", "2: D13 HIGH, LED on", "3: D13 LOW, LED off",
+            ])
 
     def test_limits_and_invalid_request(self):
         with self.assertRaises(ValueError): run_digital_project({}, "bad")
