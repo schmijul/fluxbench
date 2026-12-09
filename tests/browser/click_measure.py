@@ -1,0 +1,148 @@
+"""Probe the rendered Workbench cables with ordinary pointer and touch events."""
+import json
+import re
+from pathlib import Path
+from playwright.sync_api import expect
+
+RF_SENT = [248, 0, 174]
+RF_FILTERED = [0, 144, 255]
+
+def fixture(part_rows, wire_rows, name, scripts=None):
+    return {'format': 'fluxbench', 'version': 1, 'name': name,
+            'parts': [dict(id=id, type=kind, x=x, y=y, props=props)
+                      for id, kind, x, y, props in part_rows],
+            'wires': [dict(id=id, **{'from': a, 'to': b}, color=color, lengthM=length, lossPerM=loss)
+                      for id, a, b, color, length, loss in wire_rows],
+            'scripts': scripts or {}}
+
+def rf_fixture():
+    path=Path(__file__).resolve().parents[2] / 'dist/examples/rf-probe.fluxbench.json'
+    return json.loads(path.read_text())
+
+
+def open_fixture(page, data):
+    page.locator('#projectMenu').click()
+    page.locator('#projectFile').set_input_files({
+        'name':'probe.fluxbench.json', 'mimeType':'application/json',
+        'buffer':json.dumps(data).encode()})
+    expect(page.locator('#projectTitle')).to_have_text(data['name'])
+
+def cable_point(page, color, quantile=.5):
+    """Locate a real stroke in canvas pixels, not a mock event or invisible hook."""
+    pt = page.locator('#canvas').evaluate("""(canvas, {color, q}) => {
+      const w = canvas.width, h = canvas.height, rect = canvas.getBoundingClientRect();
+      const p = canvas.getContext('2d').getImageData(0,0,w,h).data;
+      const candidates = [];
+      const sx=rect.width/w,sy=rect.height/h;
+      for(let y=14;y<h-14;y++) for(let x=14;x<w-14;x++){
+        const i=(y*w+x)*4;
+        const distance=Math.abs(p[i]-color[0])+Math.abs(p[i+1]-color[1])+Math.abs(p[i+2]-color[2]);
+        if(distance<130 && document.elementFromPoint(rect.left+x*sx,rect.top+y*sy)===canvas) candidates.push({x,y});
+      }
+      if(!candidates.length) return null;
+      const {x,y}=candidates[Math.floor((candidates.length-1)*q)];
+      return {x:rect.left+x*rect.width/w, y:rect.top+y*rect.height/h};
+    }""", {'color': color, 'q': quantile})
+    assert pt, f'No rendered cable pixels found for {color}'
+    return pt
+
+def measure_cable(page, color, touch=False, quantile=.5):
+    p = cable_point(page, color, quantile)
+    (page.touchscreen.tap if touch else page.mouse.click)(p['x'], p['y'])
+
+def dbm(page, sel):
+    text = page.locator(sel).inner_text().replace('−','-')
+    m=re.search(r'(-?\d+(?:\.\d+)?)\s*dBm', text)
+    assert m, text
+    return float(m.group(1))
+
+def exercise(page, url, viewport):
+    touch=viewport['width'] < 500
+    page.goto(url)
+    open_fixture(page, rf_fixture())
+    page.locator('#run').click()
+    expect(page.locator('#status')).to_contain_text('Running')
+    expect(page.locator('#linkcount')).to_have_text('3')
+    receiver=page.locator('#receiverReadouts [data-rx-id="rx"]')
+    expect(receiver).to_be_visible()
+    expect(receiver).to_contain_text(re.compile(r'[-−]18\.0 dBm'))
+    tap=page.touchscreen.tap if touch else page.mouse.click
+    wire_points=[cable_point(page, RF_SENT, q) for q in (.20,.80,.50)]
+    for i, p in enumerate(wire_points):
+        tap(p['x'], p['y'])
+        expect(page.locator('#measurementPanel')).to_be_visible()
+        if i==0: early=dbm(page,'#measurementCurrent')
+        if i==1:
+            later=dbm(page,'#measurementCurrent')
+            assert early - later >= 1.5, (early, later)
+    before = dbm(page,'#measurementCurrent')
+    assert -22 <= before <= -15, before
+    page.locator('#measurementPin').click()
+    expect(page.locator('#measurementPinned')).to_be_visible()
+    measure_cable(page, RF_FILTERED, touch)
+    after = dbm(page,'#measurementCurrent')
+    assert -26 <= after <= -23, after
+    assert after < before and dbm(page,'#measurementBaseline') == before
+    expect(page.locator('#measurementDelta')).to_be_visible()
+    expect(page.locator('#linkcount')).to_have_text('3')
+    # Native select exposes the exact midpoint to keyboard-only users.
+    drawer=page.locator('#benchToolsDrawer summary')
+    drawer.focus()
+    page.keyboard.press('Enter')
+    choice=page.locator('#measurementTarget')
+    expect(choice).to_have_value('1')
+    choice.focus()
+    page.keyboard.press('ArrowUp')
+    expect(choice).to_have_value('0')
+    expect(page.locator('#measurementCurrent')).to_contain_text(re.compile(r'[-−]18\.5 dBm'))
+    position=page.locator('#measurementPosition')
+    position.focus()
+    page.keyboard.press('Home')
+    expect(page.locator('#measurementCurrent')).to_contain_text(re.compile(r'[-−]15\.0 dBm'))
+    page.keyboard.press('End')
+    expect(page.locator('#measurementCurrent')).to_contain_text(re.compile(r'[-−]22\.0 dBm'))
+    assert dbm(page,'#measurementBaseline') == before
+    drawer.focus()
+    page.keyboard.press('Enter')
+    page.locator('#run').click()
+    expect(page.locator('#status')).to_contain_text('Ready')
+    assert not page.locator('#measurementCurrent').is_visible() or 'dBm' not in page.locator('#measurementCurrent').inner_text()
+    assert not page.locator('#measurementPinned').is_visible() or 'dBm' not in page.locator('#measurementPinned').inner_text()
+    assert page.evaluate('document.documentElement.scrollWidth') <= viewport['width']
+    page.locator('#consoleDrawer summary').click()
+    page.locator('[data-panel="links"]').click()
+    page.locator('#panel [data-wire="2"]').click()
+    expect(page.locator('#linkcount')).to_have_text('2')
+    page.locator('#run').click()
+    expect(page.locator('#status')).to_contain_text('Running')
+    if receiver.is_visible():
+        expect(receiver).to_contain_text('No signal')
+    expect(page.locator('#panel')).not_to_contain_text('USRP B200mini #4 · RX')
+    # Inspect the actual disconnected RX pin, rather than only testing badge absence.
+    page.locator('#benchToolsDrawer summary').click()
+    choice=page.locator('#measurementTarget')
+    rx_pin=choice.locator('option').filter(has_text=re.compile(r'^USRP B200mini #4 · RX$'))
+    choice.select_option(label=rx_pin.text_content())
+    expect(page.locator('#measurementCurrent')).to_contain_text('No signal')
+
+def exercise_gpio(page, url, viewport):
+    touch=viewport['width'] < 500
+    page.goto(url)
+    open_fixture(page,fixture(
+        [('uno','arduino',-60,-100,{}),('lit','led',50,0,{}),('dark','led',60,110,{})],
+        [('driven',['uno','D13'],['lit','A'],'#f800ae',1,0),
+         ('floating',['uno','D12'],['dark','A'],'#0090ff',1,0),
+         ('return',['uno','GND'],['lit','K'],'#354052',1,0)],
+        'Digital Diagnostic',
+        {'uno':'void setup() { pinMode(13, OUTPUT); digitalWrite(13, HIGH); } void loop() { delay(10); }'}))
+    page.locator('#run').click()
+    expect(page.locator('#status')).to_contain_text('Running')
+    # Small render differences between browsers change antialiasing and the
+    # position of the sampled stroke. Tap a real exposed part of each cable.
+    for color, pin, expected in [(RF_SENT,'D13','HIGH'),(RF_FILTERED,'D12','Undriven')]:
+        for q in (.25, .48, .72):
+            measure_cable(page, color, touch, q)
+            if pin in page.locator('#measurementLabel').text_content():
+                break
+        expect(page.locator('#measurementLabel')).to_contain_text(pin)
+        expect(page.locator('#measurementCurrent')).to_contain_text(expected)

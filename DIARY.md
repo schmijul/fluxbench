@@ -55,3 +55,9 @@
 - Add a separate RF Link view from the Workbench tabs and USRP inspector. Preserve the existing scalar cable model, project state and FPGA/I/Q workflow.
 - Target one configurable BPSK chain with filter, linear gain, seeded noise, path loss and carrier offset. Measure signal power at each stage. Decode data and the return ACK independently, including a return-only fault. Expose the same model through the local Python bridge; no real hardware is accessed.
 - Local checks: Node 91 passed plus five optional skips; Python 15 passed plus native Verilator skip. Chromium desktop and mobile cover nominal link, weak signal, offset at the same RX power, ACK-only failure, actual touch/keyboard, and loading-fragment retry. Baseline signal-only RX is -45.42 dBm; the weak preset is -110.42 dBm; 2.5 kHz offset fails at the unchanged high-SNR power. Hosted Chromium, Firefox and native verification remain merge gates.
+
+## Click to measure (Workbench)
+- Approved interaction: the first RX level is visible without an extra mode; click a cable or pin to read it, then pin one comparison. Workbench RF readings are simulated scalar power. Digital reads actual supported logic, not voltage. UHD SC16 replay remains a separate sampled experiment.
+- Check normal selection, wire editing, direct tap, keyboard equivalence and removal/stopped states. Demonstrate using a real mobile-sized view and a configured lossy cable/filter, not a canned measurement overlay.
+
+- Mobile portrait acceptance: running RX −18.0 dBm inline; tap two points and pin one for a live difference. Tests cover true canvas touch, desktop pointer, keyboard position and outcomes after disconnect.

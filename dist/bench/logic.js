@@ -1,5 +1,23 @@
 import { catalog, readInput } from '../data.js';
 
+/** Return an actual modeled output; absence is distinct from a driven LOW. */
+export function readDigitalDrive(state, outputs, id, pin) {
+  const part = state?.parts?.find(p => p.id === id);
+  if (!part || !catalog[part.type]?.pins.includes(pin)) return undefined;
+  if (part.type === 'button' && pin === 'OUT') return readInput(state, id, pin);
+  const supported = (part.type === 'arduino' && /^D\d+$/.test(pin))
+    || (part.type === 'esp32' && /^GPIO\d+$/.test(pin))
+    || (part.type === 'fpga' && /^GPIO_OUT[0-7]$/.test(pin));
+  if (!supported) return undefined;
+  const values = outputs?.[id];
+  const numeric = /^(?:D|GPIO)(\d+)$/.exec(pin)?.[1];
+  for (const key of [pin, numeric]) {
+    const value = key === undefined ? undefined : values?.[key];
+    if (typeof value === 'boolean' || Number.isFinite(value)) return value;
+  }
+  return undefined;
+}
+
 // Logic observations mirror the small virtual model, not voltages, current,
 // electrical net solving, contention, or the LED's grounded visual state.
 export function readDigitalPin(state, outputs, id, pin) {
