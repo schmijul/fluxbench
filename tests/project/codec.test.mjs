@@ -86,3 +86,31 @@ test('invalid input produces actionable errors before replacing an open project'
   badCase(value => { value.scripts.bad = '// dangling sketch'; }, /scripts\.bad/);
   badCase(value => { value.backends = JSON.parse('{ "__proto__": { "dangerous": true } }'); }, /reserved key/);
 });
+
+test('component names are optional presentation data and preserve IDs, geometry and RF results', () => {
+  const design = demo();
+  design.parts[0].name = '  RF <source> 🎛️  ';
+  design.parts[1].name = 'Bias controller';
+  design.parts[2].name = 'Bias controller';
+  design.parts[3].name = ' ';
+  const baseline = migrateProject(demo());
+  const reopened = parseProject(serializeProject(design));
+  assert.deepEqual(reopened.parts.map(p => p.name), ['RF <source> 🎛️', 'Bias controller', 'Bias controller', undefined]);
+  assert.deepEqual(reopened.parts.map(({name, ...part}) => part), baseline.parts);
+  assert.deepEqual(reopened.wires, baseline.wires);
+  assert.deepEqual(solve(reopened, {uno:{7:1}}), solve(baseline, {uno:{7:1}}));
+  assert.deepEqual(parseProject(serializeProject(reopened)), reopened);
+});
+
+test('project component names reject controls and oversized or non-string values', () => {
+  for (const name of ['', 'x'.repeat(256), 'AC Puls / Messpunkt ②']) {
+    const design = demo();
+    design.parts[0].name = name;
+    assert.equal(parseProject(serializeProject(design)).parts[0].name, name || undefined);
+  }
+  for (const name of [23, null, 'x'.repeat(257), 'line\nbreak', 'tab\tinside', 'bad\u007fname', 'invisible\u202e', 'line\u2028separator']) {
+    const design = demo();
+    design.parts[0].name = name;
+    assert.throws(() => serializeProject(design), /parts\[0\]\.name: Use up to 256 characters/);
+  }
+});

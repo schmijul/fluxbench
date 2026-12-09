@@ -5,6 +5,7 @@ from playwright.sync_api import expect, sync_playwright
 from blink_bench import static_server
 from uhd_replay import exercise as uhd_file_workflow
 from click_measure import exercise as measure_workflow, exercise_gpio as measure_gpio
+from component_names import exercise as component_names_workflow
 
 VIEWPORTS = ({"width": 1440, "height": 1000}, {"width": 390, "height": 850})
 
@@ -183,6 +184,14 @@ def main():
                     measure_gpio(gpio_page, url, viewport)
                     assert not errors, f'JavaScript errors: {errors}'
                     print(f"{args.browser} {viewport['width']}x{viewport['height']}: radio link passed", flush=True)
+            for viewport in VIEWPORTS:
+                with browser.new_context(viewport=viewport, accept_downloads=True) as naming_context:
+                    naming_page = naming_context.new_page()
+                    errors = []
+                    naming_page.on('pageerror', lambda error: errors.append(str(error)))
+                    component_names_workflow(browser, naming_page, url, viewport)
+                    assert not errors, f'JavaScript errors: {errors}'
+                    print(f"{args.browser} {viewport['width']}x{viewport['height']}: component naming passed", flush=True)
             with browser.new_context(viewport=VIEWPORTS[0]) as context:
                 page = context.new_page()
                 errors = []

@@ -1,4 +1,5 @@
 import { catalog } from '../data.js';
+import { normalizeComponentName } from '../component-names.js';
 
 export const MAX_PROJECT_BYTES = 5_000_000;
 const MAX_HDL_BYTES = 256 * 1024;
@@ -89,9 +90,15 @@ function normalPart(value, index, ids) {
     y: number(part.y, `${path}.y`, -1_000_000, 1_000_000),
     props,
   };
-  for (const field of ['name', 'label']) {
-    if (Object.hasOwn(part, field)) result[field] = string(part[field], `${path}.${field}`);
+  if (Object.hasOwn(part, 'name')) {
+    try {
+      const name = normalizeComponentName(part.name);
+      if (name) result.name = name;
+    } catch (error) {
+      problem(`${path}.name`, error.message);
+    }
   }
+  if (Object.hasOwn(part, 'label')) result.label = string(part.label, `${path}.label`);
   if (type === 'fpga') {
     const source = Object.hasOwn(part, 'source') ? part.source : props.source;
     if (source !== undefined) {

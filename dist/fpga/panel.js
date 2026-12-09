@@ -1,3 +1,4 @@
+import { componentLabel, customComponentName } from '../component-names.js';
 import { fpgaWiring } from './wiring.js';
 import { compareFir, parseIqCsv, parseIqSc16, spectrum } from './iq.js';
 import { DEFAULT_HDL } from './example.js';
@@ -63,8 +64,8 @@ function hexByte(value) {
   return `0x${finiteInteger(value, 0).toString(16).padStart(2, '0').toUpperCase()}`;
 }
 
-function readableId(part, index = 0) {
-  const label = part?.name || part?.label || part?.id || `FPGA ${index + 1}`;
+function readableId(part, parts, index = 0) {
+  const label = customComponentName(part) ? componentLabel(part, parts, undefined, false) : part?.label || part?.id || `FPGA ${index + 1}`;
   return String(label);
 }
 
@@ -528,7 +529,7 @@ export function mountFpgaPanel(host, hooks = {}) {
     }
     const selected = state.parts.find(part => part.id === state.selected && part.type === 'fpga');
     if (!parts.some(part => part.id === activeId)) activeId = selected?.id || parts[0].id;
-    target.replaceChildren(...parts.map((part, index) => new Option(readableId(part, index), part.id)));
+    target.replaceChildren(...parts.map((part, index) => new Option(readableId(part, parts, index), part.id)));
     target.value = activeId;
     const part = currentPart(state);
     if (part && loadedPart !== part) {

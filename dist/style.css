@@ -97,3 +97,8 @@ main[data-view="rf-link"] > .bench-live-inputs { display: none; }
 .workarea:is([data-tool="wire"],[data-tool="orbit"]) .measurement-panel{display:none}
 .measurement-picker[hidden]{display:none}
 .measurement-picker input[type=range]{max-width:100%;accent-color:#7253d6}
+
+/* Names are free text, not part of the component's electrical identity. */
+#inspector #componentName{width:100%;min-width:0}
+#inspector h3,#componentNameStatus,#measurementLabel,#measurementBaselineLabel,#panel td,.bench-buttons button{overflow-wrap:anywhere}
+.editorbar select{min-width:0;max-width:100%;text-overflow:ellipsis}

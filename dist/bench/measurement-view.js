@@ -1,3 +1,4 @@
+import { componentLabel, customComponentName } from '../component-names.js';
 import { catalog, pinInfo } from '../data.js';
 import { formatDbm, isMeasurementPointPresent, readMeasurement } from './measurement.js';
 
@@ -20,9 +21,9 @@ export function mountMeasurements({ panel, readouts, target, position, positionR
   const endpointName = (id, name, compact = false) => {
     const index = frame.state.parts.findIndex(p => p.id === id);
     if (index < 0) return name;
-    const type = frame.state.parts[index].type;
-    const compactName = {usrp:'USRP',rfFilter:'Bandpass',amp:'Amplifier',arduino:'Uno'}[type];
-    return `${(compact && compactName) || catalog[type].name} #${index + 1} · ${name}`;
+    const part = frame.state.parts[index];
+    const compactName = {usrp:'USRP',rfFilter:'Bandpass',amp:'Amplifier',arduino:'Uno'}[part.type];
+    return `${componentLabel(part, frame.state.parts, (compact && compactName) || catalog[part.type].name)} · ${name}`;
   };
 
   function label(point, compact = false) {
@@ -37,7 +38,7 @@ export function mountMeasurements({ panel, readouts, target, position, positionR
   function updateTargets() {
     // Rebuild only when the project graph changes, not on the simulation tick.
     const {state} = frame;
-    const signature = JSON.stringify([state.parts.map(p => [p.id, p.type]), state.wires.map(w => [w.from, w.to])]);
+    const signature = JSON.stringify([state.parts.map(p => [p.id, p.type, customComponentName(p)]), state.wires.map(w => [w.from, w.to])]);
     const changed = signature !== targetSignature || state.wires.some((wire, i) => targets[i]?.wire !== wire);
     if (changed) {
       targetSignature = signature;
