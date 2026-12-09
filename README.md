@@ -4,6 +4,14 @@ A virtual electronics bench for when you don't have the hardware. Wire a circuit
 
 [Getting started](docs/getting-started.md) · [HDL and I/Q guide](docs/hdl-and-iq.md) · [Documentation](docs/README.md) · [Roadmap](docs/roadmap.md)
 
+## Watch the product demo
+
+See the Breadboard tab in action: press the button, move the ground jumper across the split rail, and watch the LED go dark while pin D13 stays HIGH. The last part replays the experiment and a digital Workbench export through the [local Python API](docs/python-api.md).
+
+[![Play the 35-second FluxBench demo: a push button lights an LED on the virtual breadboard](docs/screenshots/fluxbench-product-preview.jpg)](docs/videos/fluxbench-product-demo-en.mp4)
+
+[Watch the English demo (MP4, 35 seconds)](docs/videos/fluxbench-product-demo-en.mp4)
+
 ## Try the breadboard
 
 Start the local browser app with `python3 -m http.server 8000 --directory dist`. Open **Breadboard** from the Workbench, or visit <http://localhost:8000/#breadboard>. Click the physical-style push button to light the LED. Then select the marked ground jumper end and move it across the rail gap: D13 stays HIGH, but the LED goes out. Move it back to repair the circuit.
