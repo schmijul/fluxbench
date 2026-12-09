@@ -160,7 +160,7 @@ function finite(value, fallback = 0) {
   return Number.isFinite(number) ? number : fallback;
 }
 
-function pinInfo(type, pin) {
+export function pinInfo(type, pin) {
   if (pin === "GND") return { domain: "ground", direction: "passive" };
   if (type === "iqSource" && pin === "IQ_OUT") return { domain: "iq", direction: "out" };
   if (type === "iqMonitor" && pin === "IQ_IN") return { domain: "iq", direction: "in" };
@@ -467,6 +467,11 @@ export function solve(state, outputs = {}) {
   const levels = {};
   const received = {};
   const filterInputs = {};
+  // Wire identity is intentional: an imported second wire may reuse an ID or
+  // endpoints but must not inherit the accepted wire’s reading.
+  const rfWireSignals = new Map();
+  const rfPinLevels = new Map();
+  const gpioWires = new Set();
   const active = {};
   const warnings = [];
   const allParts = parts(state);
@@ -493,7 +498,9 @@ export function solve(state, outputs = {}) {
     }
     seenConnections.add(key);
     const source = partById(state, wire.from[0]);
-    if (pinInfo(source.type, wire.from[1]).domain === "rf") {
+    const domain = pinInfo(source.type, wire.from[1]).domain;
+    if (domain === "gpio") gpioWires.add(wire);
+    if (domain === "rf") {
       if (validRfWires.some((candidate) => touches(candidate.to, wire.to[0], wire.to[1]))) {
         warnings.push(`RF input “${wire.to[0]}.${wire.to[1]}” has multiple sources; the additional connection was ignored.`);
         continue;
@@ -510,6 +517,7 @@ export function solve(state, outputs = {}) {
   for (const part of allParts) {
     if (part.type === "usrp") {
       levels[part.id] = roundedLevel(finite(propsFor(part).txPower));
+      if (Number.isFinite(levels[part.id])) rfPinLevels.set(endpointKey([part.id, "TX"]), levels[part.id]);
       active[part.id] = true;
     } else if (part.type === "amp" && amplifierEnable(state, part, outputs, warnings)) {
       enabledAmplifiers.add(part.id);
@@ -532,9 +540,13 @@ export function solve(state, outputs = {}) {
       // A path may terminate at the RX of the same USRP that originated it;
       // RX has no outgoing transition and therefore cannot close a cycle.
       if (!target || (signal.visited.has(target.id) && target.type !== "usrp")) continue;
+      const lossDb = cableLoss(wire);
+      const inputLevel = signal.level - lossDb;
+      if (!Number.isFinite(inputLevel) || !Number.isFinite(signal.level)) continue;
+      rfWireSignals.set(wire, { launchDbm: signal.level, lossDb });
+      rfPinLevels.set(endpointKey(wire.to), inputLevel);
+      // A disabled amplifier can still receive energy at IN, but cannot drive OUT.
       if (target.type === "amp" && !enabledAmplifiers.has(target.id)) continue;
-
-      const inputLevel = signal.level - cableLoss(wire);
       if (target.type === "rfFilter") filterInputs[target.id] = roundedLevel(inputLevel);
       const nextLevel = roundedLevel(transformRfLevel(target, inputLevel, signal.frequencyHz));
       if (target.type === "usrp") {
@@ -547,9 +559,11 @@ export function solve(state, outputs = {}) {
       const visited = new Set(signal.visited);
       visited.add(target.id);
       if (target.type === "amp" || target.type === "rfFilter") {
+        if (Number.isFinite(nextLevel)) rfPinLevels.set(endpointKey([target.id, "OUT"]), nextLevel);
         queue.push({ id: target.id, pin: "OUT", level: nextLevel, frequencyHz: signal.frequencyHz, visited });
       } else if (target.type === "splitter") {
         for (const pin of catalog.splitter.pins.filter((candidate) => /^OUT\d+$/.test(candidate))) {
+          if (Number.isFinite(nextLevel)) rfPinLevels.set(endpointKey([target.id, pin]), nextLevel);
           queue.push({ id: target.id, pin, level: nextLevel, frequencyHz: signal.frequencyHz, visited: new Set(visited) });
         }
       }
@@ -570,5 +584,5 @@ export function solve(state, outputs = {}) {
     }
   }
 
-  return { levels, received, filterInputs, active, warnings: [...new Set(warnings)] };
+  return { levels, received, filterInputs, rfWireSignals, rfPinLevels, gpioWires, active, warnings: [...new Set(warnings)] };
 }

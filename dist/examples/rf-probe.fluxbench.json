@@ -1,0 +1,86 @@
+{
+  "format": "fluxbench",
+  "version": 1,
+  "name": "RF Filter Diagnostic",
+  "parts": [
+    {
+      "id": "tx",
+      "type": "usrp",
+      "x": -70,
+      "y": -155,
+      "props": {
+        "frequencyHz": 915000000,
+        "txPower": -15
+      }
+    },
+    {
+      "id": "bpf",
+      "type": "rfFilter",
+      "x": 73,
+      "y": -55,
+      "props": {}
+    },
+    {
+      "id": "amp",
+      "type": "amp",
+      "x": -65,
+      "y": 50,
+      "props": {
+        "enabled": 1,
+        "gain": 12
+      }
+    },
+    {
+      "id": "rx",
+      "type": "usrp",
+      "x": 62,
+      "y": 155,
+      "props": {}
+    }
+  ],
+  "wires": [
+    {
+      "id": "before-filter",
+      "from": [
+        "tx",
+        "TX"
+      ],
+      "to": [
+        "bpf",
+        "IN"
+      ],
+      "color": "#f800ae",
+      "lengthM": 7,
+      "lossPerM": 1
+    },
+    {
+      "id": "after-filter",
+      "from": [
+        "bpf",
+        "OUT"
+      ],
+      "to": [
+        "amp",
+        "IN"
+      ],
+      "color": "#0090ff",
+      "lengthM": 3,
+      "lossPerM": 1
+    },
+    {
+      "id": "after-amp",
+      "from": [
+        "amp",
+        "OUT"
+      ],
+      "to": [
+        "rx",
+        "RX"
+      ],
+      "color": "#725adb",
+      "lengthM": 4,
+      "lossPerM": 1
+    }
+  ],
+  "scripts": {}
+}

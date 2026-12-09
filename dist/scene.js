@@ -1,6 +1,7 @@
 import { drawModel, sizes } from './models.js';
 import { catalog } from './data.js';
 import { routeJumper } from './bench/route.js';
+import { routeMetrics, projectRoutePoint, pointAlongRoute, quadraticPoints, cubicPoints } from './bench/measure-route.js';
 
 const TAU = Math.PI * 2;
 const ISO_YAW = -Math.PI / 4;
@@ -175,6 +176,8 @@ function makeNoopCallbacks(callbacks = {}) {
     onPin: typeof callbacks.onPin === 'function' ? callbacks.onPin : () => {},
     onAdd: typeof callbacks.onAdd === 'function' ? callbacks.onAdd : () => {},
     onZoom: typeof callbacks.onZoom === 'function' ? callbacks.onZoom : () => {},
+    onMeasure: typeof callbacks.onMeasure === 'function' ? callbacks.onMeasure : () => {},
+    onReceivers: typeof callbacks.onReceivers === 'function' ? callbacks.onReceivers : () => {},
   };
 }
 
@@ -189,11 +192,13 @@ export function createScene(canvas, callbacks = {}) {
   const camera = { yaw: ISO_YAW, pitch: ISO_PITCH, scale: 1, panX: 0, panY: 0 };
   const view = { width: 1, height: 1, dpr: 1 };
   const livePositions = new Map();
-  let sceneState = { parts: [], wires: [], selected: null };
+  let sceneState = { parts: [], wires: [], selected: null, measurements: [] };
   let tool = 'select';
   let mode = 'iso';
   let pointer = null;
   let hoverPin = null;
+  let hoverMeasure = false;
+  const measureRoutes = new Map();
   let autoFitted = false;
   let hasFitted = false;
   let fitScale = 1;
@@ -500,31 +505,43 @@ export function createScene(canvas, callbacks = {}) {
         wireIndex, previousRoutes, sceneState.wires.length)
       : null;
     if (orthogonal) previousRoutes.push(orthogonal);
+    const lines = [];
+    const projected = [start];
+    if (orthogonal) {
+      // The hit path follows the same rounded corners as the visible wire.
+      for (let i = 1; i < orthogonal.length - 1; i += 1) {
+        const before = orthogonal[i - 1], point = orthogonal[i], after = orthogonal[i + 1];
+        const beforeLength = Math.hypot(point.x - before.x, point.y - before.y);
+        const afterLength = Math.hypot(after.x - point.x, after.y - point.y);
+        const r = Math.min(5, beforeLength / 2, afterLength / 2);
+        if (!r) { lines.push([point]); projected.push(point); continue; }
+        const entrance = { x: point.x + (before.x - point.x) * r / beforeLength,
+          y: point.y + (before.y - point.y) * r / beforeLength };
+        const exit = { x: point.x + (after.x - point.x) * r / afterLength,
+          y: point.y + (after.y - point.y) * r / afterLength };
+        lines.push([entrance, point, exit]);
+        projected.push(entrance, ...quadraticPoints(entrance, point, exit));
+      }
+      projected.push(end);
+    } else projected.push(...cubicPoints(start, c1, c2, end));
+    measureRoutes.set(wire, routeMetrics(projected));
     const path = () => {
       ctx.beginPath();
       ctx.moveTo(start.x, start.y);
       if (orthogonal) {
-        // Round corners without moving the actual endpoints.
-        for (let i = 1; i < orthogonal.length - 1; i += 1) {
-          const before = orthogonal[i - 1], point = orthogonal[i], after = orthogonal[i + 1];
-          const beforeLength = Math.hypot(point.x - before.x, point.y - before.y);
-          const afterLength = Math.hypot(after.x - point.x, after.y - point.y);
-          const r = Math.min(5, beforeLength / 2, afterLength / 2);
-          if (!r) { ctx.lineTo(point.x, point.y); continue; }
-          ctx.lineTo(point.x + (before.x - point.x) * r / beforeLength,
-            point.y + (before.y - point.y) * r / beforeLength);
-          ctx.quadraticCurveTo(point.x, point.y,
-            point.x + (after.x - point.x) * r / afterLength,
-            point.y + (after.y - point.y) * r / afterLength);
+        for (const [entrance, point, exit] of lines) {
+          ctx.lineTo(entrance.x, entrance.y);
+          if (point) ctx.quadraticCurveTo(point.x, point.y, exit.x, exit.y);
         }
         ctx.lineTo(end.x, end.y);
       } else ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, end.x, end.y);
     };
 
+    const measured = sceneState.measurements.some(point => point.kind === 'wire' && point.wire === wire);
     ctx.save();
     path();
-    ctx.strokeStyle = 'rgba(48,35,64,.20)';
-    ctx.lineWidth = mode === 'top' ? 5 : clamp(6 * camera.scale, 3.5, 8);
+    ctx.strokeStyle = measured ? '#403963' : 'rgba(48,35,64,.20)';
+    ctx.lineWidth = measured ? 7 : mode === 'top' ? 5 : clamp(6 * camera.scale, 3.5, 8);
     ctx.lineCap = 'round';
     ctx.shadowColor = 'rgba(38,27,53,.32)';
     ctx.shadowBlur = mode === 'top' ? 2 : 8;
@@ -533,7 +550,7 @@ export function createScene(canvas, callbacks = {}) {
     ctx.shadowColor = 'transparent';
     path();
     ctx.strokeStyle = wire.color || '#7c5cff';
-    ctx.lineWidth = mode === 'top' ? 3 : clamp(3.6 * camera.scale, 2.4, 5.5);
+    ctx.lineWidth = measured ? 4 : mode === 'top' ? 3 : clamp(3.6 * camera.scale, 2.4, 5.5);
     ctx.stroke();
     path();
     ctx.strokeStyle = 'rgba(255,255,255,.44)';
@@ -693,6 +710,7 @@ export function createScene(canvas, callbacks = {}) {
     const parts = sceneState.parts.map(actualPart);
     const partsById = new Map(parts.map((part) => [part.id, part]));
     const previousRoutes = [];
+    measureRoutes.clear();
     sceneState.wires.forEach((wire, index) => drawCable(wire, partsById, index, previousRoutes));
 
     const sorted = [...parts].sort((a, b) => {
@@ -724,6 +742,31 @@ export function createScene(canvas, callbacks = {}) {
       if (!staticThumbnail) drawChipLabel(part, sceneState.parts.findIndex((item) => item.id === part.id) + 1);
       if (!staticThumbnail && (tool === 'wire' || sceneState.selected === part.id)) drawPins(part);
     }
+    if (!staticThumbnail) {
+      sceneState.measurements.forEach(point => {
+        let marker;
+        if (point.kind === 'wire') marker = pointAlongRoute(measureRoutes.get(point.wire), point.fraction);
+        else if (partsById.has(point.id)) {
+          const pin = pinAnchor(partsById.get(point.id), point.pin);
+          marker = project(pin.x, pin.y, pin.z + 1);
+        }
+        if (!marker) return;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(marker.x, marker.y, 6, 0, TAU);
+        ctx.fillStyle = point.pinned ? '#a55b06' : '#5737b8';
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 2;
+        ctx.fill(); ctx.stroke();
+        ctx.restore();
+      });
+      const incoming = new Set(sceneState.wires.filter(w => w.to?.[1] === 'RX').map(w => w.to[0]));
+      events.onReceivers(parts.filter(p => p.type === 'usrp' && incoming.has(p.id)).map(p => {
+        const {d} = partSize(p.type);
+        const anchor = project(p.x, p.y - d / 2 - 9, 3);
+        return {id: p.id, ...anchor, selectable: tool === 'select'};
+      }));
+    }
   }
 
   function normalizeState(nextState = {}) {
@@ -737,6 +780,7 @@ export function createScene(canvas, callbacks = {}) {
       wires: Array.isArray(nextState.wires) ? nextState.wires : [],
       selected: nextState.selected ?? null,
       active: nextState.active && typeof nextState.active === 'object' ? nextState.active : {},
+      measurements: Array.isArray(nextState.measurements) ? nextState.measurements : [],
     };
   }
 
@@ -752,19 +796,35 @@ export function createScene(canvas, callbacks = {}) {
     return candidates.find((candidate) => pointInPolygon(point, candidate.footprint))?.part || null;
   }
 
-  function pinHit(point) {
+  function pinHit(point, measure = false, touch = false) {
     let best = null;
     for (const rawPart of sceneState.parts) {
       const part = actualPart(rawPart);
       for (const pin of pinsForPart(part)) {
-        const screen = project(pin.x, pin.y, pin.z);
+        if (measure && sceneState.selected !== part.id && !sceneState.wires.some(w =>
+          [w.from, w.to].some(endpoint => endpoint?.[0] === part.id && endpoint[1] === pin.name))) continue;
+        const screen = project(pin.x, pin.y, pin.z + (measure ? 1 : 0));
         const distance = Math.hypot(screen.x - point.x, screen.y - point.y);
-        if (distance <= 11 && (!best || distance < best.distance)) {
+        if (distance <= (measure ? touch ? 12 : 8 : 11) && (!best || distance < best.distance)) {
           best = { id: part.id, pin: pin.name, distance };
         }
       }
     }
     return best;
+  }
+
+  function measureHit(point, part, touch) {
+    const pin = pinHit(point, true, touch);
+    if (pin) return { kind: 'pin', id: pin.id, pin: pin.pin };
+    // Parts are painted over cables. Never select a hidden segment through a board.
+    if (part) return null;
+    let nearest = null;
+    for (const [wire, route] of measureRoutes) {
+      const hit = projectRoutePoint(route, point);
+      if (hit && hit.distance <= (touch ? 16 : 8) &&
+          (!nearest || hit.distance <= nearest.distance)) nearest = {kind: 'wire', wire, ...hit};
+    }
+    return nearest;
   }
 
   function eventPoint(event) {
@@ -776,11 +836,11 @@ export function createScene(canvas, callbacks = {}) {
     if (pointer) canvas.style.cursor = pointer.kind === 'drag' ? 'grabbing' : pointer.kind === 'orbit' ? 'grabbing' : 'move';
     else if (tool === 'wire') canvas.style.cursor = hoverPin ? 'crosshair' : 'cell';
     else if (tool === 'orbit') canvas.style.cursor = 'grab';
-    else canvas.style.cursor = 'default';
+    else canvas.style.cursor = hoverMeasure ? 'pointer' : 'default';
   }
 
   function onPointerDown(event) {
-    if (event.button !== 0 && event.button !== 1 && event.button !== 2) return;
+    if (pointer || (event.button !== 0 && event.button !== 1 && event.button !== 2)) return;
     const point = eventPoint(event);
     canvas.focus?.({ preventScroll: true });
     canvas.setPointerCapture?.(event.pointerId);
@@ -796,22 +856,26 @@ export function createScene(canvas, callbacks = {}) {
     }
 
     const hit = partHit(point);
+    const measure = tool === 'select' && event.button === 0 && !event.shiftKey && !event.altKey
+      ? measureHit(point, hit, event.pointerType === 'touch')
+      : null;
     const wantsPan = event.button !== 0 || event.shiftKey || event.altKey || (!hit && tool !== 'orbit');
     if (tool === 'orbit' && !wantsPan && event.button === 0) {
       pointer = { kind: 'orbit', id: event.pointerId, start: point, yaw: camera.yaw, pitch: camera.pitch };
     } else if (wantsPan || tool === 'orbit') {
       pointer = { kind: 'pan', id: event.pointerId, start: point, panX: camera.panX, panY: camera.panY };
-      if (!hit && tool === 'select' && event.button === 0) events.onSelect(null);
+      if (!hit && !measure && tool === 'select' && event.button === 0) events.onSelect(null);
     } else if (hit && tool === 'select') {
       const worldPoint = unproject(point.x, point.y);
       pointer = {
         kind: 'drag', id: event.pointerId, start: point, part: hit,
         offsetX: hit.x - worldPoint.x, offsetY: hit.y - worldPoint.y,
       };
-      events.onSelect(hit.id);
+      if (!measure) events.onSelect(hit.id);
     } else if (!hit && tool === 'select') {
       events.onSelect(null);
     }
+    if (pointer) pointer.measure = measure;
     autoFitted = false;
     updateCursor();
   }
@@ -826,10 +890,17 @@ export function createScene(canvas, callbacks = {}) {
           draw();
         }
       }
+      hoverMeasure = tool === 'select' && !!measureHit(point, partHit(point), false);
       updateCursor();
       return;
     }
 
+    if (pointer.measure) {
+      if (Math.hypot(point.x - pointer.start.x, point.y - pointer.start.y) < 6) return;
+      pointer.measure = null;
+      if (pointer.kind === 'drag') events.onSelect(pointer.part.id);
+      else if (pointer.kind === 'pan') events.onSelect(null);
+    }
     if (pointer.kind === 'drag') {
       const worldPoint = unproject(point.x, point.y);
       const x = Math.round((worldPoint.x + pointer.offsetX) * 10) / 10;
@@ -849,12 +920,15 @@ export function createScene(canvas, callbacks = {}) {
 
   function onPointerUp(event) {
     if (!pointer || pointer.id !== event.pointerId) return;
+    const measurement = event.type === 'pointerup' && Math.hypot(eventPoint(event).x - pointer.start.x, eventPoint(event).y - pointer.start.y) < 6
+      ? pointer.measure : null;
     if (pointer.kind === 'drag') {
       const live = livePositions.get(pointer.part.id);
       if (live) events.onMove(pointer.part.id, live.x, live.y);
     }
     pointer = null;
     canvas.releasePointerCapture?.(event.pointerId);
+    if (measurement) events.onMeasure(measurement);
     updateCursor();
   }
 
@@ -934,6 +1008,7 @@ export function createScene(canvas, callbacks = {}) {
       if (!['select', 'wire', 'orbit'].includes(nextTool)) return api;
       tool = nextTool;
       hoverPin = null;
+      hoverMeasure = false;
       updateCursor();
       draw();
       return api;
