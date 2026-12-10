@@ -9,12 +9,14 @@ import subprocess
 from typing import Any, Mapping, Sequence
 
 __all__ = ["FluxBenchError", "run_breadboard", "run_project", "verify_suite",
-           "run_digital_project", "run_rf_link", "run_rf_power_project"]
+           "run_digital_project", "run_rf_link", "run_rf_power_project", "run_many"]
 __version__ = "0.1.0"
 _MAX_REQUEST = 65_536
 _MAX_ACTIONS = 256
 _MAX_TIMEOUT = 60.0
 _MAX_PROJECT_BYTES = 5_000_000
+_MAX_RF_BATCH_BYTES = 16_000_000
+_MAX_RF_BATCH_CASES = 512
 
 
 class FluxBenchError(RuntimeError):
@@ -314,19 +316,82 @@ def run_rf_power_project(
     Reports modeled RF values only. Project scripts, samples and backend
     metadata are inert; no firmware, host code or hardware is run.
     """
+    _check_rf_run_options(node, timeout)
+    payload = b'{"schemaVersion":1,"project":' + _rf_project_bytes(project_path_or_dict) + b'}'
+    result = _rf_power_request(payload, repo_root=repo_root, node=node, timeout=timeout)
+    if not _is_rf_power_result(result):
+        raise FluxBenchError("FluxBench RF power bridge returned invalid JSON")
+    return result
+
+
+def run_many(
+    projects: Sequence[str | os.PathLike[str] | Mapping[str, Any]], *,
+    repo_root: str | os.PathLike[str] | None = None,
+    node: str = "node", timeout: float = 30,
+) -> list[dict[str, Any]]:
+    """Run 1–512 static Workbench RF projects in one local Node process.
+
+    Results preserve input order and use the exact single-project schema.
+    Each case is parsed and solved independently; errors identify a zero-
+    based case index where possible and no partial results are returned.
+    The timeout applies to the whole Node run, not to each project.
+    """
+    _check_rf_run_options(node, timeout)
+    if isinstance(projects, (str, bytes, bytearray)) or not isinstance(projects, Sequence):
+        raise ValueError("projects must be a sequence of project files or mappings")
+    if not 1 <= len(projects) <= _MAX_RF_BATCH_CASES:
+        raise ValueError("projects must contain 1–512 cases")
+    prefix = b'{"schemaVersion":1,"projects":['
+    parts = []
+    size = len(prefix) + 2
+    for index, project in enumerate(projects):
+        try:
+            part = _rf_project_bytes(project)
+        except ValueError as exc:
+            raise ValueError(f"projects[{index}]: {exc}") from exc
+        size += len(part) + bool(index)
+        if size > _MAX_RF_BATCH_BYTES:
+            raise ValueError("batch request exceeds 16000000 bytes")
+        parts.append(part)
+    result = _rf_power_request(prefix + b','.join(parts) + b']}', repo_root=repo_root,
+                               node=node, timeout=timeout)
+    if (not isinstance(result, dict) or result.get("schemaVersion") != 1
+            or not isinstance(result.get("results"), list) or len(result["results"]) != len(parts)
+            or not all(_is_rf_power_result(case) for case in result["results"])):
+        raise FluxBenchError("FluxBench RF power bridge returned invalid JSON")
+    return result["results"]
+
+
+def _check_rf_run_options(node: str, timeout: float) -> None:
     if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0 < timeout <= _MAX_TIMEOUT:
         raise ValueError("timeout must be greater than zero and at most 60 seconds")
     if not isinstance(node, str) or not node:
         raise ValueError("node must be a non-empty executable name")
+
+
+def _rf_project_bytes(project_path_or_dict: str | os.PathLike[str] | Mapping[str, Any]) -> bytes:
     project = _read_project(project_path_or_dict)
     try:
-        project_json = json.dumps(project, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
-        project_bytes = project_json.encode("utf-8")
+        project_bytes = json.dumps(project, separators=(",", ":"), ensure_ascii=False,
+                                   allow_nan=False).encode("utf-8")
     except (TypeError, ValueError, RecursionError) as exc:
         raise ValueError("project must contain JSON-serializable values") from exc
     if len(project_bytes) > _MAX_PROJECT_BYTES:
         raise ValueError("project exceeds 5000000 bytes")
-    payload = b'{"schemaVersion":1,"project":' + project_bytes + b'}'
+    return project_bytes
+
+
+def _is_rf_power_result(result: Any) -> bool:
+    return (isinstance(result, dict) and result.get("schemaVersion") == 1
+            and all(isinstance(result.get(key), dict)
+                    for key in ("received", "filterInputs", "rfAirPaths", "rfWireSignals"))
+            and isinstance(result.get("warnings"), list))
+
+
+def _rf_power_request(
+    payload: bytes, *, repo_root: str | os.PathLike[str] | None,
+    node: str, timeout: float,
+) -> Any:
     root = Path(repo_root).expanduser().resolve() if repo_root is not None else Path(__file__).resolve().parents[2]
     bridge = root / "cli" / "rf-power-json.mjs"
     if not bridge.is_file() or not (root / "dist" / "data.js").is_file():
@@ -348,12 +413,6 @@ def run_rf_power_project(
             reason = completed.stderr.decode("utf-8", errors="replace").strip()[:500] or "bridge failed"
         raise FluxBenchError(f"FluxBench RF power experiment failed: {reason}")
     try:
-        result = json.loads(completed.stdout)
-        if (not isinstance(result, dict) or result.get("schemaVersion") != 1 or
-                not all(isinstance(result.get(key), dict)
-                        for key in ("received", "filterInputs", "rfAirPaths", "rfWireSignals")) or
-                not isinstance(result.get("warnings"), list)):
-            raise ValueError("invalid RF power result")
-        return result
+        return json.loads(completed.stdout)
     except ValueError as exc:
         raise FluxBenchError("FluxBench RF power bridge returned invalid JSON") from exc
