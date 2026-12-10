@@ -89,6 +89,19 @@ jobs:
         run: |
           "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/rf_link.py --browser "${{ matrix.browser }}"
 
+      - name: Exercise RF and digital cable measurement
+        run: |
+          "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/click_measure.py --browser "${{ matrix.browser }}"
+      - name: Exercise browser-only UHD-style SC16 replay
+        run: |
+          "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/uhd_replay.py --browser "${{ matrix.browser }}"
+      - name: Exercise component names and persistence
+        run: |
+          "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/component_names.py --browser "${{ matrix.browser }}"
+      - name: Exercise free-space RF workbench
+        run: |
+          "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/rf_airpath.py --browser "${{ matrix.browser }}"
+
   firmware-sil:
     name: Firmware SIL and electronics preflight
     runs-on: ubuntu-24.04

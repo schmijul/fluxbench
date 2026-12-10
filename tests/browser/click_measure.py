@@ -1,8 +1,11 @@
 """Probe the rendered Workbench cables with ordinary pointer and touch events."""
+import argparse
 import json
 import re
 from pathlib import Path
-from playwright.sync_api import expect
+from playwright.sync_api import expect, sync_playwright
+
+from blink_bench import VIEWPORTS, static_server
 
 RF_SENT = [248, 0, 174]
 RF_FILTERED = [0, 144, 255]
@@ -146,3 +149,25 @@ def exercise_gpio(page, url, viewport):
                 break
         expect(page.locator('#measurementLabel')).to_contain_text(pin)
         expect(page.locator('#measurementCurrent')).to_contain_text(expected)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--browser', choices=('chromium', 'firefox'), required=True)
+    parser.add_argument('--executable')
+    config = parser.parse_args()
+    with static_server() as url, sync_playwright() as playwright:
+        with getattr(playwright, config.browser).launch(executable_path=config.executable) as browser:
+            for viewport in VIEWPORTS:
+                for scenario in (exercise, exercise_gpio):
+                    with browser.new_context(viewport=viewport, has_touch=viewport['width'] < 500) as context:
+                        page = context.new_page()
+                        errors = []
+                        page.on('pageerror', lambda error: errors.append(str(error)))
+                        scenario(page, url, viewport)
+                        assert not errors, errors
+                print(f"{config.browser} click measurement {viewport['width']}×{viewport['height']}: passed", flush=True)
+
+
+if __name__ == '__main__':
+    main()
