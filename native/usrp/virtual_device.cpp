@@ -1,4 +1,4 @@
-// FluxBench deterministic, offline, one-channel SC16 virtual endpoint.
+// FluxBench deterministic one-channel SC16 virtual endpoint.
 #include <SoapySDR/Device.hpp>
 #include <SoapySDR/Registry.hpp>
 #include <SoapySDR/Constants.h>
@@ -7,6 +7,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cmath>
+#include <array>
+#include <condition_variable>
+#include <cstdint>
+#include <cstring>
 #include <algorithm>
 #include <chrono>
 #include <thread>
@@ -16,6 +20,7 @@
 using namespace SoapySDR;
 namespace {
 constexpr size_t MAX_PAIRS = 2048;
+constexpr size_t LIVE_CAPACITY = 4096;
 constexpr long long SAMPLE_NS = 1000;
 constexpr long long MAX_TIME_NS = 9'000'000'000'000'000LL;
 struct State {
@@ -34,11 +39,23 @@ class Bench final:public Device{
  double freq[2]={915e6,915e6};
  mutable std::mutex mutex;
  long long now=0;
+ const bool live=[] {
+  const char* mode=std::getenv("FLUXBENCH_LIVE_LOOPBACK");
+  return mode && std::strcmp(mode,"1")==0;
+ }();
+ std::condition_variable streamChanged;
+ std::array<uint32_t,LIVE_CAPACITY> queue{};
+ State* liveRx=nullptr;
+ State* liveTx=nullptr;
+ size_t head=0, depth=0;
+ uint64_t rxEpoch=0;
+ long long firstQueued=0;
+
  static void status(State& v,int code,int flags,long long time){
   v.status=code;v.statusFlags=flags;v.statusTime=time;
  }
 public:
- std::string getHardwareKey()const override{return "FluxBench SC16 offline endpoint";}
+ std::string getHardwareKey()const override{return live?"FluxBench SC16 live loopback":"FluxBench SC16 offline endpoint";}
  std::string getDriverKey()const override{return "fluxbench";}
  size_t getNumChannels(int)const override{return 1;}
  std::vector<std::string> getStreamFormats(int,size_t)const override{return {"CS16"};}
@@ -66,22 +83,46 @@ public:
  void setHardwareTime(long long value,const std::string& what)override{
   if(!what.empty()||!validTime(value))throw std::runtime_error("Unsupported FluxBench clock setting");
   const std::lock_guard<std::mutex> guard(mutex);
+  if(live && ((liveRx && liveRx->active) || (liveTx && liveTx->active)))
+   throw std::runtime_error("Live loopback clock must be set before streaming");
   now=value;
  }
  Stream* setupStream(int d,const std::string&fmt,const std::vector<size_t>&ch,const Kwargs&)override{
   if(fmt!="CS16"||ch.size()>1||(!ch.empty()&&ch[0]!=0))throw std::runtime_error("FluxBench supports only SC16 on channel 0");
   if(d!=SOAPY_SDR_RX&&d!=SOAPY_SDR_TX)throw std::runtime_error("invalid direction");
+  if(live){
+   const std::lock_guard<std::mutex> guard(mutex);
+   auto*& channel=(d==SOAPY_SDR_RX?liveRx:liveTx);
+   if(channel)throw std::runtime_error("Live loopback supports one streamer per direction");
+   auto st=std::make_unique<State>();st->dir=d;
+   channel=st.release();
+   return reinterpret_cast<Stream*>(channel);
+  }
   const char*dir=std::getenv("FLUXBENCH_RUN_DIR");if(!dir||!*dir)throw std::runtime_error("set private FLUXBENCH_RUN_DIR");
   auto st=std::make_unique<State>();st->dir=d;
   const std::string path=std::string(dir)+(d==SOAPY_SDR_TX?"/tx-wire.sc16":"/rx-wire.sc16");
   st->f=std::fopen(path.c_str(),d==SOAPY_SDR_TX?"wb":"rb");if(!st->f)throw std::runtime_error("missing virtual wire file");
   return reinterpret_cast<Stream*>(st.release());
  }
- void closeStream(Stream*s)override{delete &S(s);}
+ void closeStream(Stream*s)override{
+  const std::lock_guard<std::mutex> guard(mutex);
+  auto& v=S(s);
+  if(live){
+   if(v.dir==SOAPY_SDR_RX){liveRx=nullptr;head=depth=0;++rxEpoch;}
+   else liveTx=nullptr;
+   streamChanged.notify_all();
+  }
+  delete &v;
+ }
  size_t getStreamMTU(Stream*)const override{return 512;}
  int activateStream(Stream*s,int flags,long long t,size_t n)override{
   const std::lock_guard<std::mutex> guard(mutex);
   auto& v=S(s);
+  if(live){
+   if(n!=0 || (flags&SOAPY_SDR_HAS_TIME))return SOAPY_SDR_NOT_SUPPORTED;
+   v.active=true;
+   return 0;
+  }
   if(n>MAX_PAIRS)return SOAPY_SDR_NOT_SUPPORTED;
   const bool timed=flags&SOAPY_SDR_HAS_TIME;
   if(timed&&!validTime(t))return SOAPY_SDR_TIME_ERROR;
@@ -98,14 +139,31 @@ public:
  int deactivateStream(Stream*s,int flags,long long)override{
   const std::lock_guard<std::mutex> guard(mutex);
   if(flags&SOAPY_SDR_HAS_TIME)return SOAPY_SDR_NOT_SUPPORTED;
-  S(s).active=false;
+  auto& v=S(s);
+  v.active=false;
+  if(live && v.dir==SOAPY_SDR_RX){head=depth=0;++rxEpoch;streamChanged.notify_all();}
   return 0;
  }
- int writeStream(Stream*s,const void*const*b,size_t n,int&flags,long long t,long)override{
-  const std::lock_guard<std::mutex> guard(mutex);
+ int writeStream(Stream*s,const void*const*b,size_t n,int&flags,long long t,long timeout)override{
+  std::unique_lock<std::mutex> guard(mutex);
   auto&v=S(s);if(v.dir!=SOAPY_SDR_TX||!v.active)return SOAPY_SDR_STREAM_ERROR;
   if(n==0)return 0;
   n=std::min(n,size_t(512));
+  if(live){
+   if(flags&SOAPY_SDR_HAS_TIME)return SOAPY_SDR_NOT_SUPPORTED;
+   if(!liveRx || !liveRx->active)return SOAPY_SDR_STREAM_ERROR;
+   const auto epoch=rxEpoch;
+   if(!streamChanged.wait_for(guard,std::chrono::microseconds(std::clamp<long>(timeout,0,100'000)),
+       [&]{return rxEpoch!=epoch || n<=LIVE_CAPACITY-depth;}))return SOAPY_SDR_TIMEOUT;
+   if(rxEpoch!=epoch || !v.active)return SOAPY_SDR_STREAM_ERROR;
+   if(now>MAX_TIME_NS-SAMPLE_NS*static_cast<long long>(n))return SOAPY_SDR_TIME_ERROR;
+   if(depth==0)firstQueued=now;
+   const auto* raw=static_cast<const unsigned char*>(b[0]);
+   for(size_t i=0;i<n;++i)std::memcpy(&queue[(head+depth+i)%LIVE_CAPACITY],raw+4*i,4);
+   depth+=n;now+=SAMPLE_NS*static_cast<long long>(n);
+   streamChanged.notify_all();
+   return int(n);
+  }
   if(flags&SOAPY_SDR_HAS_TIME){
    if(!validTime(t))return SOAPY_SDR_TIME_ERROR;
    v.droppingTx=t<now;
@@ -129,6 +187,21 @@ public:
  int readStream(Stream*s,void*const*b,size_t n,int&flags,long long&t,long timeout)override{
   std::unique_lock<std::mutex> guard(mutex);
   auto&v=S(s);if(v.dir!=SOAPY_SDR_RX)return SOAPY_SDR_STREAM_ERROR;
+  if(live){
+   if(n==0)return 0;
+   const auto epoch=rxEpoch;
+   if(!streamChanged.wait_for(guard,std::chrono::microseconds(std::clamp<long>(timeout,0,100'000)),
+       [&]{return !v.active || rxEpoch!=epoch || depth!=0;}) || !v.active || rxEpoch!=epoch)
+    return SOAPY_SDR_TIMEOUT;
+   const size_t count=std::min({n,size_t(512),depth});
+   auto* raw=static_cast<unsigned char*>(b[0]);
+   for(size_t i=0;i<count;++i)std::memcpy(raw+4*i,&queue[(head+i)%LIVE_CAPACITY],4);
+   flags=SOAPY_SDR_HAS_TIME;t=firstQueued;
+   head=(head+count)%LIVE_CAPACITY;depth-=count;
+   firstQueued+=SAMPLE_NS*static_cast<long long>(count);
+   streamChanged.notify_all();
+   return int(count);
+  }
   if(v.lateRx){
    v.lateRx=false;v.active=false;
    return SOAPY_SDR_TIME_ERROR;
