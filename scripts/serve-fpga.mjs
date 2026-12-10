@@ -4,6 +4,7 @@ import { readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { createUsrpWorkbenchHandler } from './usrp-workbench-routes.mjs';
 import { fpgaStatus, simulateFpga } from '../native/fpga/simulate.mjs';
 
 const assets = fileURLToPath(new URL('../dist', import.meta.url));
@@ -66,8 +67,10 @@ export async function startFpgaServer({
   verilatorPath = process.env.FLUXBENCH_VERILATOR,
   simulate = simulateFpga,
   status = fpgaStatus,
+  usrpRuntime,
 } = {}) {
   let activeRun;
+  const usrpHandler = usrpRuntime ? createUsrpWorkbenchHandler(usrpRuntime) : null;
   const server = createServer(async (req, res) => {
     try {
       const expectedPort = server.address().port;
@@ -80,6 +83,7 @@ export async function startFpgaServer({
         return problem(res, 403, 'Open the workbench on the same origin as the FPGA runner.');
       }
       const pathname = decodeURIComponent(new URL(req.url, origin).pathname);
+      if (usrpHandler && await usrpHandler(req,res,pathname,origin)) return;
       if (req.method === 'GET' && pathname === '/api/fpga/status') {
         return json(res, 200, await status({ verilatorPath }));
       }
@@ -133,15 +137,15 @@ export async function startFpgaServer({
 
 async function main() {
   const { values } = parseArgs({
-    options: { port: { type: 'string' }, help: { type: 'boolean', short: 'h' } },
+    options: { port: { type: 'string' }, 'usrp-runtime': { type: 'string' }, help: { type: 'boolean', short: 'h' } },
   });
   if (values.help) {
-    console.log('Usage: node scripts/serve-fpga.mjs [--port 4174]');
+    console.log('Usage: node scripts/serve-fpga.mjs [--port 4174] [--usrp-runtime /path/to/virtual-only-runtime]');
     return;
   }
   const port = Number(values.port ?? 4174);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Choose a TCP port from 0 to 65535.');
-  const server = await startFpgaServer({ port });
+  const server = await startFpgaServer({ port, usrpRuntime: values['usrp-runtime'] ? path.resolve(values['usrp-runtime']) : undefined });
   const close = () => void server.close();
   process.once('SIGINT', close);
   process.once('SIGTERM', close);
