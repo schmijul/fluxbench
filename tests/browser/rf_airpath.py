@@ -6,7 +6,7 @@ from math import log10, pi
 from playwright.sync_api import expect, sync_playwright
 
 from blink_bench import VIEWPORTS, static_server
-from click_measure import dbm, measure_cable, open_fixture
+from click_measure import cable_point, dbm, open_fixture
 from virtual_bench import add, connect, endpoint
 
 
@@ -133,13 +133,47 @@ def exercise(browser, page, url, viewport):
     page.get_by_role('button', name='Apply', exact=True).click()
     assert_dbm(page, receiver, expected_away - 6)
     page.locator('#consoleDrawer summary').click()
+    # Collapsing the drawer changes the canvas CSS box before ResizeObserver
+    # repaints the backing store. Wait for the new geometry before reading pixels.
+    page.wait_for_function('''() => {
+      const canvas = document.querySelector('#canvas');
+      const drawer = document.querySelector('#consoleDrawer');
+      const rect = canvas.getBoundingClientRect();
+      const dpr = Math.min(2.5, Math.max(1, devicePixelRatio || 1));
+      return !drawer.open && rect.width > 0 && rect.height > 0 &&
+        canvas.width === Math.round(Math.round(rect.width) * dpr) &&
+        canvas.height === Math.round(Math.round(rect.height) * dpr);
+    }''', timeout=5000)
     # The drawn coax remains tappable even though the adjacent component is
     # a free-space path. Actual cable launch/receive levels differ by 6 dB.
-    for quantile in (.35, .58, .72, .18, .9):
-        measure_cable(page, [32, 153, 238], mobile, quantile)
-        if 'Outdoor comparison' in page.locator('#measurementLabel').text_content():
-            break
-    expect(page.locator('#measurementLabel')).to_contain_text('Outdoor comparison')
+    page.evaluate('''() => {
+      window.cableTapTrace = [];
+      for (const type of ['pointerdown', 'pointerup', 'pointercancel']) {
+        document.addEventListener(type, event => {
+          const canvas = document.querySelector('#canvas');
+          const rect = canvas.getBoundingClientRect();
+          window.cableTapTrace.push({
+            type, target: event.target.id || event.target.tagName, pointerType: event.pointerType,
+            x: event.clientX, y: event.clientY, canvas: [rect.x, rect.y, rect.width, rect.height],
+            pixels: [canvas.width, canvas.height], scroll: [scrollX, scrollY],
+          });
+        }, {capture: true});
+      }
+    }''')
+    attempted = []
+    tap = page.touchscreen.tap if mobile else page.mouse.click
+    try:
+        for quantile in (.35, .58, .72, .18, .9):
+            pt = cable_point(page, [32, 153, 238], quantile)
+            attempted.append(pt)
+            tap(pt['x'], pt['y'])
+            if 'Outdoor comparison' in page.locator('#measurementLabel').text_content():
+                break
+        expect(page.locator('#measurementLabel')).to_contain_text('Outdoor comparison')
+    except AssertionError:
+        print('Air-path cable tap:', viewport, 'attempted', attempted,
+              'pointer events', page.evaluate('window.cableTapTrace'), flush=True)
+        raise
     page.locator('#benchToolsDrawer summary').click()
     position = page.locator('#measurementPosition')
     position.focus()
