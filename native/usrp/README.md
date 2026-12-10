@@ -32,7 +32,7 @@ new directory and select that path in the local runner. The Debian host libs use
 options and thread 1.83, libusb 1.0, libpython 3.13, glibc and libstdc++.
 Alternatively, put the exact packages in a local directory and pass
 `prepare --package-cache /path/to/locked-debs`. Only **prepare** can download
-software. **status**, **run**, **timing-check** and **run-source** never contact the Internet.
+software. **status**, **run**, **timing-check**, **run-source** and **run-pair** never contact the Internet.
 
 Status fails closed when the pinned binaries, required loader libraries or
 isolation are missing. The stock run creates a new private directory, makes a new network
@@ -220,6 +220,35 @@ two-process transport, a live Workbench connection or a radio model. It does
 not implement timed TX/RX, finite RX commands, TX burst events, multiple
 channels, RF propagation, or physical hardware. Keep file input, capture export
 and the existing timing test in default offline mode.
+
+### Connect two separately compiled local UHD programs
+
+On the same supported Linux setup, use two explicitly selected trusted C++17
+source files:
+
+```sh
+python3 native/usrp/run.py --runtime "$HOME/.cache/fluxbench-uhd-pair" prepare
+python3 native/usrp/run.py --runtime "$HOME/.cache/fluxbench-uhd-pair" \
+  run-pair --tx-source native/usrp/peer_tx_example.cpp \
+  --rx-source native/usrp/peer_rx_example.cpp
+```
+
+The runner snapshots both sources, builds them against the same pinned UHD,
+then runs one transmitter and one receiver. Both use the normal UHD API with
+`FLUXBENCH_UHD_ARGS`. The two programs are separate processes in **one shared
+local jail**, not mutually isolated tenants. A fixed launcher connects them
+with an unnamed, one-way in-memory I/Q wire. There is no network listener,
+device mapping, sample file, or host-writable bind. The same combined log and
+wall-clock budget applies to the whole job. A build or process failure fails
+the command; the runner stops the surviving peer if necessary.
+
+This mode supports one channel at 1 MS/s, SC16, untimed TX and continuous RX.
+RX timestamps advance by received sample count. It does not emulate transport
+timing, burst acknowledgments, stop/restart sessions, clock synchronization,
+RF propagation, or a connection to the Workbench. A successful process exit
+means only that both selected programs exited successfully; the included RX
+example independently checks 14,983 I/Q pairs, timestamps, and end-of-input
+timeout. Like `run-source`, this is not a public runner for untrusted inputs.
 
 ## Provenance and distribution
 
