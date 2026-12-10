@@ -1,4 +1,4 @@
-"""Prepare and run the fixed stock UHD virtual-device round trip locally."""
+"""Prepare and run the offline UHD virtual device with stock or local C++ clients."""
 import argparse
 import base64
 import cmath
@@ -8,11 +8,15 @@ import math
 import os
 from pathlib import Path
 import platform
+import selectors
 import shutil
+import signal
+import stat
 import struct
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = Path(__file__).resolve().parent
 PINS = json.loads((HERE / "pins.json").read_text())
@@ -159,6 +163,115 @@ def verify_isolation(runtime, directory):
              'test "$(readlink /proc/self/ns/net)" != "$1"', "isolation-check", netns])
 
 
+# This local opt-in accepts developer-owned input, not untrusted uploads.
+SOURCE_LIMIT = 64 * 1024
+CLIENT_LOG_LIMIT = 8 * 1024
+CLIENT_WALL_SECONDS = 20
+CLIENT_TARGET = "type=soapy,driver=fluxbench,serial=FLUXBENCH-VIRTUAL-1"
+
+
+def snapshot_source(source, destination):
+    fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    with os.fdopen(fd, "rb") as f:
+        info = os.fstat(f.fileno())
+        if not stat.S_ISREG(info.st_mode) or not 1 <= info.st_size <= SOURCE_LIMIT:
+            raise Unavailable("Select one regular .cpp source file (1–65536 bytes).")
+        data = f.read(SOURCE_LIMIT + 1)
+    if not 1 <= len(data) <= SOURCE_LIMIT or b"\0" in data:
+        raise Unavailable("Select one text .cpp source file (1–65536 bytes).")
+    destination.write_bytes(data)
+
+
+def client_jail(runtime, source):
+    # No host-writable bind mounts. The compiler and client share only bounded
+    # disposable tmpfs. The caller's source is copied, not mounted in place.
+    argv = ["/usr/bin/unshare", "--user", "--map-root-user", "--net", "--",
+            "/usr/bin/bwrap", "--unshare-user", "--disable-userns", "--unshare-pid",
+            "--unshare-ipc", "--unshare-uts", "--new-session", "--die-with-parent",
+            "--cap-drop", "ALL", "--clearenv", "--symlink", "usr/bin", "/bin",
+            "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64"]
+    for path in ("/usr/include", "/usr/lib64", "/usr/lib/gcc", "/usr/libexec/gcc",
+                 "/usr/lib/x86_64-linux-gnu", "/usr/bin/sh", "/usr/bin/g++",
+                 "/usr/bin/as", "/usr/bin/ld", "/usr/bin/prlimit",
+                 "/usr/bin/readlink", "/usr/bin/grep"):
+        argv += ["--ro-bind", path, path]
+    if Path("/usr/lib/linux/uapi").exists():
+        argv += ["--ro-bind", "/usr/lib/linux/uapi", "/usr/lib/linux/uapi"]
+    for path in ("/usr/lib/x86_64-linux-gnu/uhd", "/usr/lib/x86_64-linux-gnu/SoapySDR"):
+        if not Path(path).exists():
+            continue
+        argv += ["--size", "65536", "--tmpfs", path, "--remount-ro", path]
+    argv += ["--dev", "/dev", "--proc", "/proc", "--remount-ro", "/proc",
+             "--ro-bind", runtime, "/flux-runtime", "--ro-bind", source, "/input/client.cpp",
+             "--size", "8388608", "--tmpfs", "/run", "--chdir", "/run", "--setenv", "LC_ALL", "C",
+             "--setenv", "PATH", "/usr/bin:/bin", "--setenv", "TMPDIR", "/run",
+             "--setenv", "LD_LIBRARY_PATH", f"/flux-runtime/sysroot/{LIB}",
+             "--setenv", "UHD_MODULE_PATH", f"/flux-runtime/sysroot/{LIB}/uhd/modules",
+             "--setenv", "SOAPY_SDR_PLUGIN_PATH", "/flux-runtime/plugins",
+             "--setenv", "UHD_LOG_CONSOLE_LEVEL", "warning",
+             "--setenv", "FLUXBENCH_RUN_DIR", "/run", "--setenv", "FLUXBENCH_UHD_ARGS", CLIENT_TARGET,
+             "--", "/usr/bin/prlimit", "--fsize=2097152", "--cpu=6", "--as=805306368",
+             "--nofile=64", "--core=0", "--"]
+    return argv
+
+
+def bounded_client_command(argv):
+    """Time and combined output are enforced outside the isolated process tree."""
+    env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
+    deadline = time.monotonic() + CLIENT_WALL_SECONDS
+    with subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, start_new_session=True) as proc:
+        try:
+            output = bytearray()
+            with selectors.DefaultSelector() as selector:
+                selector.register(proc.stdout, selectors.EVENT_READ)
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0 or not selector.select(remaining):
+                        raise Unavailable("Isolated client exceeded the 20-second wall clock limit.")
+                    block = os.read(proc.stdout.fileno(), min(4096, CLIENT_LOG_LIMIT + 1 - len(output)))
+                    if not block:
+                        break
+                    output.extend(block)
+                    if len(output) > CLIENT_LOG_LIMIT:
+                        raise Unavailable("Isolated client exceeded the 8192-byte combined output limit.")
+            status = proc.wait(timeout=max(0, deadline - time.monotonic()))
+            logs = output.decode("utf-8", errors="replace").strip()
+            if status:
+                raise Unavailable(f"Isolated client exited {status}: {logs}")
+            return logs
+        except subprocess.TimeoutExpired as err:
+            raise Unavailable("Isolated client exceeded the 20-second wall clock limit.") from err
+        finally:
+            # Do not signal a reaped launcher ID; the PID namespace has already
+            # been torn down in that case. Kill the group before waiting on abort.
+            if proc.returncode is None:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+
+
+def execute_source(runtime, source):
+    if source.suffix.lower() != ".cpp":
+        raise Unavailable("Use one explicitly selected .cpp source file.")
+    with tempfile.TemporaryDirectory(prefix="fluxbench-uhd-source-") as tmp:
+        snapshot = Path(tmp) / "client.cpp"
+        snapshot_source(source, snapshot)
+        netns = Path("/proc/self/ns/net").readlink()
+        return bounded_client_command([*client_jail(runtime, snapshot), "/bin/sh", "-ec",
+            # Run this check in the exact jail that compiles and executes the client.
+            'test ! -e /dev/bus/usb && test ! -e /sys && test ! -e /home && '
+            'test ! -e /run/docker.sock && test "$(grep -c : /proc/net/dev)" = 1 && '
+            'grep -q "^[[:space:]]*lo:" /proc/net/dev && '
+            'test "$(readlink /proc/self/ns/net)" != "$1" || { echo "Isolation check failed"; exit 75; }; '
+            'echo "Building against pinned libuhd"; '
+            '/usr/bin/g++ -std=c++17 -O0 -pthread -isystem /usr/include/x86_64-linux-gnu /input/client.cpp '
+            '-I /flux-runtime/sysroot/usr/include -L "$2" "-Wl,-rpath-link,$2" -luhd -o /run/client; '
+            'echo "Running against the offline virtual USRP"; exec /run/client',
+            "fluxbench-own-uhd-source", netns, f"/flux-runtime/sysroot/{LIB}"])
+
+
 def metadata():
     return {"schemaVersion": 1, "backend": "stock-uhd-4.8-virtual",
             "device": "FLUXBENCH-VIRTUAL-1", "sampleRate": 1_000_000, "samples": 2048,
@@ -230,9 +343,12 @@ def execute(runtime, node):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runtime", required=True, type=Path)
-    parser.add_argument("action", choices=("prepare", "status", "run", "timing-check"))
+    parser.add_argument("action", choices=("prepare", "status", "run", "timing-check", "run-source"))
     parser.add_argument("--package-cache", type=Path, help="Local .deb files for offline prepare only.")
+    parser.add_argument("--source", type=Path, help="Local trusted .cpp file for run-source only.")
     args = parser.parse_args()
+    if (args.source is not None) != (args.action == "run-source"):
+        parser.error("run-source requires --source; other actions do not accept it")
     if args.package_cache is not None and args.action != "prepare":
         parser.error("--package-cache is only for prepare")
     try:
@@ -243,9 +359,12 @@ def main():
             prepare(runtime, args.package_cache)
         require_platform()
         verify_manifest(runtime)
-        node = find_node()
-        if args.action == "run":
-            result = execute(runtime, node)
+        if args.action == "run-source":
+            proof = execute_source(runtime, args.source.expanduser())
+            result = {"schemaVersion": 1, "available": True, "backend": "local-uhd-cpp",
+                      "virtualOnly": True, "device": "FLUXBENCH-VIRTUAL-1", "output": proof}
+        elif args.action == "run":
+            result = execute(runtime, find_node())
         elif args.action == "timing-check":
             with tempfile.TemporaryDirectory(prefix="fluxbench-uhd-time-") as tmp:
                 directory = Path(tmp)
@@ -253,6 +372,7 @@ def main():
                 proof = command([*jail(runtime, directory), "/flux-runtime/timing-check"])
             result = {**metadata(), "available": True, "timingVerified": True, "proof": proof.strip()}
         else:
+            find_node()
             with tempfile.TemporaryDirectory(prefix="fluxbench-uhd-check-") as tmp:
                 wrapped = jail(runtime, Path(tmp))
                 verify_isolation(runtime, Path(tmp))

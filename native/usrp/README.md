@@ -1,4 +1,4 @@
-# Stock UHD on a virtual device (local)
+# UHD on a virtual device (local)
 
 Run official Ettus **`tx_samples_from_file`** and **`rx_samples_to_file`** against one
 explicit, offline SC16 endpoint. The executables and libuhd are unmodified Debian
@@ -7,7 +7,8 @@ FluxBench Soapy driver terminates streams in private per-run files.
 
 This proves stock host-program compatibility for **one** virtual device and
 experiment. It does not emulate B200mini firmware, FPGA internals, USB,
-PPS, timed tuning, live streaming, arbitrary UHD apps, or over-the-air behavior.
+PPS, timed tuning, live streaming, general UHD app compatibility, or over-the-air
+behavior. A separate local action below runs small, explicitly selected client sources.
 
 ## Reproduce
 
@@ -31,15 +32,15 @@ new directory and select that path in the local runner. The Debian host libs use
 options and thread 1.83, libusb 1.0, libpython 3.13, glibc and libstdc++.
 Alternatively, put the exact packages in a local directory and pass
 `prepare --package-cache /path/to/locked-debs`. Only **prepare** can download
-software. **status**, **run**, and **timing-check** never contact the Internet.
+software. **status**, **run**, **timing-check** and **run-source** never contact the Internet.
 
 Status fails closed when the pinned binaries, required loader libraries or
-isolation are missing. Run creates a new private directory, makes a new network
+isolation are missing. The stock run creates a new private directory, makes a new network
 namespace with no host interfaces, and uses Bubblewrap with a fresh minimal
 `/dev`, no USB bus, no host sysfs and no host home/socket mounts. The application
 is never started when that isolation probe fails. No sudo, device mapping, fallback
 radio lookup, arbitrary executable, custom UHD arguments, or code uploads are
-supported. The only configured device is `type=soapy,driver=fluxbench,serial=FLUXBENCH-VIRTUAL-1`.
+supported by these fixed commands. The only configured device is `type=soapy,driver=fluxbench,serial=FLUXBENCH-VIRTUAL-1`.
 Run takes fixed finite input, bounded process time, and cleans temporary data.
 
 ## What is measured
@@ -83,8 +84,56 @@ The clock advances when samples are processed (1 µs per pair at 1 MS/s); the fi
 accepted future-time block jumps the clock to its requested start. This is
 deterministic logical time, not wall-clock pacing, PPS, simultaneous TX/RX, or
 evidence of physical timing parity. Fixture and isolated namespace are fresh
-per invocation; arbitrary client code is not accepted. The **timing-check** action
+per invocation; this action does not accept a client. The **timing-check** action
 is local CLI only and is not exposed by the Workbench.
+
+## Run your own local UHD C++ client
+
+Use `run-source` deliberately with **one trusted local C++17 source file**. This
+is a host program linked to genuine Debian UHD 4.8, not firmware running on a
+USRP. It receives the explicit virtual device arguments as `FLUXBENCH_UHD_ARGS`.
+For example, save this as `check-virtual.cpp`:
+
+```cpp
+#include <cstdlib>
+#include <iostream>
+#include <uhd/usrp/multi_usrp.hpp>
+
+int main() {
+    const auto radio = uhd::usrp::multi_usrp::make(std::getenv("FLUXBENCH_UHD_ARGS"));
+    std::cout << radio->get_mboard_name() << " / "
+              << radio->get_rx_num_channels() << " RX channel\n";
+}
+```
+
+```sh
+python3 native/usrp/run.py --runtime "$HOME/.cache/fluxbench-uhd-4.8" \
+  run-source --source ./check-virtual.cpp
+```
+
+Expected output in the JSON record: `FluxBench SC16 offline endpoint / 1 RX channel`.
+The prepared schema 2 directory from **timing-check** can be reused. This action
+does not require Node. No extra flags, headers from your project, build scripts,
+prebuilt executables, CLI program arguments or device selections are accepted.
+For streaming, the endpoint still supports SC16, 1 MS/s and finite bursts up to
+2,048 pairs only. Virtual TX writes `tx-wire.sc16`; a custom client can explicitly
+route it to `rx-wire.sc16` in its disposable work area, then request RX. It is not
+an automatic RF channel or a live bridge to the Workbench. A successful process
+exit proves only what your client checks, not complete UHD compatibility.
+
+The action copies at most 64 KiB from one regular, non-symlink source file. Both
+compile and execution occur in the same freshly created Linux filesystem, user,
+PID, IPC and loopback-only network namespaces. No USB, sysfs, host home or project
+tree, host sockets, or writable host directory is mounted; the copied source,
+prepared runtime, system compiler tools, headers and libraries are read-only.
+The client gets a fresh 8 MiB tmpfs, 2 MiB per file, 768 MiB per-process virtual
+address space, 6 CPU seconds per process, 64 descriptors, no core files,
+20 seconds total wall time and at most 8 KiB combined compiler/client output.
+Afterward both binary and temporary files are discarded. Isolation failure,
+build error, nonzero exit, or exceeded limit fails closed with exit 2. There is
+no browser/API upload route or fallback to physical radios. Use only source
+and a prepared runtime you trust; this is not a service for untrusted workloads,
+a multi-tenant security boundary, or a substitute for OS patching.
 
 ## Provenance and distribution
 
