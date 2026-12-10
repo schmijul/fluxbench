@@ -200,7 +200,7 @@ def snapshot_rx_input(source, destination):
             "sha256": sha256(raw).hexdigest()}
 
 
-def client_jail(runtime, source, capture=False, rx=None):
+def client_jail(runtime, source, capture=False, rx=None, live_loopback=False):
     # No host-writable bind mounts. The compiler and client share only bounded
     # disposable tmpfs. The caller's source is copied, not mounted in place.
     argv = ["/usr/bin/unshare", "--user", "--map-root-user", "--net", "--",
@@ -224,6 +224,8 @@ def client_jail(runtime, source, capture=False, rx=None):
     argv += ["--dev", "/dev", "--proc", "/proc", "--remount-ro", "/proc",
              "--ro-bind", runtime, "/flux-runtime", "--ro-bind", source, "/input/client.cpp",
              "--size", "8388608", "--tmpfs", "/run"]
+    if live_loopback:
+        argv += ["--setenv", "FLUXBENCH_LIVE_LOOPBACK", "1"]
     if rx is not None:
         snapshot, pairs = rx
         argv += ["--ro-bind", snapshot, "/run/rx-wire.sc16",
@@ -293,7 +295,7 @@ def bounded_client_command(argv, capture_bytes=0):
                     pass
 
 
-def execute_source(runtime, source, capture_samples=None, rx_source=None):
+def execute_source(runtime, source, capture_samples=None, rx_source=None, live_loopback=False):
     if source.suffix.lower() != ".cpp":
         raise Unavailable("Use one explicitly selected .cpp source file.")
     with tempfile.TemporaryDirectory(prefix="fluxbench-uhd-source-") as tmp:
@@ -314,7 +316,8 @@ def execute_source(runtime, source, capture_samples=None, rx_source=None):
             'echo "Building against pinned libuhd"; '
             '/usr/bin/g++ -std=c++17 -O0 -pthread -isystem /usr/include/x86_64-linux-gnu /input/client.cpp '
             '-I /flux-runtime/sysroot/usr/include -L "$2" "-Wl,-rpath-link,$2" -luhd -o /run/client; '
-            'echo "Running against the offline virtual USRP"; ')
+            + ('echo "Running against the live virtual loopback"; ' if live_loopback
+               else 'echo "Running against the offline virtual USRP"; '))
         script = setup + 'exec /run/client'
         if capture_samples is not None:
             # Only the trusted shell readback uses stdout, not the C++ program or compiler.
@@ -326,7 +329,7 @@ def execute_source(runtime, source, capture_samples=None, rx_source=None):
                       'exec /usr/bin/dd if=/run/tx-wire.sc16 iflag=nofollow,nonblock,count_bytes '
                       'count="$3" status=none')
         capture_bytes = 4 * (capture_samples or 0)
-        proof = bounded_client_command([*client_jail(runtime, snapshot, bool(capture_bytes), rx),
+        proof = bounded_client_command([*client_jail(runtime, snapshot, bool(capture_bytes), rx, live_loopback),
             "/bin/sh", "-ec", script, "fluxbench-own-uhd-source", netns,
             f"/flux-runtime/sysroot/{LIB}", str(capture_bytes + 1)], capture_bytes)
         return proof, rx_info
@@ -429,7 +432,10 @@ def main():
     parser.add_argument("--capture-out", type=Path, help="New .sc16 output file (run-source only).")
     parser.add_argument("--capture-samples", type=int, help="Expected complete I/Q pairs (1–2048).")
     parser.add_argument("--rx-input", type=Path, help="Local SC16 receive input (run-source only).")
+    parser.add_argument("--live-loopback", action="store_true", help="In-memory SC16 loopback (run-source only).")
     args = parser.parse_args()
+    if args.live_loopback and (args.action != "run-source" or args.rx_input is not None or args.capture_out is not None):
+        parser.error("--live-loopback requires run-source without file input or output")
     if args.rx_input is not None and args.action != "run-source":
         parser.error("--rx-input is only for run-source")
     capture = args.capture_out is not None
@@ -452,8 +458,10 @@ def main():
         if args.action == "run-source":
             dest = capture_destination(args.capture_out.expanduser()) if capture else None
             rx_source = args.rx_input.expanduser() if args.rx_input is not None else None
-            proof, rx_info = execute_source(runtime, args.source.expanduser(), args.capture_samples, rx_source)
+            proof, rx_info = execute_source(runtime, args.source.expanduser(), args.capture_samples, rx_source, args.live_loopback)
             record = {"rxInput": rx_info} if rx_info is not None else {}
+            if args.live_loopback:
+                record["streamMode"] = "live-loopback"
             if capture:
                 proof, raw = proof
                 publish_capture(dest, raw)

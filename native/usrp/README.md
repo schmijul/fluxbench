@@ -7,8 +7,8 @@ FluxBench Soapy driver terminates streams in private per-run files.
 
 This proves stock host-program compatibility for **one** virtual device and
 experiment. It does not emulate B200mini firmware, FPGA internals, USB,
-PPS, timed tuning, live streaming, general UHD app compatibility, or over-the-air
-behavior. A separate local action below runs small, explicitly selected client sources.
+PPS, timed tuning, general UHD app compatibility, or over-the-air behavior.
+Separately, the local source runner below supports an opt-in in-memory TX/RX loopback.
 
 ## Reproduce
 
@@ -194,6 +194,32 @@ header, so check the sample rate and sample range in the filename. For the
 local UHD receiver, keep the source at **1,000,000 samples/s** and the probe
 window at **2,048 pairs or fewer**. Pass the downloaded file to `--rx-input`
 in place of `./my-transmitter.sc16`.
+
+### Stream TX and RX in one local program
+
+For the isolated in-memory loopback path, prepare a **new runtime directory**
+with this checkout (the existing file-mode runtime is unchanged), then run:
+
+```sh
+python3 native/usrp/run.py --runtime "$HOME/.cache/fluxbench-uhd-live" prepare
+python3 native/usrp/run.py --runtime "$HOME/.cache/fluxbench-uhd-live" \
+  run-source --live-loopback --source native/usrp/live_loopback_example.cpp
+```
+
+This opt-in path uses one virtual device, with one SC16 channel per direction
+at 1 MS/s. Start continuous RX, then send through the standard UHD TX streamer.
+RX reads the same samples in order from a bounded 4,096-pair in-memory queue,
+with timestamps from the virtual sample clock. An empty queue makes the
+receiver wait; a full queue applies backpressure instead of silently replacing
+samples. A device operation waits at most 100 ms at a time. Stop RX to discard
+pending samples. The example verifies 6,400 exact pairs in 20 exchanges before
+TX ends, contiguous sample timestamps, and a timeout after stopping RX.
+
+This is unpaced logical time in **one locally selected trusted program**, not
+two-process transport, a live Workbench connection or a radio model. It does
+not implement timed TX/RX, finite RX commands, TX burst events, multiple
+channels, RF propagation, or physical hardware. Keep file input, capture export
+and the existing timing test in default offline mode.
 
 ## Provenance and distribution
 
