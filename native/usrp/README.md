@@ -129,11 +129,43 @@ prepared runtime, system compiler tools, headers and libraries are read-only.
 The client gets a fresh 8 MiB tmpfs, 2 MiB per file, 768 MiB per-process virtual
 address space, 6 CPU seconds per process, 64 descriptors, no core files,
 20 seconds total wall time and at most 8 KiB combined compiler/client output.
-Afterward both binary and temporary files are discarded. Isolation failure,
+Afterward both binary and temporary files are discarded unless you explicitly
+request the single TX capture below. Isolation failure,
 build error, nonzero exit, or exceeded limit fails closed with exit 2. There is
 no browser/API upload route or fallback to physical radios. Use only source
 and a prepared runtime you trust; this is not a service for untrusted workloads,
 a multi-tenant security boundary, or a substitute for OS patching.
+
+### Import a TX capture into the Workbench
+
+```sh
+python3 native/usrp/run.py --runtime "$HOME/.cache/fluxbench-uhd-4.8" \
+  run-source --source native/usrp/capture_example.cpp \
+  --capture-out ./my-transmitter.sc16 --capture-samples 2048
+```
+
+This example sends two tones (20 kHz and 220 kHz) through the genuine libuhd
+SC16 streamer to the offline virtual USRP. The export accepts only the fixed
+TX capture from its disposable filesystem, with **exactly** the requested
+1–2,048 complete little-endian signed 16-bit I/Q pairs at 1 MS/s. It returns
+format, sample rate, pair count and SHA-256 in the JSON record. The destination
+must be a new `.sc16` file in an existing directory. It is never mounted in
+the sandbox and an existing path is never overwritten. There is no exported
+file on failure. As with all developer-owned clients, this is a format and
+length validation, not a way to authenticate what your code has generated.
+
+In FluxBench, open **Project → Load RF spectrum probe**, then **I/Q source →
+SC16 file** and choose the capture. Leave the sample rate at **1,000,000**,
+start I/Q, tap the cable before the filter and switch to **Spectrum**. Then
+tap the cable after the filter to compare. The Workbench imports sample bytes
+only. It does not run C++ or automatically connect to your client.
+
+Optional end-to-end browser check from the checkout root:
+
+```sh
+FLUXBENCH_USRP_RUNTIME=/absolute/path/to/virtual-runtime \
+  python tests/browser/usrp_capture_import.py --browser chromium
+```
 
 ## Provenance and distribution
 

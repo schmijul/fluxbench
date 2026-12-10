@@ -166,6 +166,7 @@ def verify_isolation(runtime, directory):
 # This local opt-in accepts developer-owned input, not untrusted uploads.
 SOURCE_LIMIT = 64 * 1024
 CLIENT_LOG_LIMIT = 8 * 1024
+MAX_CAPTURE_SAMPLES = 2048
 CLIENT_WALL_SECONDS = 20
 CLIENT_TARGET = "type=soapy,driver=fluxbench,serial=FLUXBENCH-VIRTUAL-1"
 
@@ -182,7 +183,7 @@ def snapshot_source(source, destination):
     destination.write_bytes(data)
 
 
-def client_jail(runtime, source):
+def client_jail(runtime, source, capture=False):
     # No host-writable bind mounts. The compiler and client share only bounded
     # disposable tmpfs. The caller's source is copied, not mounted in place.
     argv = ["/usr/bin/unshare", "--user", "--map-root-user", "--net", "--",
@@ -195,6 +196,8 @@ def client_jail(runtime, source):
                  "/usr/bin/as", "/usr/bin/ld", "/usr/bin/prlimit",
                  "/usr/bin/readlink", "/usr/bin/grep"):
         argv += ["--ro-bind", path, path]
+    if capture:
+        argv += ["--ro-bind", "/usr/bin/dd", "/usr/bin/dd"]
     if Path("/usr/lib/linux/uapi").exists():
         argv += ["--ro-bind", "/usr/lib/linux/uapi", "/usr/lib/linux/uapi"]
     for path in ("/usr/lib/x86_64-linux-gnu/uhd", "/usr/lib/x86_64-linux-gnu/SoapySDR"):
@@ -215,31 +218,47 @@ def client_jail(runtime, source):
     return argv
 
 
-def bounded_client_command(argv):
+def bounded_client_command(argv, capture_bytes=0):
     """Time and combined output are enforced outside the isolated process tree."""
     env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
     deadline = time.monotonic() + CLIENT_WALL_SECONDS
     with subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT, start_new_session=True) as proc:
+                          stderr=subprocess.PIPE if capture_bytes else subprocess.STDOUT,
+                          start_new_session=True) as proc:
         try:
-            output = bytearray()
+            logs = bytearray()
+            raw = bytearray()
             with selectors.DefaultSelector() as selector:
-                selector.register(proc.stdout, selectors.EVENT_READ)
-                while True:
+                if capture_bytes:
+                    selector.register(proc.stdout, selectors.EVENT_READ, (raw, capture_bytes))
+                    selector.register(proc.stderr, selectors.EVENT_READ, (logs, CLIENT_LOG_LIMIT))
+                else:
+                    selector.register(proc.stdout, selectors.EVENT_READ, (logs, CLIENT_LOG_LIMIT))
+                while selector.get_map():
                     remaining = deadline - time.monotonic()
-                    if remaining <= 0 or not selector.select(remaining):
+                    events = selector.select(remaining) if remaining > 0 else ()
+                    if not events:
                         raise Unavailable("Isolated client exceeded the 20-second wall clock limit.")
-                    block = os.read(proc.stdout.fileno(), min(4096, CLIENT_LOG_LIMIT + 1 - len(output)))
-                    if not block:
-                        break
-                    output.extend(block)
-                    if len(output) > CLIENT_LOG_LIMIT:
-                        raise Unavailable("Isolated client exceeded the 8192-byte combined output limit.")
+                    for key, _ in events:
+                        output, limit = key.data
+                        block = os.read(key.fd, min(4096, limit + 1 - len(output)))
+                        if not block:
+                            selector.unregister(key.fileobj)
+                            continue
+                        output.extend(block)
+                        if len(output) > limit:
+                            if output is raw:
+                                raise Unavailable("Virtual TX capture has more than the expected SC16 pairs.")
+                            raise Unavailable("Isolated client exceeded the 8192-byte combined output limit.")
             status = proc.wait(timeout=max(0, deadline - time.monotonic()))
-            logs = output.decode("utf-8", errors="replace").strip()
+            diagnostic = logs.decode("utf-8", errors="replace").strip()
             if status:
-                raise Unavailable(f"Isolated client exited {status}: {logs}")
-            return logs
+                raise Unavailable(f"Isolated client exited {status}: {diagnostic}")
+            if capture_bytes:
+                if len(raw) != capture_bytes:
+                    raise Unavailable("Virtual TX capture does not have the expected complete SC16 pairs.")
+                return diagnostic, bytes(raw)
+            return diagnostic
         except subprocess.TimeoutExpired as err:
             raise Unavailable("Isolated client exceeded the 20-second wall clock limit.") from err
         finally:
@@ -252,15 +271,14 @@ def bounded_client_command(argv):
                     pass
 
 
-def execute_source(runtime, source):
+def execute_source(runtime, source, capture_samples=None):
     if source.suffix.lower() != ".cpp":
         raise Unavailable("Use one explicitly selected .cpp source file.")
     with tempfile.TemporaryDirectory(prefix="fluxbench-uhd-source-") as tmp:
         snapshot = Path(tmp) / "client.cpp"
         snapshot_source(source, snapshot)
         netns = Path("/proc/self/ns/net").readlink()
-        return bounded_client_command([*client_jail(runtime, snapshot), "/bin/sh", "-ec",
-            # Run this check in the exact jail that compiles and executes the client.
+        setup = (
             'test ! -e /dev/bus/usb && test ! -e /sys && test ! -e /home && '
             'test ! -e /run/docker.sock && test "$(grep -c : /proc/net/dev)" = 1 && '
             'grep -q "^[[:space:]]*lo:" /proc/net/dev && '
@@ -268,8 +286,41 @@ def execute_source(runtime, source):
             'echo "Building against pinned libuhd"; '
             '/usr/bin/g++ -std=c++17 -O0 -pthread -isystem /usr/include/x86_64-linux-gnu /input/client.cpp '
             '-I /flux-runtime/sysroot/usr/include -L "$2" "-Wl,-rpath-link,$2" -luhd -o /run/client; '
-            'echo "Running against the offline virtual USRP"; exec /run/client',
-            "fluxbench-own-uhd-source", netns, f"/flux-runtime/sysroot/{LIB}"])
+            'echo "Running against the offline virtual USRP"; ')
+        script = setup + 'exec /run/client'
+        if capture_samples is not None:
+            # Only the trusted shell readback uses stdout, not the C++ program or compiler.
+            # The fixed leaf is in the isolated tmpfs. O_NOFOLLOW also covers a symlink
+            # replacement between the shell check and dd. Never block if replaced by a FIFO.
+            script = ('{ ' + setup + '/run/client; '
+                      'test -f /run/tx-wire.sc16 && test ! -L /run/tx-wire.sc16 || '
+                      '{ echo "No regular virtual TX capture"; exit 76; }; } >&2; '
+                      'exec /usr/bin/dd if=/run/tx-wire.sc16 iflag=nofollow,nonblock,count_bytes '
+                      'count="$3" status=none')
+        capture_bytes = 4 * (capture_samples or 0)
+        return bounded_client_command([*client_jail(runtime, snapshot, bool(capture_bytes)),
+            "/bin/sh", "-ec", script, "fluxbench-own-uhd-source", netns,
+            f"/flux-runtime/sysroot/{LIB}", str(capture_bytes + 1)], capture_bytes)
+
+
+def capture_destination(path):
+    if path.suffix.lower() != ".sc16":
+        raise Unavailable("The new output file must have a .sc16 extension.")
+    if path.exists() or path.is_symlink() or not path.parent.is_dir():
+        raise Unavailable("Choose a new .sc16 file in an existing directory; no overwrites.")
+    return path.parent.resolve() / path.name
+
+
+def publish_capture(destination, payload):
+    """Expose a complete validated file, never replace an existing name."""
+    with tempfile.TemporaryDirectory(prefix=".fluxbench-tx-", dir=destination.parent) as tmp:
+        staged = Path(tmp) / "capture"
+        with staged.open("xb") as file:
+            os.fchmod(file.fileno(), 0o600)
+            file.write(payload)
+            file.flush()
+            os.fsync(file.fileno())
+        os.link(staged, destination)
 
 
 def metadata():
@@ -346,7 +397,14 @@ def main():
     parser.add_argument("action", choices=("prepare", "status", "run", "timing-check", "run-source"))
     parser.add_argument("--package-cache", type=Path, help="Local .deb files for offline prepare only.")
     parser.add_argument("--source", type=Path, help="Local trusted .cpp file for run-source only.")
+    parser.add_argument("--capture-out", type=Path, help="New .sc16 output file (run-source only).")
+    parser.add_argument("--capture-samples", type=int, help="Expected complete I/Q pairs (1–2048).")
     args = parser.parse_args()
+    capture = args.capture_out is not None
+    if capture != (args.capture_samples is not None) or (capture and args.action != "run-source"):
+        parser.error("--capture-out and --capture-samples must be used together with run-source")
+    if capture and not 1 <= args.capture_samples <= MAX_CAPTURE_SAMPLES:
+        parser.error("--capture-samples must be between 1 and 2048")
     if (args.source is not None) != (args.action == "run-source"):
         parser.error("run-source requires --source; other actions do not accept it")
     if args.package_cache is not None and args.action != "prepare":
@@ -360,9 +418,16 @@ def main():
         require_platform()
         verify_manifest(runtime)
         if args.action == "run-source":
-            proof = execute_source(runtime, args.source.expanduser())
+            dest = capture_destination(args.capture_out.expanduser()) if capture else None
+            proof = execute_source(runtime, args.source.expanduser(), args.capture_samples)
+            record = {}
+            if capture:
+                proof, raw = proof
+                publish_capture(dest, raw)
+                record = {"txCapture": {"format": "sc16le", "samples": args.capture_samples,
+                                          "sampleRate": 1_000_000, "sha256": sha256(raw).hexdigest()}}
             result = {"schemaVersion": 1, "available": True, "backend": "local-uhd-cpp",
-                      "virtualOnly": True, "device": "FLUXBENCH-VIRTUAL-1", "output": proof}
+                      "virtualOnly": True, "device": "FLUXBENCH-VIRTUAL-1", "output": proof, **record}
         elif args.action == "run":
             result = execute(runtime, find_node())
         elif args.action == "timing-check":
