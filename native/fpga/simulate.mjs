@@ -397,14 +397,56 @@ export async function fpgaStatus({ verilatorPath } = {}) {
   };
 }
 
-export async function simulateFpga(request, { signal, verilatorPath } = {}) {
-  let validated;
+const MAX_BATCH_CASES = 32;
+const MAX_BATCH_CYCLES = 65_536;
+const BUILD_FIELDS = new Set(["source", "top", "clockHz"]);
+const STIMULUS_FIELDS = new Set(["resetCycles", "tailCycles", "gpioMask", "samples"]);
+
+function ensureFields(value, allowed, label) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error(`${label} must be an object.`);
+  }
+  for (const key of Object.keys(value)) {
+    if (!allowed.has(key)) throw new Error(`${label} has an unsupported field: ${key}.`);
+  }
+}
+
+async function simulateCompiled(executable, runDirectory, privateDirectory, validated, version, compilerDiagnostics, signal) {
   try {
-    validated = validateRequest(request);
+    await mkdir(runDirectory, { mode: 0o700 });
+    const expectedCycles = inputCycles(validated);
+    await writeFile(path.join(runDirectory, "vectors.txt"), vectorText(expectedCycles, validated.gpioMask), {
+      encoding: "utf8",
+      mode: 0o600,
+    });
+    const simulation = await runProcess(executable, [], {
+      cwd: runDirectory,
+      timeoutMs: SIMULATION_TIMEOUT_MS,
+      signal,
+    });
+    if (simulation.aborted) return errorResult("FPGA simulation was cancelled while running.");
+    if (simulation.timedOut) return errorResult(`FPGA simulation exceeded ${SIMULATION_TIMEOUT_MS} ms.`);
+    if (simulation.error || simulation.code !== 0) {
+      const diagnostics = stableDiagnostics(`${simulation.stdout}\n${simulation.stderr}`, privateDirectory)
+        .filter((line) => !line.startsWith("FLUXBENCH "));
+      return errorResult("The compiled FPGA simulation failed.", diagnostics);
+    }
+    const cycles = parseCycles(simulation.stdout, expectedCycles, validated.gpioMask);
+    return {
+      status: "ok",
+      backend: BACKEND,
+      toolVersion: version.version,
+      clockHz: validated.clockHz,
+      cycles,
+      diagnostics: [...compilerDiagnostics],
+    };
   } catch (error) {
     return errorResult(error instanceof Error ? error.message : String(error));
   }
+}
 
+async function simulateValidated(validatedCases, { signal, verilatorPath } = {}) {
+  const validated = validatedCases[0];
   const version = await queryVersion(verilatorPath, signal);
   if (version.kind === "missing") {
     return unavailableResult("Verilator was not found. Install it or ensure the verilator executable is on PATH.");
@@ -422,11 +464,6 @@ export async function simulateFpga(request, { signal, verilatorPath } = {}) {
       writeFile(path.join(privateDirectory, "source.sv"), validated.source, { encoding: "utf8", mode: 0o600 }),
       writeFile(path.join(privateDirectory, "testbench.sv"), await readFile(TESTBENCH_PATH), { mode: 0o600 }),
     ]);
-    const expectedCycles = inputCycles(validated);
-    await writeFile(path.join(privateDirectory, "vectors.txt"), vectorText(expectedCycles, validated.gpioMask), {
-      encoding: "utf8",
-      mode: 0o600,
-    });
     const clockPeriodPs = Math.round(1_000_000_000_000 / validated.clockHz);
     const compile = await runProcess(version.executable, [
       "--binary",
@@ -455,37 +492,65 @@ export async function simulateFpga(request, { signal, verilatorPath } = {}) {
     }
 
     const executable = path.join(buildDirectory, "fluxbench-sim");
-    const simulation = await runProcess(executable, [], {
-      cwd: privateDirectory,
-      timeoutMs: SIMULATION_TIMEOUT_MS,
-      signal,
-    });
-    if (simulation.aborted) return errorResult("FPGA simulation was cancelled while running.");
-    if (simulation.timedOut) return errorResult(`FPGA simulation exceeded ${SIMULATION_TIMEOUT_MS} ms.`);
-    if (simulation.error || simulation.code !== 0) {
-      const diagnostics = stableDiagnostics(`${simulation.stdout}\n${simulation.stderr}`, privateDirectory)
-        .filter((line) => !line.startsWith("FLUXBENCH "));
-      return errorResult("The compiled FPGA simulation failed.", diagnostics);
-    }
-    let cycles;
-    try {
-      cycles = parseCycles(simulation.stdout, expectedCycles, validated.gpioMask);
-    } catch (error) {
-      return errorResult(error instanceof Error ? error.message : String(error));
-    }
     const compilerDiagnostics = stableDiagnostics(`${compile.stdout}\n${compile.stderr}`, privateDirectory)
       .filter((line) => line.startsWith("%Warning"));
-    return {
-      status: "ok",
-      backend: BACKEND,
-      toolVersion: version.version,
-      clockHz: validated.clockHz,
-      cycles,
-      diagnostics: compilerDiagnostics,
-    };
+    const results = [];
+    for (const [index, stimulus] of validatedCases.entries()) {
+      if (signal?.aborted) return errorResult("FPGA simulation was cancelled while running.");
+      const result = await simulateCompiled(executable, path.join(privateDirectory, `case-${index}`),
+        privateDirectory, stimulus, version, compilerDiagnostics, signal);
+      if (signal?.aborted) return errorResult("FPGA simulation was cancelled while running.");
+      results.push(result);
+    }
+    return { status: "ok", backend: BACKEND, results };
   } catch (error) {
     return errorResult(error instanceof Error ? error.message : String(error));
   } finally {
     if (privateDirectory) await rm(privateDirectory, { recursive: true, force: true }).catch(() => {});
   }
+}
+
+export async function simulateFpga(request, options) {
+  let validated;
+  try {
+    validated = validateRequest(request);
+  } catch (error) {
+    return errorResult(error instanceof Error ? error.message : String(error));
+  }
+  const batch = await simulateValidated([validated], options);
+  return batch.status === "ok" ? batch.results[0] : batch;
+}
+
+/**
+ * Compile one immutable DUT/configuration once and run independent stimuli.
+ * Artifacts never survive the call, and no vectors are compiled into the binary.
+ */
+export async function simulateFpgaBatch(build, stimuli, options) {
+  let validatedCases;
+  try {
+    ensureFields(build, BUILD_FIELDS, "FPGA batch build");
+    if (!Array.isArray(stimuli) || stimuli.length < 1 || stimuli.length > MAX_BATCH_CASES) {
+      throw new Error(`FPGA batch must contain 1 to ${MAX_BATCH_CASES} stimulus cases.`);
+    }
+    const { source, top, clockHz } = validateRequest(build);
+    let totalCycles = 0;
+    validatedCases = Array.from(stimuli, (stimulus, index) => {
+      const label = `FPGA batch case ${index + 1}`;
+      ensureFields(stimulus, STIMULUS_FIELDS, label);
+      let validated;
+      try {
+        validated = validateRequest({ source, top, clockHz, ...stimulus });
+      } catch (error) {
+        throw new Error(`${label}: ${error.message}`);
+      }
+      totalCycles += validated.resetCycles + validated.samples.length + validated.tailCycles;
+      if (totalCycles > MAX_BATCH_CYCLES) {
+        throw new Error(`FPGA batch must not exceed ${MAX_BATCH_CYCLES} total cycles.`);
+      }
+      return validated;
+    });
+  } catch (error) {
+    return errorResult(error instanceof Error ? error.message : String(error));
+  }
+  return simulateValidated(validatedCases, options);
 }
