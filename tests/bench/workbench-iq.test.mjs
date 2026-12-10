@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { solve } from '../../dist/data.js';
-import { createWorkbenchIqSession, workbenchIqDbfs, workbenchIqSpectrum } from '../../dist/bench/workbench-iq.mjs';
+import { createWorkbenchIqSession, encodeWorkbenchProbeSc16, workbenchIqDbfs, workbenchIqSpectrum } from '../../dist/bench/workbench-iq.mjs';
 import { exampleSc16, SAMPLE_RATE } from '../../dist/rf-link/uhd-replay.mjs';
 
 const fixture = () => JSON.parse(readFileSync(new URL('../../dist/examples/rf-probe.fluxbench.json', import.meta.url), 'utf8'));
@@ -114,4 +114,20 @@ test('disabling an amplifier removes the downstream sampled wire; competing sour
   state.parts.push({id:'other',type:'usrp',props:{}});
   state.wires.push({id:'extra', from:['other','TX'], to:['bpf','IN']});
   assert.throws(() => session(state), /multiple sources/);
+});
+
+test('SC16 export is little-endian, quantizes without renormalizing, and refuses over-range values', () => {
+  const byteValues = encodeWorkbenchProbeSc16([[-1,32767/32768],[257/32768,-258/32768],[.5/32768,0]]);
+  assert.deepEqual([...byteValues],[0,128,255,127,1,1,254,254,1,0,0,0]);
+  for (const samples of [[],[[1,0]],[[-1.001,0]],[[.1,NaN]],[[0]]])
+    assert.throws(()=>encodeWorkbenchProbeSc16(samples),RangeError);
+
+  const state=fixture(), clock=session(state);
+  clock.start();
+  clock.advance(512);
+  const a=clock.read(probe(state.wires[0],0));
+  const b=clock.read(probe(state.wires[0],1));
+  assert.equal(a.firstSample,256);
+  assert.deepEqual(encodeWorkbenchProbeSc16(a.samples),exampleSc16().slice(4*256,4*512));
+  assert.notDeepEqual(encodeWorkbenchProbeSc16(a.samples),encodeWorkbenchProbeSc16(b.samples));
 });

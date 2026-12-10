@@ -184,8 +184,16 @@ pair count and SHA-256 under `rxInput`. It also sets `FLUXBENCH_RX_PAIRS` for th
 host client to size its finite receive request. The example uses standard
 `get_rx_stream`, `issue_stream_cmd` and `recv` calls through genuine libuhd and
 checks the finite end-of-burst. This is offline file input on channel 0, not live
-hardware, over-the-air receive or automatic Workbench-to-UHD streaming. The
-Workbench probe does not currently export routed/filtered I/Q.
+hardware, over-the-air receive or automatic Workbench-to-UHD streaming.
+
+To use the actual filtered Workbench signal, tap the cable after the filter
+and choose **Export capture → Download SC16**. This saves the current probe
+window (not FFT bins), quantized to signed 16-bit I/Q without normalization.
+Out-of-range samples are rejected rather than clipped. The raw file has no
+header, so check the sample rate and sample range in the filename. For the
+local UHD receiver, keep the source at **1,000,000 samples/s** and the probe
+window at **2,048 pairs or fewer**. Pass the downloaded file to `--rx-input`
+in place of `./my-transmitter.sc16`.
 
 ## Provenance and distribution
 

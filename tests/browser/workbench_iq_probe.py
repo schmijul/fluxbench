@@ -45,6 +45,7 @@ def exercise(page, url, viewport):
     expect(page.locator('#iqControls')).to_be_visible()
     pick(page, RF_SENT, touch, 'Signal source')
     expect(page.locator('#iqProbe')).to_be_hidden()
+    expect(page.locator('#iqExportSc16')).to_be_disabled()
     page.locator('#iqStart').click()
     status = page.locator('#iqStatus')
     chart = page.locator('#iqChart')
@@ -88,6 +89,13 @@ def exercise(page, url, viewport):
     pick(page, RF_FILTERED, touch, 'Bandpass filter')
     expect(page.locator('#iqSampleRange')).to_have_text(before)
     assert before_filter != trace.get_attribute('d')
+    page.get_by_text('Export capture', exact=True).click()
+    start, stop = (int(chart.get_attribute('data-' + key)) for key in ('first-sample', 'end-exclusive'))
+    with page.expect_download() as downloaded:
+        page.locator('#iqExportSc16').click()
+    assert downloaded.value.suggested_filename == f'fluxbench-iq-1000000sps-{start}-{stop-1}.sc16'
+    assert downloaded.value.path().stat().st_size == (stop-start)*4
+    page.get_by_text('Export capture', exact=True).click()
     pick(page, THIRD, touch, 'Gain stage')
     expect(page.locator('#iqSampleRange')).to_have_text(before)
     expect(chart).to_be_visible()
@@ -120,6 +128,7 @@ def exercise(page, url, viewport):
     page.locator('#newBlankProject').click()
     expect(page.locator('#iqControls')).to_be_hidden()
     expect(chart).to_be_hidden()
+    expect(page.locator('#iqExportSc16')).to_be_disabled()
     assert page.evaluate('document.documentElement.scrollWidth') <= viewport['width']
 
 
