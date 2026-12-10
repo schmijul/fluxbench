@@ -167,6 +167,26 @@ FLUXBENCH_USRP_RUNTIME=/absolute/path/to/virtual-runtime \
   python tests/browser/usrp_capture_import.py --browser chromium
 ```
 
+### Feed an existing SC16 file to your own UHD receiver
+
+```sh
+python3 native/usrp/run.py --runtime "$HOME/.cache/fluxbench-uhd-4.8" \
+  run-source --source native/usrp/receive_example.cpp \
+  --rx-input ./my-transmitter.sc16
+```
+
+`--rx-input` accepts a regular, non-symlink `.sc16` file with 1–2,048 complete
+little-endian signed 16-bit I/Q pairs. Supply a capture from the TX command above
+or any manually generated file with the same format and sample rate (1 MS/s).
+The runner copies it before starting the compiler and exposes only the snapshot,
+read-only, as the virtual receiver input. It reports the snapshot format, rate,
+pair count and SHA-256 under `rxInput`. It also sets `FLUXBENCH_RX_PAIRS` for the
+host client to size its finite receive request. The example uses standard
+`get_rx_stream`, `issue_stream_cmd` and `recv` calls through genuine libuhd and
+checks the finite end-of-burst. This is offline file input on channel 0, not live
+hardware, over-the-air receive or automatic Workbench-to-UHD streaming. The
+Workbench probe does not currently export routed/filtered I/Q.
+
 ## Provenance and distribution
 
 The package lock was checked against the Debian archive-signed trixie
