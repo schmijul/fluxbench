@@ -115,7 +115,7 @@ jobs:
       - name: Install build tools and the pinned simulator
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates git make g++ python3 verilator=5.032-1+b2
+          apt-get install -y --no-install-recommends ca-certificates git make g++ python3 python3-venv verilator=5.032-1+b2
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           persist-credentials: false
@@ -136,6 +136,12 @@ jobs:
         env:
           FLUXBENCH_RUN_SIL_INTEGRATION: '1'
         run: node --test tests/sil/*.test.mjs
+      - name: Exercise local Uno firmware in the Workbench
+        run: |
+          python3 -m venv "$RUNNER_TEMP/fluxbench-uno-browser"
+          "$RUNNER_TEMP/fluxbench-uno-browser/bin/python" -m pip install -r tests/browser/requirements.txt
+          "$RUNNER_TEMP/fluxbench-uno-browser/bin/python" -m playwright install --with-deps chromium
+          "$RUNNER_TEMP/fluxbench-uno-browser/bin/python" tests/browser/uno_firmware.py --browser chromium
       - name: Verify the bundled FPGA and Uno cases
         run: |
           node cli/fluxbench.mjs verify examples/verification/preflight.fluxbench-suite.json --out "$RUNNER_TEMP/fluxbench-preflight"
