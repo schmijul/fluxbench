@@ -222,3 +222,14 @@
   .fpga-card-head h3 { font-size: 14px; }
   .fpga-file-label { font-size: 11px !important; }
 }
+
+/* Completed functional captures are separate from the running scalar bench. */
+#measurementPanel:has(.fpga-wire-probe:not([hidden])) :is(#measurementCurrent,#measurementPin,#measurementPinned,#measurementDelta){display:none}
+.fpga-wire-probe{min-width:0;padding-top:.45rem}
+.fpga-wire-probe strong{font-size:.92rem}
+.fpga-wire-probe p{margin:.18rem 0;font-size:.75rem;line-height:1.35}
+.fpga-wire-probe svg{display:block;width:100%;max-width:272px;height:auto}
+.fpga-wire-probe path{fill:none;stroke-width:1.6;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.fpga-wire-axis{stroke:#d9d4e4}
+.fpga-wire-i{stroke:#7546ba}
+.fpga-wire-q{stroke:#0e837f}
