@@ -185,6 +185,23 @@ export function createWorkbenchIqSession(state, scalarResult, {txId, bytes, samp
   };
 }
 
+/** Encode measured samples without normalization or clipping. */
+export function encodeWorkbenchProbeSc16(samples) {
+  if (!Array.isArray(samples) || !samples.length || samples.length > MAX_SAMPLES)
+    throw new RangeError(`Export requires 1–${MAX_SAMPLES} measured pairs.`);
+  const result = new Uint8Array(samples.length * 4);
+  const view = new DataView(result.buffer);
+  for (const [index, pair] of samples.entries()) {
+    for (let channel = 0; channel < 2; channel++) {
+      const sample = pair?.[channel];
+      if (!Number.isFinite(sample) || sample < -1 || sample > 32767 / 32768)
+        throw new RangeError('This window exceeds SC16 full scale. Reduce gain before exporting.');
+      view.setInt16(index * 4 + channel * 2, Math.round(sample * 32768), true);
+    }
+  }
+  return result;
+}
+
 export function workbenchIqDbfs(samples) {
   if (!samples.length) return -Infinity;
   const mean = samples.reduce((p, [i, q]) => p + i*i + q*q, 0) / samples.length;

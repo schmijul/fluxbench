@@ -1,4 +1,4 @@
-"""Generate genuine virtual USRP TX bytes, then import/probe them in static Workbench."""
+"""Route genuine UHD TX through Workbench and receive its filtered capture in UHD."""
 import argparse
 from hashlib import sha256
 import json
@@ -60,8 +60,27 @@ def main():
                         expect(chart).to_have_attribute("data-end-exclusive", "2048")
                         assert before != p.locator("#iqTraceA").get_attribute("d")
                         assert not errors, errors
+                        p.get_by_text('Export capture', exact=True).click()
+                        with p.expect_download() as downloaded:
+                            p.locator('#iqExportSc16').click()
+                        assert downloaded.value.suggested_filename == 'fluxbench-iq-1000000sps-1792-2047.sc16'
+                        filtered = Path(work) / 'filtered.sc16'
+                        downloaded.value.save_as(filtered)
+                        samples = filtered.read_bytes()
+                        assert len(samples) == 1024 and samples != capture.read_bytes()[-1024:]
+                        # Verify the exact exported bytes that genuine libuhd receives, not just file metadata.
+                        fnv = 14695981039346656037
+                        for byte in samples:
+                            fnv = ((fnv ^ byte) * 1099511628211) & ((1 << 64)-1)
+                        reply = subprocess.run(
+                            [sys.executable, REPO / 'native/usrp/run.py', '--runtime', runtime,
+                             'run-source', '--source', REPO / 'native/usrp/receive_example.cpp',
+                             '--rx-input', filtered], capture_output=True, check=True, timeout=30)
+                        rx = json.loads(reply.stdout)
+                        assert rx['rxInput']['sha256'] == sha256(samples).hexdigest()
+                        assert f'256 SC16 pairs received (finite EOB), FNV-1a 64: {fnv:x}' in rx['output']
                         assert p.evaluate("document.documentElement.scrollWidth") <= viewport["width"]
-                        print(f'PASS {viewport}: own C++ → SC16 → static file picker → live cable probe')
+                        print(f'PASS {viewport}: own UHD TX → Workbench filter and probe export → independent UHD RX')
 
 
 if __name__ == "__main__":

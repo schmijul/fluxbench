@@ -1,7 +1,7 @@
 import {componentLabel} from '../component-names.js';
 import {catalog,pinInfo} from '../data.js';
 import {exampleSc16,MAX_BYTES,SAMPLE_RATE} from '../rf-link/uhd-replay.mjs';
-import {createWorkbenchIqSession,workbenchIqDbfs,workbenchIqSpectrum} from './workbench-iq.mjs';
+import {createWorkbenchIqSession,encodeWorkbenchProbeSc16,workbenchIqDbfs,workbenchIqSpectrum} from './workbench-iq.mjs';
 
 const setText = (node,value) => {if(node.textContent!==value)node.textContent=value;};
 const setAttr = (node,key,value) => {if(node.getAttribute(key)!==value)node.setAttribute(key,value);};
@@ -13,6 +13,7 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
   const start=ui('iqStart'), pause=ui('iqPause'), stop=ui('iqStop'), status=ui('iqStatus');
   const content=ui('iqProbe'), time=ui('iqTime'), spectrum=ui('iqSpectrum'), size=ui('iqFftSize'), windowType=ui('iqWindow');
   const chart=ui('iqChart'), axis=ui('iqAxis'), panel=ui('measurementPanel');
+  const exportButton=ui('iqExportSc16'), exportInfo=ui('iqExportInfo'), exportStatus=ui('iqExportStatus');
   const uhdUrl = action => new URL('/__usrp_virtual/'+action, location.href);
   const uhdButton=ui('iqStockUhdRun'), uhdStatus=ui('iqStockUhdStatus');
   let uhdReady=false, uhdBusy=false;
@@ -36,6 +37,7 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
   function stopTimer() {clearInterval(timer);timer=undefined;}
   function invalidate(message='') {
     stopTimer();session=signature=last=lastRead=undefined;error=message;
+    setText(exportStatus,'');
   }
   // Coordinates and names are presentation; only electrical edits invalidate samples.
   function graphSignature() {
@@ -127,6 +129,7 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
     content.hidden=!sampled;
     if(opened)onScopeOpen();
     panel.hidden=sampled||!getPoint();
+    exportButton.disabled=true;
     if(!sampled){last=undefined;return;}
     setText(ui('iqLocation'),ui('measurementLabel').textContent);
     const windowSize=Number(size.value);
@@ -146,8 +149,25 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
     setText(ui('iqCarrierLabel'),`Relative to ${formatFrequency(reading.carrierHz)} carrier`);
     ui('iqCarrierLabel').hidden=mode!=='spectrum';
     ui('iqPlotContent').hidden=false;
+    exportButton.disabled=false;
+    setText(exportInfo,`${reading.samples.length} pairs · ${reading.sampleRate.toLocaleString('en-US')} samples/s. Exports the plotted samples, not FFT bins.`);
     renderChart(reading);
   }
+  exportButton.addEventListener('click',()=>{
+    render();
+    if(exportButton.disabled)return;
+    const {reading}=lastRead;
+    setText(exportStatus,'');
+    try {
+      const raw=encodeWorkbenchProbeSc16(reading.samples);
+      const url=URL.createObjectURL(new Blob([raw],{type:'application/octet-stream'}));
+      const link=document.createElement('a');
+      link.href=url;
+      link.download=`fluxbench-iq-${reading.sampleRate}sps-${reading.firstSample}-${reading.endExclusive-1}.sc16`;
+      document.body.append(link);
+      try {link.click();} finally {link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+    } catch(e) {setText(exportStatus,e.message);}
+  });
   start.addEventListener('click',()=>{
     invalidate();
     try {

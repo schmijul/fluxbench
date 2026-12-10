@@ -64,6 +64,12 @@
       <div id="iqAxis" class="iq-axis"><span id="iqAxisStart"></span><span id="iqAxisEnd"></span></div>
       <small id="iqCarrierLabel" hidden></small>
       <details>
+        <summary>Export capture</summary>
+        <button id="iqExportSc16" type="button" class="secondary" disabled>Download SC16</button>
+        <small id="iqExportInfo"></small>
+        <output id="iqExportStatus" role="status"></output>
+      </details>
+      <details>
         <summary>FFT settings</summary>
         <label>FFT size <select id="iqFftSize"><option>64</option><option>128</option><option selected>256</option><option>512</option><option>1024</option><option>2048</option><option>4096</option><option>8192</option></select></label>
         <label>Window <select id="iqWindow"><option value="hann">Hann</option><option value="hamming">Hamming</option><option value="rectangular">Rectangular</option></select></label>
