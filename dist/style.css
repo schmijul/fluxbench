@@ -125,3 +125,23 @@ main[data-view="rf-link"] > .bench-live-inputs { display: none; }
   #inspector .airpath-pair input{font-size:16px;min-height:32px}
   .airpath-pattern summary{min-height:34px}
 }
+
+.iq-controls{padding:7px 12px;border-bottom:1px solid #e8e3f0;color:#3c3255;background:#fff;flex:none}
+.iq-controls-row,.iq-mode-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.iq-controls-row strong{font-size:.84rem;margin-right:3px}
+.iq-controls button,.iq-probe button{min-height:29px;padding:2px 9px}
+.iq-controls output,.iq-probe output{overflow-wrap:anywhere;font-size:.78rem;font-variant-numeric:tabular-nums}
+.iq-controls details,.iq-probe details{margin-top:4px;font-size:.74rem}
+.iq-controls summary,.iq-probe summary{cursor:pointer;width:max-content;max-width:100%}
+.iq-controls details label,.iq-probe details label{display:inline-flex;align-items:center;gap:4px;margin:3px 8px 3px 0;max-width:100%}
+.iq-controls details input,.iq-controls details select{max-width:100%}
+.iq-controls details small,.iq-probe small{display:block;color:#55496d}
+.iq-probe{box-sizing:border-box;width:min(100%,520px);border:1px solid #dcd4ed;border-radius:8px;margin:6px auto;padding:5px 10px;color:#3c3255;font-size:.74rem;background:#fff;flex:none}
+.iq-probe-header{display:flex;align-items:center;justify-content:space-between;gap:7px}
+.iq-probe-header strong{overflow-wrap:anywhere}
+.iq-mode-row{margin-top:4px}
+.iq-mode-row output{margin-left:auto}
+.iq-mode-row button[aria-pressed=true]{background:#e8e1fc;border-color:#ac9bd6;color:#24107a;font-weight:650}
+#iqChart{width:100%;height:auto;max-height:90px;display:block;margin-top:3px;background:#fcfbfe;border:1px solid #eee8f5;border-radius:4px}
+.iq-axis{display:flex;justify-content:space-between;gap:8px;font-size:.70rem;color:#55496d;font-variant-numeric:tabular-nums}
+#iqAxis{margin-top:2px}

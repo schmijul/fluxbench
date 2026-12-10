@@ -29,6 +29,13 @@ test('local server serves the workbench, enforces origin and serializes simulato
   const demo = await fetch(server.url);
   assert.equal(demo.status, 200);
   assert.match(await demo.text(), /FPGA Studio/);
+  // Startup imports JavaScript modules directly from dist; with nosniff
+  // a missing or incorrect module content type prevents Workbench hydration.
+  const module = await fetch(server.url + '/bench/iq-probe-view.mjs');
+  assert.equal(module.status, 200);
+  assert.match(module.headers.get('content-type'), /^text\/javascript(?:;|$)/);
+  assert.equal(module.headers.get('x-content-type-options'), 'nosniff');
+  assert.match(await module.text(), /export function mountIqProbe/);
   const capabilities = await (await fetch(server.url + '/api/fpga/status')).json();
   assert.equal(capabilities.available, true);
   const endpoint = server.url + '/api/fpga/simulate';
