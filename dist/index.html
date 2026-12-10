@@ -13,6 +13,22 @@
     <span>LED: <strong id="blinkLedValue">—</strong></span>
   </div>
 </section>
+<section id="iqControls" class="iq-controls" aria-label="Sampled RF simulation" hidden>
+  <div class="iq-controls-row">
+    <strong>Sampled RF</strong>
+    <button id="iqStart" type="button" class="secondary">Start I/Q</button>
+    <button id="iqPause" type="button" class="secondary" disabled>Pause</button>
+    <button id="iqStop" type="button" class="secondary" disabled>Stop</button>
+    <output id="iqStatus" aria-live="off"></output>
+  </div>
+  <details id="iqSourceSettings">
+    <summary>I/Q source</summary>
+    <label>Virtual transmitter <select id="iqSourceTx"></select></label>
+    <label>Sample rate (samples/s) <input id="iqSourceRate" type="number" min="2001" max="100000000" value="1000000"></label>
+    <label>SC16 file (optional) <input id="iqSourceFile" type="file" accept=".sc16,.iq,.bin,application/octet-stream"></label>
+    <small>Leave the file empty for the bundled 20 and 220 kHz tones at 1 MS/s. This does not run UHD or transmit RF.</small>
+  </details>
+</section>
 <section class="workarea" id="workarea"><canvas id="canvas" aria-label="Interactive workbench with wired electronic components"></canvas><div class="scenehead"><span class="viewlabel"><i data-icon="cube"></i><select id="perspective" aria-label="View"><option value="top" selected>Top view</option><option value="iso">3D perspective</option></select></span></div><div class="toolbox" aria-label="Tools"><button data-tool="select" class="on" title="Select and move (V)" aria-label="Select and move"><i data-icon="cursor"></i></button><button data-tool="wire" title="Connect cable (W)" aria-label="Connect cable"><i data-icon="cable"></i></button><button data-tool="orbit" title="Orbit view (O)" aria-label="Orbit view"><i data-icon="orbit"></i></button></div>
 <div class="axes" aria-hidden="true"><svg width="55" height="45" viewBox="0 0 55 45"><g stroke-width="1.7" fill="none"><path d="M24 29V8" stroke="#707fd4"/><path d="M24 29l18 7" stroke="#ce7b7a"/><path d="M24 29L7 35" stroke="#54a28f"/></g><g font-size="9" font-family="monospace"><text x="21" y="7" fill="#6170b9">Z</text><text x="43" y="40" fill="#b65d62">X</text><text x="0" y="40" fill="#348b76">Y</text></g></svg></div><div class="zoom"><button id="minus" aria-label="Zoom out">−</button><span id="zoom">100 %</span><button id="plus" aria-label="Zoom in">+</button><button id="fit" title="Fit all components" aria-label="Fit all components"><i data-icon="fit"></i></button></div>
 <div id="receiverReadouts" class="receiver-readouts" aria-label="Receiver readings"></div>
@@ -25,6 +41,30 @@
   <output id="measurementDelta" hidden></output>
 </section>
 <div id="hint" role="status" hidden></div><section id="inspector" aria-labelledby="inspectorTitle" hidden></section></section>
+  <section id="iqProbe" class="iq-probe" aria-label="Sampled RF cable probe" hidden>
+    <div class="iq-probe-header"><strong id="iqLocation"></strong><button type="button" class="secondary" id="iqProbeClose" aria-label="Close I/Q measurement">×</button></div>
+    <div id="iqProbeNote"></div>
+    <div id="iqPlotContent" hidden>
+      <div class="iq-mode-row" role="group" aria-label="I/Q plot mode">
+        <button id="iqTime" type="button" class="secondary" aria-pressed="true">Time</button>
+        <button id="iqSpectrum" type="button" class="secondary" aria-pressed="false">Spectrum</button>
+        <output id="iqReference" aria-label="Window average level"></output>
+      </div>
+      <div class="iq-axis"><span id="iqScale"></span><span id="iqSampleRange"></span></div>
+      <svg id="iqChart" viewBox="0 0 300 90" role="img" aria-label="Time plot">
+        <path d="M0 45H300" stroke="currentColor" opacity=".14" fill="none"/>
+        <path id="iqTraceA" stroke="#6747ad" stroke-width="1.6" fill="none"/>
+        <path id="iqTraceB" stroke="#137f91" stroke-width="1.3" stroke-dasharray="3 2" fill="none"/>
+      </svg>
+      <div id="iqAxis" class="iq-axis"><span id="iqAxisStart"></span><span id="iqAxisEnd"></span></div>
+      <small id="iqCarrierLabel" hidden></small>
+      <details>
+        <summary>FFT settings</summary>
+        <label>FFT size <select id="iqFftSize"><option>64</option><option>128</option><option selected>256</option><option>512</option><option>1024</option><option>2048</option><option>4096</option><option>8192</option></select></label>
+        <label>Window <select id="iqWindow"><option value="hann">Hann</option><option value="hamming">Hamming</option><option value="rectangular">Rectangular</option></select></label>
+      </details>
+    </div>
+  </section>
 <section id="editor" hidden><div class="editorbar"><strong>Sketch</strong><select id="board"></select><label class="secondary">Load .ino<input type="file" accept=".ino,.txt" id="upload" hidden></label></div><textarea id="code" spellcheck="false" aria-label="Arduino sketch"></textarea><div id="codeinfo">Arduino subset · GPIO and virtual time</div></section>
 <section id="fpgaPanel" hidden aria-label="FPGA Studio"></section>
 <section id="breadboardPanel" hidden aria-label="Breadboard experiment"><p class="empty" role="status">Loading the breadboard experiment…</p></section>
@@ -41,6 +81,7 @@
     <button id="loadButtonLedExample" type="button" class="secondary">Load Button and LED</button>
     <button id="loadFirExample" type="button" class="secondary">Load FPGA FIR</button>
     <button id="loadRfExample" type="button" class="secondary">Load RF Control</button>
+    <button id="loadIqProbeExample" type="button" class="secondary">Load RF spectrum probe</button>
     <button id="loadAirPathExample" type="button" class="secondary">Load free-space link</button>
     <button id="newBlankProject" type="button" class="secondary">New blank bench</button>
     <button id="importProject" type="button" class="secondary">Open project</button>

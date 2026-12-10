@@ -10,6 +10,7 @@ import {createFirExample} from './fpga/example.js';
 import {mountFpgaPanel} from './fpga/panel.js';
 import {createButtonLedExample} from './examples/button-led.js';
 import {mountBenchControls} from './bench/controls.js';
+import {mountIqProbe} from './bench/iq-probe-view.mjs';
 import {mountMeasurements} from './bench/measurement-view.js';
 
 const $=id=>document.getElementById(id);
@@ -70,6 +71,7 @@ function updateBlinkGuide() {
 function replaceProject(next, { preserveView = false } = {}) {
   invalidate();
   measurements.clear();
+  iqProbe.reset();
   liveInputs = {}; benchControls?.reset(); blankGuideDismissed = false;
   state = next; state.selected = null; scripts = state.scripts ??= {};
   pending = null; blinkProbing = false; machines = {}; outputs = {}; history = {}; clock = 0;
@@ -137,6 +139,9 @@ const measurements = mountMeasurements({
   position: $('measurementPosition'), positionRow: $('measurementPositionRow'), positionValue: $('measurementPositionValue'),
   onChange: paint, onMeasure: selectMeasurement,
 });
+const iqProbe = mountIqProbe({getState:()=>state,getResult:()=>result,
+  getPoint:()=>measurements.current(),isWorkbench:()=>activeView==='workbench',
+  onScopeOpen:()=>requestAnimationFrame(()=>scene.fit())});
 function selectMeasurement(point) {
   if (!point) return;
   if (tool !== 'select') setTool('select');
@@ -153,6 +158,7 @@ const scene=createScene($('canvas'),{
 function paint(){
   showAirPathBudget?.();
   measurements.sample({state:effectiveState(),result,outputs:circuitOutputs(),running});
+  iqProbe.render();
   scene.render({...state,active:result.active,measurements:measurements.points()});
 }
 function refresh(){
@@ -447,6 +453,7 @@ function setView(requested) {
   activeView = view;
   const standalone = view === 'breadboard' || view === 'rf-link';
   const isolated = view === 'fpga' || standalone;
+  if (view !== 'workbench') iqProbe.hide();
   if (isolated && running) stop();
   $('workarea').hidden = view !== 'workbench';
   $('editor').hidden = view !== 'sketch';
@@ -523,6 +530,16 @@ $('loadFirExample').onclick = async () => { try { if (await loadFirExample()) { 
 $('blankExamples').onclick = () => $('projectMenu').click();
 $('dismissBlankGuide').onclick = () => { blankGuideDismissed = true; $('blankGuide').hidden = true; };
 $('loadRfExample').onclick = () => chooseProject(rfProject);
+$('loadIqProbeExample').onclick = async () => {
+  try {
+    const response = await fetch(new URL('./examples/rf-spectrum-probe.fluxbench.json', import.meta.url));
+    if (!response.ok) throw new Error('The bundled project could not be opened.');
+    const project = parseProject(await response.text());
+    if ($('projectDialog').open) chooseProject(() => project);
+  } catch (error) {
+    $('projectFileStatus').textContent = 'Could not load the RF spectrum example. ' + error.message;
+  }
+};
 $('loadAirPathExample').onclick = async () => {
   try {
     const response = await fetch(new URL('./examples/free-space-link.fluxbench.json', import.meta.url));

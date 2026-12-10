@@ -86,7 +86,7 @@ export function parseIqSc16(arrayBuffer) {
   return samples;
 }
 
-function fftRadix2(real, imag, inverse = false) {
+export function fftRadix2(real, imag, inverse = false) {
   const length = real.length;
   for (let index = 1, reversed = 0; index < length; index += 1) {
     let bit = length >> 1;

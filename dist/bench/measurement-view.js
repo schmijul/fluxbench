@@ -118,6 +118,7 @@ export function mountMeasurements({ panel, readouts, target, position, positionR
 
   return {
     clear,
+    current() { return current; },
     select(point) { current = point; },
     sample(next) { frame = next; render(); },
     points() {

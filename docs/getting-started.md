@@ -57,6 +57,14 @@ Open **RF Link → UHD file example**. Use the bundled recording or select your 
 
 The input settings follow the [Ettus UHD file example](https://github.com/EttusResearch/uhd/blob/v4.9.0.0/host/examples/tx_samples_from_file.cpp). This workflow replays I/Q in the same file format. It does not compile C++, load UHD, discover radios, or transmit over the air.
 
+## Probe a waveform and spectrum on the Workbench
+
+Choose **Project → Load RF spectrum probe**, then **Start I/Q**. Tap a cable in the Workbench, or choose it using **Bench tools → Measure a wire or pin**. The probe label shows the actual cable endpoints and distance from its source. Use the cable position slider to choose an exact distance.
+
+**Pause** to hold a sample window. Switch between **Time** and **Spectrum** to inspect the same samples. Tap another cable to compare the same sample indices on the other side of a filter. **FFT settings** controls the window size and window function; changing the size changes the sample window for both views. The frequency axis is relative to the modeled carrier. In the bundled example, the first cable is 7 m at 1 dB/m, so moving from its beginning to its end drops the I/Q level by 7 dB. The filter attenuates the 220 kHz tone relative to the 20 kHz tone.
+
+The Workbench consumes a finite little-endian SC16 file (up to 8,192 I/Q pairs) in simulated time. Use **I/Q source** to load a different file and set its sample rate. The view advances slowly enough to inspect; it does not represent live physical RF or run UHD code. This sampled model supports a single unbranched path from the selected TX through supported cables, filters and amplifiers. It uses uniform cable attenuation and does not model cable delay, propagation, splitters, reflections, or measured hardware response. Sampled values are in dBFS, separate from the Workbench's carrier-power estimates in dBm.
+
 ## Run the RF control demo
 
 1. Choose **Project → Load RF Control**. An Arduino Uno is wired to an RF amplifier; a USRP source feeds the amplifier and a two-way splitter.
