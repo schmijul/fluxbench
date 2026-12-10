@@ -39,6 +39,17 @@ class Limits(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertFalse(result["available"])
 
+    def test_older_manifest_fails_closed_with_new_directory_remediation(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d)
+            stamp = path / "runtime.json"
+            stamp.write_text('{"schemaVersion": 1}')
+            code, result = cli(path, "status")
+            self.assertEqual(code, 2)
+            self.assertFalse(result["available"])
+            self.assertIn("prepare a new directory", result["error"])
+            self.assertEqual(stamp.read_text(), '{"schemaVersion": 1}')
+
     def test_prepare_does_not_overwrite_existing_dir(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d)
@@ -74,6 +85,13 @@ class StockUhd(unittest.TestCase):
         self.assertNotEqual(capture, filtered)
         self.assertLess(abs(result["passLossDb"]), 0.15)
         self.assertGreater(result["stopLossDb"], 50)
+
+    def test_real_uhd_timed_streams_and_late_errors(self):
+        code, result = cli(self.runtime, "timing-check")
+        self.assertEqual(code, 0, result)
+        self.assertTrue(result["timingVerified"])
+        self.assertIn("1300 exact I/Q pairs", result["proof"])
+        self.assertIn("late RX and TX metadata", result["proof"])
 
     def test_fixed_target_has_no_hardware_and_wrong_virtual_serial_is_rejected(self):
         with tempfile.TemporaryDirectory() as d:
