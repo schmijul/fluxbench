@@ -183,7 +183,24 @@ def snapshot_source(source, destination):
     destination.write_bytes(data)
 
 
-def client_jail(runtime, source, capture=False):
+def snapshot_rx_input(source, destination):
+    if source.suffix.lower() != ".sc16":
+        raise Unavailable("Select one .sc16 file for virtual RX.")
+    limit = 4 * MAX_CAPTURE_SAMPLES
+    fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    with os.fdopen(fd, "rb") as f:
+        info = os.fstat(f.fileno())
+        if not stat.S_ISREG(info.st_mode) or not 4 <= info.st_size <= limit or info.st_size % 4:
+            raise Unavailable("RX input must be a regular SC16 file with 1–2048 complete I/Q pairs.")
+        raw = f.read(limit + 1)
+    if len(raw) != info.st_size:
+        raise Unavailable("RX input changed size during the snapshot.")
+    destination.write_bytes(raw)
+    return {"format": "sc16le", "samples": len(raw) // 4, "sampleRate": 1_000_000,
+            "sha256": sha256(raw).hexdigest()}
+
+
+def client_jail(runtime, source, capture=False, rx=None):
     # No host-writable bind mounts. The compiler and client share only bounded
     # disposable tmpfs. The caller's source is copied, not mounted in place.
     argv = ["/usr/bin/unshare", "--user", "--map-root-user", "--net", "--",
@@ -206,7 +223,12 @@ def client_jail(runtime, source, capture=False):
         argv += ["--size", "65536", "--tmpfs", path, "--remount-ro", path]
     argv += ["--dev", "/dev", "--proc", "/proc", "--remount-ro", "/proc",
              "--ro-bind", runtime, "/flux-runtime", "--ro-bind", source, "/input/client.cpp",
-             "--size", "8388608", "--tmpfs", "/run", "--chdir", "/run", "--setenv", "LC_ALL", "C",
+             "--size", "8388608", "--tmpfs", "/run"]
+    if rx is not None:
+        snapshot, pairs = rx
+        argv += ["--ro-bind", snapshot, "/run/rx-wire.sc16",
+                 "--setenv", "FLUXBENCH_RX_PAIRS", str(pairs)]
+    argv += ["--chdir", "/run", "--setenv", "LC_ALL", "C",
              "--setenv", "PATH", "/usr/bin:/bin", "--setenv", "TMPDIR", "/run",
              "--setenv", "LD_LIBRARY_PATH", f"/flux-runtime/sysroot/{LIB}",
              "--setenv", "UHD_MODULE_PATH", f"/flux-runtime/sysroot/{LIB}/uhd/modules",
@@ -271,12 +293,18 @@ def bounded_client_command(argv, capture_bytes=0):
                     pass
 
 
-def execute_source(runtime, source, capture_samples=None):
+def execute_source(runtime, source, capture_samples=None, rx_source=None):
     if source.suffix.lower() != ".cpp":
         raise Unavailable("Use one explicitly selected .cpp source file.")
     with tempfile.TemporaryDirectory(prefix="fluxbench-uhd-source-") as tmp:
         snapshot = Path(tmp) / "client.cpp"
         snapshot_source(source, snapshot)
+        rx_info = None
+        rx = None
+        if rx_source is not None:
+            rx_snapshot = Path(tmp) / "rx.sc16"
+            rx_info = snapshot_rx_input(rx_source, rx_snapshot)
+            rx = (rx_snapshot, rx_info["samples"])
         netns = Path("/proc/self/ns/net").readlink()
         setup = (
             'test ! -e /dev/bus/usb && test ! -e /sys && test ! -e /home && '
@@ -298,9 +326,10 @@ def execute_source(runtime, source, capture_samples=None):
                       'exec /usr/bin/dd if=/run/tx-wire.sc16 iflag=nofollow,nonblock,count_bytes '
                       'count="$3" status=none')
         capture_bytes = 4 * (capture_samples or 0)
-        return bounded_client_command([*client_jail(runtime, snapshot, bool(capture_bytes)),
+        proof = bounded_client_command([*client_jail(runtime, snapshot, bool(capture_bytes), rx),
             "/bin/sh", "-ec", script, "fluxbench-own-uhd-source", netns,
             f"/flux-runtime/sysroot/{LIB}", str(capture_bytes + 1)], capture_bytes)
+        return proof, rx_info
 
 
 def capture_destination(path):
@@ -399,7 +428,10 @@ def main():
     parser.add_argument("--source", type=Path, help="Local trusted .cpp file for run-source only.")
     parser.add_argument("--capture-out", type=Path, help="New .sc16 output file (run-source only).")
     parser.add_argument("--capture-samples", type=int, help="Expected complete I/Q pairs (1–2048).")
+    parser.add_argument("--rx-input", type=Path, help="Local SC16 receive input (run-source only).")
     args = parser.parse_args()
+    if args.rx_input is not None and args.action != "run-source":
+        parser.error("--rx-input is only for run-source")
     capture = args.capture_out is not None
     if capture != (args.capture_samples is not None) or (capture and args.action != "run-source"):
         parser.error("--capture-out and --capture-samples must be used together with run-source")
@@ -419,13 +451,14 @@ def main():
         verify_manifest(runtime)
         if args.action == "run-source":
             dest = capture_destination(args.capture_out.expanduser()) if capture else None
-            proof = execute_source(runtime, args.source.expanduser(), args.capture_samples)
-            record = {}
+            rx_source = args.rx_input.expanduser() if args.rx_input is not None else None
+            proof, rx_info = execute_source(runtime, args.source.expanduser(), args.capture_samples, rx_source)
+            record = {"rxInput": rx_info} if rx_info is not None else {}
             if capture:
                 proof, raw = proof
                 publish_capture(dest, raw)
-                record = {"txCapture": {"format": "sc16le", "samples": args.capture_samples,
-                                          "sampleRate": 1_000_000, "sha256": sha256(raw).hexdigest()}}
+                record["txCapture"] = {"format": "sc16le", "samples": args.capture_samples,
+                                       "sampleRate": 1_000_000, "sha256": sha256(raw).hexdigest()}
             result = {"schemaVersion": 1, "available": True, "backend": "local-uhd-cpp",
                       "virtualOnly": True, "device": "FLUXBENCH-VIRTUAL-1", "output": proof, **record}
         elif args.action == "run":
