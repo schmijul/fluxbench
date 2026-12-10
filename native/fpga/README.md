@@ -42,3 +42,17 @@ This checks one real build for 20 different stimulus sets against 20 fresh
 builds, including equality of the complete result for every case. The printed
 speedup applies only to this repeated native build workflow, not single runs,
 interactive Workbench latency or hardware.
+
+## Probe a capture on the Workbench
+
+Start the local runner with `npm start` and open its loopback URL. Load the
+FIR demo in FPGA Studio and choose **Run HDL → Probe output in Workbench**.
+The scope observes the captured `IQ_OUT → IQ_IN` wire to the Signal Monitor.
+Tap the actual source-to-FPGA cable to inspect the input for the same run.
+Import different I/Q vectors or edit the HDL in FPGA Studio, then run again;
+the previous capture is invalidated as soon as the design or source changes.
+
+HDL, modeled clock, source vectors and wiring survive project export/import.
+The temporary run capture does not: rerun it on a local Verilator installation.
+This is a captured functional HDL model with ideal digital wire connections,
+not FPGA deployment, vendor IP, pin voltage, or physical timing/realtime.

@@ -2,6 +2,7 @@ import { componentLabel, customComponentName } from '../component-names.js';
 import { fpgaWiring } from './wiring.js';
 import { compareFir, parseIqCsv, parseIqSc16, spectrum } from './iq.js';
 import { DEFAULT_HDL } from './example.js';
+import { captureFpgaWires } from './wire-capture.js';
 
 const STATUS_URL = '/api/fpga/status';
 const SIMULATE_URL = '/api/fpga/simulate';
@@ -187,10 +188,12 @@ export function mountFpgaPanel(host, hooks = {}) {
   const updateApp = typeof hooks.update === 'function' ? hooks.update : () => {};
   const onOutputs = typeof hooks.onOutputs === 'function' ? hooks.onOutputs : () => {};
   const loadExample = typeof hooks.loadExample === 'function' ? hooks.loadExample : async () => {};
+  const openWorkbenchProbe = typeof hooks.openWorkbenchProbe === 'function' ? hooks.openWorkbenchProbe : null;
 
   let activeId = null;
   let loadedPart = null;
   let result = null;
+  let wireCapture = null;
   let statusInfo = null;
   let diagnostics = [];
   let controller = null;
@@ -325,7 +328,7 @@ export function mountFpgaPanel(host, hooks = {}) {
     controller?.abort();
     controller = null;
     setRunning(false);
-    result = null;
+    result = wireCapture = null;
     resultsBox.hidden = true;
     resultsBox.replaceChildren();
     clearAppliedOutputs();
@@ -430,6 +433,16 @@ export function mountFpgaPanel(host, hooks = {}) {
     const meta = document.createElement('p');
     meta.textContent = `${cycles.length.toLocaleString()} captured cycles · ${result.backend || 'simulator'}${result.toolVersion ? ` ${result.toolVersion}` : ''}`;
     heading.append(title, meta);
+    if (wireCapture?.outputWire && openWorkbenchProbe) {
+      const probe = document.createElement('button');
+      probe.type = 'button';
+      probe.className = 'secondary';
+      probe.textContent = 'Probe output in Workbench';
+      probe.addEventListener('click', () => {
+        if (wireCapture?.outputWire) openWorkbenchProbe(wireCapture.outputWire);
+      });
+      heading.append(probe);
+    }
     resultsBox.append(heading);
 
     if (part.reference === 'fir5' || part.props?.reference === 'fir5') {
@@ -534,7 +547,7 @@ export function mountFpgaPanel(host, hooks = {}) {
     const part = currentPart(state);
     if (part && loadedPart !== part) {
       loadFields(part);
-      result = null;
+      result = wireCapture = null;
       resultsBox.hidden = true;
       showDiagnostics([]);
       setRunState('Ready to check backend', 'Runs use the simulator on this computer.');
@@ -605,7 +618,7 @@ export function mountFpgaPanel(host, hooks = {}) {
   async function runSimulation() {
     if (running) return;
     const runGeneration = ++generation;
-    result = null;
+    result = wireCapture = null;
     resultsBox.hidden = true;
     clearAppliedOutputs();
     showDiagnostics([]);
@@ -681,6 +694,7 @@ export function mountFpgaPanel(host, hooks = {}) {
         throw failure;
       }
       result = payload;
+      wireCapture = captureFpgaWires(currentState(), part.id, wiring, payload);
       statusInfo = { ...statusInfo, available: true, toolVersion: payload.toolVersion || statusInfo?.toolVersion };
       showDiagnostics(payload.diagnostics, 'info');
       renderResults(part, samples, wiring.monitorIds.length);
@@ -716,7 +730,7 @@ export function mountFpgaPanel(host, hooks = {}) {
       setRunning(false);
       activeId = next.id;
       loadedPart = null;
-      result = null;
+      result = wireCapture = null;
       resultsBox.hidden = true;
     }
     refresh();
@@ -731,7 +745,7 @@ export function mountFpgaPanel(host, hooks = {}) {
       if (await loadExample() === false) return;
       activeId = null;
       loadedPart = null;
-      result = null;
+      result = wireCapture = null;
       statusInfo = null;
       refresh();
     } catch (error) {
@@ -777,5 +791,5 @@ export function mountFpgaPanel(host, hooks = {}) {
   demo.addEventListener('click', () => handleLoadExample(demo));
 
   refresh();
-  return { refresh, activate, invalidate };
+  return { refresh, activate, invalidate, getWireCapture: () => wireCapture };
 }

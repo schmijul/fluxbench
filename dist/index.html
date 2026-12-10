@@ -26,7 +26,12 @@
     <label>Virtual transmitter <select id="iqSourceTx"></select></label>
     <label>Sample rate (samples/s) <input id="iqSourceRate" type="number" min="2001" max="100000000" value="1000000"></label>
     <label>SC16 file (optional) <input id="iqSourceFile" type="file" accept=".sc16,.iq,.bin,application/octet-stream"></label>
-    <small>Leave the file empty for the bundled 20 and 220 kHz tones at 1 MS/s. This does not run UHD or transmit RF.</small>
+    <small>Leave the file empty for the bundled 20 and 220 kHz tones at 1 MS/s. The file path does not run UHD or transmit RF.</small>
+    <div id="iqStockUhdControls" hidden>
+      <button id="iqStockUhdRun" type="button" class="secondary">Run stock UHD TX/RX</button>
+      <pre id="iqStockUhdCommand"></pre>
+      <output id="iqStockUhdStatus" role="status"></output>
+    </div>
   </details>
 </section>
 <section class="workarea" id="workarea"><canvas id="canvas" aria-label="Interactive workbench with wired electronic components"></canvas><div class="scenehead"><span class="viewlabel"><i data-icon="cube"></i><select id="perspective" aria-label="View"><option value="top" selected>Top view</option><option value="iso">3D perspective</option></select></span></div><div class="toolbox" aria-label="Tools"><button data-tool="select" class="on" title="Select and move (V)" aria-label="Select and move"><i data-icon="cursor"></i></button><button data-tool="wire" title="Connect cable (W)" aria-label="Connect cable"><i data-icon="cable"></i></button><button data-tool="orbit" title="Orbit view (O)" aria-label="Orbit view"><i data-icon="orbit"></i></button></div>

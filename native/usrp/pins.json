@@ -1,0 +1,56 @@
+{
+  "distribution": "Debian 13 (trixie)",
+  "arch": "amd64",
+  "uhdVersion": "4.8.0.0",
+  "packageRelease": "4.8.0.0+ds1-2",
+  "packages": [
+    {
+      "file": "libboost-chrono1.83.0t64_1.83.0-4.2_amd64.deb",
+      "path": "pool/main/b/boost1.83/libboost-chrono1.83.0t64_1.83.0-4.2_amd64.deb",
+      "sha256": "59ffe41ccadbaba0701ab17e77830022d7a0c9b7f5bf3f8d685c3f5dcb86bfc5",
+      "snapshotSha1": "8bb0da8a2cac2a03bb7dab4d4c0570177dccd00c"
+    },
+    {
+      "file": "libboost-serialization1.83.0_1.83.0-4.2_amd64.deb",
+      "path": "pool/main/b/boost1.83/libboost-serialization1.83.0_1.83.0-4.2_amd64.deb",
+      "sha256": "5c0f28f2464e72c16c01440db47122e23ae0b4147e11e0e6d3b4ced86190324c",
+      "snapshotSha1": "3be076478c9bd0b055473c25f6b03d46421de9b9"
+    },
+    {
+      "file": "libsoapysdr-dev_0.8.1-5+b2_amd64.deb",
+      "path": "pool/main/s/soapysdr/libsoapysdr-dev_0.8.1-5+b2_amd64.deb",
+      "sha256": "6344f1e6cda7f34a456f98e2b429bad7404d09e03d389a9a72e7bc06a3efc389",
+      "snapshotSha1": "1b125b1c331a2ffb6ffd3d52a6ffc0dbcc267696"
+    },
+    {
+      "file": "libsoapysdr0.8_0.8.1-5+b2_amd64.deb",
+      "path": "pool/main/s/soapysdr/libsoapysdr0.8_0.8.1-5+b2_amd64.deb",
+      "sha256": "5fc12cd8b16a296759c983b400f000fbbefb3278ed1268cb7210cb1fe35e22fe",
+      "snapshotSha1": "45776057a21846225439a2b3cf37391215542e89"
+    },
+    {
+      "file": "libuhd4.8.0_4.8.0.0+ds1-2_amd64.deb",
+      "path": "pool/main/u/uhd/libuhd4.8.0_4.8.0.0+ds1-2_amd64.deb",
+      "sha256": "6571928f98699b9404ad6bd668ebefdad6669ac4470bb0567e6eb413074205a4",
+      "snapshotSha1": "e68b1be0d874b38ad239ad01636da49a1894d969"
+    },
+    {
+      "file": "uhd-host_4.8.0.0+ds1-2_amd64.deb",
+      "path": "pool/main/u/uhd/uhd-host_4.8.0.0+ds1-2_amd64.deb",
+      "sha256": "dcce354a10c5a3c033a0bea4937809e044f59821850ebb008731cd2b57f0fa46",
+      "snapshotSha1": "f3c349f1f31eb8a02116a5c8721433f986460eac"
+    },
+    {
+      "file": "uhd-soapysdr_0.4.1-5_amd64.deb",
+      "path": "pool/main/s/soapyuhd/uhd-soapysdr_0.4.1-5_amd64.deb",
+      "sha256": "3848b6b8b6f8098e55c790c9fcfea6bff1c682d673c5e2ec98bf55eb20dfd310",
+      "snapshotSha1": "515f2b960035639b7008efe9758b6eb9d6a698ed"
+    }
+  ],
+  "executables": {
+    "tx": "a72f5b436dd890c0a726cae6801e007b180b4a8daefc8fc3cd7611f2b5a16ce0",
+    "rx": "5d8a3cf647b9436e8afdcabb41519e86bd1cc02debe20d9957d8e7c740e7a48c",
+    "uhd": "d668b920caa45a89ad8d340178aac6a4e9f9e9d01432da378486bf6ffc894bce",
+    "bridge": "5ee8a938beea26f1d12abb42f386fcdf3daf7484997138203609cf112abc60f5"
+  }
+}

@@ -13,6 +13,9 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
   const start=ui('iqStart'), pause=ui('iqPause'), stop=ui('iqStop'), status=ui('iqStatus');
   const content=ui('iqProbe'), time=ui('iqTime'), spectrum=ui('iqSpectrum'), size=ui('iqFftSize'), windowType=ui('iqWindow');
   const chart=ui('iqChart'), axis=ui('iqAxis'), panel=ui('measurementPanel');
+  const uhdUrl = action => new URL('/__usrp_virtual/'+action, location.href);
+  const uhdButton=ui('iqStockUhdRun'), uhdStatus=ui('iqStockUhdStatus');
+  let uhdReady=false, uhdBusy=false;
   let session, timer, error='', mode='time', bytes=null, fileName='', pending=false, loadVersion=0, sourceSignature, signature, last, lastRead;
   const snapshot = () => session?.snapshot();
   const active = s => ['running','paused'].includes(s?.state);
@@ -165,7 +168,7 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
   for(const [button,kind] of [[time,'time'],[spectrum,'spectrum']])button.addEventListener('click',()=>{
     mode=kind;setAttr(time,'aria-pressed',String(kind==='time'));setAttr(spectrum,'aria-pressed',String(kind==='spectrum'));render();
   });
-  for(const input of [source,rate])input.addEventListener('change',()=>{invalidate();render();});
+  for(const input of [source,rate])input.addEventListener('change',()=>{if(uhdBusy){++loadVersion;pending=false;uhdStatus.textContent='Settings changed; run stock UHD again.';}invalidate();render();});
   for(const input of [size,windowType])input.addEventListener('change',render);
   file.addEventListener('change',async()=>{
     const version=++loadVersion, selected=file.files?.[0];
@@ -180,8 +183,42 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
     } catch(e) {if(version===loadVersion){error=e.message;file.value='';}}
     finally {if(version===loadVersion){pending=false;render();}}
   });
+  uhdButton.addEventListener('click',async()=>{
+    if(!uhdReady||uhdBusy)return;
+    const version=++loadVersion, original=graphSignature(), device=source.value;
+    invalidate(); bytes=null; filenameReset(); pending=true; uhdBusy=true; uhdButton.disabled=true;
+    uhdStatus.textContent='Running stock TX and RX in an isolated virtual device…';render();
+    try {
+      const response=await fetch(uhdUrl('run'),{method:'POST'});
+      const result=await response.json();
+      if(version!==loadVersion||original!==graphSignature()||device!==source.value)return;
+      if(!response.ok||result.backend!=='stock-uhd-4.8-virtual'||result.virtualOnly!==true||
+        result.bypassBitExact!==true||result.samples!==2048||result.sampleRate!==SAMPLE_RATE||
+        typeof result.capture!=='string'||result.capture.length>11000)
+        throw new Error(result.error||'Invalid stock UHD result.');
+      const raw=Uint8Array.from(atob(result.capture),value=>value.charCodeAt(0));
+      if(raw.length!==8192)throw new Error('The virtual TX capture did not contain 2,048 pairs.');
+      bytes=raw;rate.value=String(result.sampleRate);fileName='UHD virtual TX capture';
+      uhdStatus.textContent='Stock TX/RX matched 2,048 pairs in virtual loopback. Start I/Q to probe these TX samples in your Workbench chain.';
+    } catch(e) {if(version===loadVersion)uhdStatus.textContent=e.message;}
+    finally {
+      if(version===loadVersion){pending=false;if(original!==graphSignature()||device!==source.value)uhdStatus.textContent='Circuit changed; run stock UHD again.';}
+      uhdBusy=false;uhdButton.disabled=false;render();
+    }
+  });
+  const filenameReset=()=>{fileName='';file.value='';};
+  if(['127.0.0.1','localhost'].includes(location.hostname)) {
+    fetch(uhdUrl('status')).then(async response=>{
+      if(!response.ok||!response.headers.get('content-type')?.includes('application/json'))return;
+      const result=await response.json();
+      if(result.available!==true||result.virtualOnly!==true||result.backend!=='stock-uhd-4.8-virtual')return;
+      uhdReady=true;
+      ui('iqStockUhdCommand').textContent='tx_samples_from_file → FLUXBENCH-VIRTUAL-1\nrx_samples_to_file ← FLUXBENCH-VIRTUAL-1';
+      ui('iqStockUhdControls').hidden=false;
+    }).catch(()=>{});
+  }
   return {render,reset(){
-    ++loadVersion;file.value='';rate.value=String(SAMPLE_RATE);bytes=null;fileName='';pending=false;
+    ++loadVersion;file.value='';rate.value=String(SAMPLE_RATE);bytes=null;fileName='';pending=false;uhdStatus.textContent='';
     invalidate();
   },hide(){
     if(snapshot()?.state==='running'){session.pause();stopTimer();}

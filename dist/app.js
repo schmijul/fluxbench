@@ -9,6 +9,7 @@ import {compileSketch, DEFAULT_SKETCH} from './runtime.js';
 import {createBlinkExample} from './examples/blink.js';
 import {createFirExample} from './fpga/example.js';
 import {mountFpgaPanel} from './fpga/panel.js';
+import {mountFpgaWireProbe} from './fpga/wire-capture.js';
 import {createButtonLedExample} from './examples/button-led.js';
 import {mountBenchControls} from './bench/controls.js';
 import {mountIqProbe} from './bench/iq-probe-view.mjs';
@@ -144,6 +145,7 @@ const measurements = mountMeasurements({
 const iqProbe = mountIqProbe({getState:()=>state,getResult:()=>result,
   getPoint:()=>measurements.current(),isWorkbench:()=>activeView==='workbench',
   onScopeOpen:()=>requestAnimationFrame(()=>scene.fit())});
+const fpgaWireProbe = mountFpgaWireProbe($('measurementPanel'));
 let unoCapture=null;
 const unoProbe=mountUnoCaptureProbe($('measurementPanel'));
 const unoControls=mountUnoFirmware({
@@ -175,6 +177,7 @@ function paint(){
   showAirPathBudget?.();
   measurements.sample({state:effectiveState(),result,outputs:circuitOutputs(),running});
   iqProbe.render();
+  fpgaWireProbe.render(fpgaPanel?.getWireCapture(), measurements.current());
   const firmware=unoProbe.render(measurements.current(),unoCapture);
   $('measurementCurrent').hidden=firmware;
   $('measurementPin').hidden=firmware;
@@ -517,6 +520,10 @@ fpgaPanel = mountFpgaPanel($('fpgaPanel'), {
   loadExample: loadFirExample,
   update: refresh,
   onOutputs: showFpgaOutputs,
+  openWorkbenchProbe: wire => {
+    setView('workbench');
+    selectMeasurement({kind:'wire', wire, fraction:.5});
+  },
 });
 benchControls = mountBenchControls($('benchTools'), {
   onConnect: connect,

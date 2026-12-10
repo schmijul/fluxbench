@@ -106,6 +106,10 @@ jobs:
         run: |
           "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/workbench_iq_probe.py --browser "${{ matrix.browser }}"
 
+      - name: Exercise native FPGA wire capture
+        run: |
+          "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/fpga_wire_probe.py --browser "${{ matrix.browser }}"
+
   firmware-sil:
     name: Firmware SIL and electronics preflight
     runs-on: ubuntu-24.04
