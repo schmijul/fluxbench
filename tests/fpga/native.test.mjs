@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { fpgaStatus, simulateFpga } from "../../native/fpga/simulate.mjs";
+import { fpgaStatus, simulateFpga, simulateFpgaBatch } from "../../native/fpga/simulate.mjs";
 
 const PASSTHROUGH_HDL = `
 module fluxbench_top (
@@ -123,6 +123,53 @@ test("an aborted signal cancels the run cleanly", async () => {
   const controller = new AbortController();
   controller.abort();
   const result = await simulateFpga({ source: PASSTHROUGH_HDL }, { signal: controller.signal });
+  assert.equal(result.status, "error");
+  assert.deepEqual(result.diagnostics, ["FPGA simulation was cancelled."]);
+});
+
+test("FPGA batch resets each independent run and preserves ordered I/Q and GPIO", {
+  skip: !availability.available,
+}, async () => {
+  const built = { source: PASSTHROUGH_HDL, clockHz: 2_000_000 };
+  const stimuli = [
+    { resetCycles: 1, tailCycles: 2, gpioMask: 0x3c, samples: [[-32768, 32767], [123, -456]] },
+    { resetCycles: 2, tailCycles: 0, gpioMask: 0x00, samples: [[10, -20]] },
+    { resetCycles: 3, tailCycles: 1, gpioMask: 0x22, samples: [] },
+  ];
+  const batch = await simulateFpgaBatch(built, stimuli);
+  assert.equal(batch.status, "ok", batch.diagnostics?.join("\n"));
+  assert.equal(batch.results.length, stimuli.length);
+  for (const [index, run] of batch.results.entries()) {
+    const { resetCycles, tailCycles, gpioMask, samples } = stimuli[index];
+    assert.equal(run.status, "ok", run.diagnostics.join("\n"));
+    assert.equal(run.clockHz, built.clockHz);
+    assert.deepEqual(run.cycles.map(c => c.cycle), Array.from({ length: resetCycles + samples.length + tailCycles }, (_, n) => n));
+    assert.deepEqual(run.cycles.map(c => c.output), [
+      ...Array(resetCycles).fill(null), ...samples, ...Array(tailCycles).fill(null),
+    ]);
+    assert.ok(run.cycles.every(c => c.gpioIn === gpioMask && c.gpioOut === (gpioMask ^ 0xa5)));
+  }
+});
+
+test("FPGA batch validates shape, disallows per-case build inputs, caps total work and honors cancellation", async () => {
+  const built = { source: PASSTHROUGH_HDL };
+  const invalidTool = { verilatorPath: "/unavailable-verilator-fixture" };
+  const badCases = [
+    [[], /1 to 32/],
+    [Array(33).fill({}), /1 to 32/],
+    [[{}, { clockHz: 2_000_000 }], /case 2.*unsupported field: clockHz/],
+    [[{ samples: [[0, 32768]] }], /case 1.*signed 16-bit integer/],
+    [Array(8).fill({ samples: Array(8192).fill([0, 0]) }), /total cycles/],
+  ];
+  for (const [stimuli, expected] of badCases) {
+    const result = await simulateFpgaBatch(built, stimuli, invalidTool);
+    assert.equal(result.status, "error");
+    assert.match(result.diagnostics[0], expected);
+  }
+  assert.equal((await simulateFpgaBatch(built, [{}], invalidTool)).status, "unavailable");
+  const controller = new AbortController();
+  controller.abort();
+  const result = await simulateFpgaBatch(built, [{}], { signal: controller.signal });
   assert.equal(result.status, "error");
   assert.deepEqual(result.diagnostics, ["FPGA simulation was cancelled."]);
 });
