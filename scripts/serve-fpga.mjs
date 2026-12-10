@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createUnoWorkbenchHandler } from '../native/sil/uno-workbench-routes.mjs';
 import { createServer } from 'node:http';
 import { readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
@@ -68,9 +69,11 @@ export async function startFpgaServer({
   simulate = simulateFpga,
   status = fpgaStatus,
   usrpRuntime,
+  unoFirmware = false,
 } = {}) {
   let activeRun;
   const usrpHandler = usrpRuntime ? createUsrpWorkbenchHandler(usrpRuntime) : null;
+  const uno = unoFirmware ? createUnoWorkbenchHandler() : null;
   const server = createServer(async (req, res) => {
     try {
       const expectedPort = server.address().port;
@@ -82,6 +85,7 @@ export async function startFpgaServer({
       if (req.headers.origin && req.headers.origin !== origin) {
         return problem(res, 403, 'Open the workbench on the same origin as the FPGA runner.');
       }
+      if (uno && await uno(req, res)) return;
       const pathname = decodeURIComponent(new URL(req.url, origin).pathname);
       if (usrpHandler && await usrpHandler(req,res,pathname,origin)) return;
       if (req.method === 'GET' && pathname === '/api/fpga/status') {
@@ -137,15 +141,18 @@ export async function startFpgaServer({
 
 async function main() {
   const { values } = parseArgs({
-    options: { port: { type: 'string' }, 'usrp-runtime': { type: 'string' }, help: { type: 'boolean', short: 'h' } },
+    options: { 'uno-firmware': { type: 'boolean' }, port: { type: 'string' }, 'usrp-runtime': { type: 'string' }, help: { type: 'boolean', short: 'h' } },
   });
   if (values.help) {
-    console.log('Usage: node scripts/serve-fpga.mjs [--port 4174] [--usrp-runtime /path/to/virtual-only-runtime]');
+    console.log('Usage: node scripts/serve-fpga.mjs [--port 4174] [--uno-firmware] [--usrp-runtime /path/to/virtual-only-runtime]');
     return;
   }
   const port = Number(values.port ?? 4174);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Choose a TCP port from 0 to 65535.');
-  const server = await startFpgaServer({ port, usrpRuntime: values['usrp-runtime'] ? path.resolve(values['usrp-runtime']) : undefined });
+  const server = await startFpgaServer({
+    port, unoFirmware: values['uno-firmware'] === true,
+    usrpRuntime: values['usrp-runtime'] ? path.resolve(values['usrp-runtime']) : undefined,
+  });
   const close = () => void server.close();
   process.once('SIGINT', close);
   process.once('SIGTERM', close);

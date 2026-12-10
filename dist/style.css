@@ -145,3 +145,16 @@ main[data-view="rf-link"] > .bench-live-inputs { display: none; }
 #iqChart{width:100%;height:auto;max-height:90px;display:block;margin-top:3px;background:#fcfbfe;border:1px solid #eee8f5;border-radius:4px}
 .iq-axis{display:flex;justify-content:space-between;gap:8px;font-size:.70rem;color:#55496d;font-variant-numeric:tabular-nums}
 #iqAxis{margin-top:2px}
+
+.uno-firmware-controls{border:1px solid var(--bd);padding:8px 12px;max-height:47vh;overflow:auto}
+.uno-firmware-controls summary{cursor:pointer;font-weight:600}
+.uno-firmware-controls p{margin:8px 0;font-size:.81rem}
+.uno-firmware-controls textarea{display:block;width:100%;margin:7px 0;max-height:15vh;font:12px/1.35 monospace}
+.uno-firmware-controls output{display:block;white-space:pre-wrap;margin:7px 0;font-size:.81rem}
+.uno-firmware-controls button+button{margin-left:6px}
+[aria-label="Captured Uno firmware GPIO"]{display:grid;gap:3px;margin-top:6px}
+[aria-label="Captured Uno firmware GPIO"] svg{max-width:100%}
+#editor:has(.uno-firmware-controls[open]:not([hidden])) > :is(#code,#codeinfo),
+#editor:has(.uno-firmware-controls[open]:not([hidden])) .editorbar .secondary{display:none}
+.uno-firmware-controls[open]{max-height:100%}
+.uno-firmware-controls textarea{max-height:26vh}

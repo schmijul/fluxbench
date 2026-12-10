@@ -1,3 +1,4 @@
+import {mountUnoFirmware,mountUnoCaptureProbe} from './bench/uno-firmware.mjs';
 import { componentLabel, componentTitle, customComponentName, normalizeComponentName, MAX_COMPONENT_NAME_LENGTH } from './component-names.js';
 import { mountProjectFiles } from './project/files.js';
 import { parseProject } from './project/codec.js';
@@ -118,6 +119,7 @@ async function loadFirExample() {
 
 function note(msg){const h=$('hint');h.textContent=msg;h.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>h.hidden=true,3400)}
 function invalidate(){
+  unoControls.invalidate();
   if (running) stop();
   fpgaPanel?.invalidate();
   for (const id of Object.keys(fpgaOutputs)) delete fpgaOutputs[id];
@@ -144,6 +146,20 @@ const iqProbe = mountIqProbe({getState:()=>state,getResult:()=>result,
   getPoint:()=>measurements.current(),isWorkbench:()=>activeView==='workbench',
   onScopeOpen:()=>requestAnimationFrame(()=>scene.fit())});
 const fpgaWireProbe = mountFpgaWireProbe($('measurementPanel'));
+let unoCapture=null;
+const unoProbe=mountUnoCaptureProbe($('measurementPanel'));
+const unoControls=mountUnoFirmware({
+  container:$('editor'),
+  getTarget:()=>{
+    const board=part($('board').value);
+    return board ? {id:board.id,type:board.type,label:componentTitle(board)} : null;
+  },
+  getRevision:projectSignature,
+  beforeRun(){if(running)stop();},
+  onAvailability(available){$('loadUnoFirmwareExample').hidden=!available;},
+  onCapture(data){unoCapture=data; paint()},
+  onProbe(capture){setView('workbench');selectMeasurement({kind:'pin',id:capture.id,pin:'D13'});}
+});
 function selectMeasurement(point) {
   if (!point) return;
   if (tool !== 'select') setTool('select');
@@ -162,6 +178,10 @@ function paint(){
   measurements.sample({state:effectiveState(),result,outputs:circuitOutputs(),running});
   iqProbe.render();
   fpgaWireProbe.render(fpgaPanel?.getWireCapture(), measurements.current());
+  const firmware=unoProbe.render(measurements.current(),unoCapture);
+  $('measurementCurrent').hidden=firmware;
+  $('measurementPin').hidden=firmware;
+  if(firmware){$('measurementPinned').hidden=true;$('measurementDelta').hidden=true;}
   scene.render({...state,active:result.active,measurements:measurements.points()});
 }
 function refresh(){
@@ -184,6 +204,7 @@ function sketchFor(board) {
   return scripts[board.id] ?? (board.type === 'arduino' ? (state.code || DEFAULT_SKETCH) : defaultEsp());
 }
 function showCode() {
+  unoControls.refresh();
   const board = part($('board').value);
   $('code').value = board ? sketchFor(board) : '';
   $('code').disabled = !board;
@@ -404,7 +425,7 @@ function signalRows() {
 function spark(arr){const nums=arr.filter(v=>v!==null),lo=Math.min(0,...nums),hi=Math.max(1,...nums);let cmd='',gap=true;arr.forEach((v,i)=>{if(v==null){gap=true;return}cmd+=(gap?'M':'L')+(i*1.5)+' '+(17-(v-lo)/(hi-lo)*13)+' ';gap=false});return '<svg width="150" height="20" viewBox="0 0 150 20"><path d="M0 18h150" stroke="#e9e5f1"/><path d="'+cmd+'" stroke="#8256c8" stroke-width="1.8" fill="none"/></svg>'}
 function stop(){running=false;clearInterval(timer);outputs={};liveInputs={};benchControls?.reset();$('status').innerHTML='<em></em>Ready';$('run').innerHTML='<i data-icon="play"></i><span>Start simulation</span>';$('footstatus').textContent='Simulation ready';icons();result=solve(effectiveState(),circuitOutputs());paint();renderPanel();updateBlinkGuide();updateControls()}
 function tick(ms){clock+=ms;for(const p of boards())outputs[p.id]=machines[p.id].advance(ms,n=>readInput(effectiveState(),p.id,n));result=solve(effectiveState(),circuitOutputs());for(const [,v,,key] of signalRows()){(history[key]??=[]).push(v);if(history[key].length>100)history[key].shift()}$('footstatus').textContent='Simulation time '+(clock/1000).toFixed(1)+' s';paint();if(tab==='signals')renderPanel();updateBlinkGuide();updateControls()}
-function start(){try{machines={};for(const p of boards()){const code=sketchFor(p);try{machines[p.id]=compileSketch(code)}catch(e){setView(true);$('board').value=p.id;showCode();throw e}}clock=0;outputs={};history={};running=true;tick(0);$('run').innerHTML='<i data-icon="stop"></i><span>Stop</span>';$('status').innerHTML='<em></em>Running';icons();setPanel('signals');lastTime=performance.now();timer=setInterval(()=>{const now=performance.now();try{tick(Math.round(now-lastTime));lastTime=now}catch(e){stop();$('codeinfo').textContent=e.message;setView(true)}},100)}catch(e){stop();$('codeinfo').textContent=e.message;setView(true)}}
+function start(){unoControls.invalidate();try{machines={};for(const p of boards()){const code=sketchFor(p);try{machines[p.id]=compileSketch(code)}catch(e){setView(true);$('board').value=p.id;showCode();throw e}}clock=0;outputs={};history={};running=true;tick(0);$('run').innerHTML='<i data-icon="stop"></i><span>Stop</span>';$('status').innerHTML='<em></em>Running';icons();setPanel('signals');lastTime=performance.now();timer=setInterval(()=>{const now=performance.now();try{tick(Math.round(now-lastTime));lastTime=now}catch(e){stop();$('codeinfo').textContent=e.message;setView(true)}},100)}catch(e){stop();$('codeinfo').textContent=e.message;setView(true)}}
 function editCable(index){
  const wire=state.wires[index],modal=$('wireDialog');if(!wire||!isRF(wire))return;
  $('lengthM').value=wire.lengthM??1;$('lossPerM').value=wire.lossPerM??0.3;
@@ -537,6 +558,16 @@ $('loadFirExample').onclick = async () => { try { if (await loadFirExample()) { 
 $('blankExamples').onclick = () => $('projectMenu').click();
 $('dismissBlankGuide').onclick = () => { blankGuideDismissed = true; $('blankGuide').hidden = true; };
 $('loadRfExample').onclick = () => chooseProject(rfProject);
+$('loadUnoFirmwareExample').onclick = async () => {
+  try {
+    const response = await fetch(new URL('./examples/uno-interrupt.fluxbench.json', import.meta.url));
+    if (!response.ok) throw new Error('The bundled project could not be opened.');
+    const project = parseProject(await response.text());
+    if ($('projectDialog').open) chooseProject(() => project);
+  } catch (error) {
+    $('projectFileStatus').textContent = 'Could not load the Uno firmware example. ' + error.message;
+  }
+};
 $('loadIqProbeExample').onclick = async () => {
   try {
     const response = await fetch(new URL('./examples/rf-spectrum-probe.fluxbench.json', import.meta.url));

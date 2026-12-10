@@ -1,0 +1,74 @@
+{
+  "format": "fluxbench",
+  "version": 1,
+  "name": "Uno Interrupt Bench",
+  "parts": [
+    {
+      "id": "uno",
+      "type": "arduino",
+      "x": -20,
+      "y": -72,
+      "props": {}
+    },
+    {
+      "id": "red",
+      "type": "led",
+      "x": -94,
+      "y": 76,
+      "props": {}
+    },
+    {
+      "id": "blue",
+      "type": "led",
+      "x": 110,
+      "y": 76,
+      "props": {}
+    }
+  ],
+  "wires": [
+    {
+      "from": [
+        "uno",
+        "D13"
+      ],
+      "to": [
+        "red",
+        "A"
+      ],
+      "color": "#f800ae"
+    },
+    {
+      "from": [
+        "uno",
+        "D12"
+      ],
+      "to": [
+        "blue",
+        "A"
+      ],
+      "color": "#0090ff"
+    },
+    {
+      "from": [
+        "uno",
+        "GND"
+      ],
+      "to": [
+        "red",
+        "K"
+      ],
+      "color": "#3e4052"
+    },
+    {
+      "from": [
+        "uno",
+        "GND"
+      ],
+      "to": [
+        "blue",
+        "K"
+      ],
+      "color": "#3e4052"
+    }
+  ]
+}
