@@ -45,6 +45,18 @@
       "path": "pool/main/s/soapyuhd/uhd-soapysdr_0.4.1-5_amd64.deb",
       "sha256": "3848b6b8b6f8098e55c790c9fcfea6bff1c682d673c5e2ec98bf55eb20dfd310",
       "snapshotSha1": "515f2b960035639b7008efe9758b6eb9d6a698ed"
+    },
+    {
+      "file": "libuhd-dev_4.8.0.0+ds1-2_amd64.deb",
+      "path": "pool/main/u/uhd/libuhd-dev_4.8.0.0+ds1-2_amd64.deb",
+      "sha256": "75765b5b99799b6c94bda1efe3c4ae73365800b0ac28b56cc164ca8936ffaf56",
+      "snapshotSha1": "45b292a89d6f05a2f29886c0a159de9d8d3c3550"
+    },
+    {
+      "file": "libboost1.83-dev_1.83.0-4.2_amd64.deb",
+      "path": "pool/main/b/boost1.83/libboost1.83-dev_1.83.0-4.2_amd64.deb",
+      "sha256": "1f11fc6fb2ffe9378a0f0ebc8f2fd9223fb958b4a40bb9381c67a8857d947ca3",
+      "snapshotSha1": "d37305bbead70f077cc984734e0a92edf49b7cc3"
     }
   ],
   "executables": {

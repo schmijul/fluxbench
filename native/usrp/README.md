@@ -7,7 +7,7 @@ FluxBench Soapy driver terminates streams in private per-run files.
 
 This proves stock host-program compatibility for **one** virtual device and
 experiment. It does not emulate B200mini firmware, FPGA internals, USB,
-clock/timed commands, live streaming, arbitrary UHD apps, or over-the-air behavior.
+PPS, timed tuning, live streaming, arbitrary UHD apps, or over-the-air behavior.
 
 ## Reproduce
 
@@ -19,16 +19,19 @@ unprivileged Linux user/network namespaces:
 python3 native/usrp/run.py --runtime "$HOME/.cache/fluxbench-uhd-4.8" prepare
 python3 native/usrp/run.py --runtime "$HOME/.cache/fluxbench-uhd-4.8" status
 python3 native/usrp/run.py --runtime "$HOME/.cache/fluxbench-uhd-4.8" run
+python3 native/usrp/run.py --runtime "$HOME/.cache/fluxbench-uhd-4.8" timing-check
 ```
 
 The runtime directory must not exist and its parent must exist. Prepare fetches the
 locked `.deb` files from Debian (with a Debian Snapshot fallback), verifies every
-SHA-256 before extraction and builds the local driver. It installs no system
-packages. The Debian host libs used for this run were Boost filesystem, program
+SHA-256 before extraction and builds the local driver and a fixed timing client.
+The client uses the locked UHD and Boost headers. It installs no system packages.
+An earlier runtime uses a different checksum manifest; prepare this version in a
+new directory and select that path in the local runner. The Debian host libs used for this run were Boost filesystem, program
 options and thread 1.83, libusb 1.0, libpython 3.13, glibc and libstdc++.
 Alternatively, put the exact packages in a local directory and pass
 `prepare --package-cache /path/to/locked-debs`. Only **prepare** can download
-software. Neither **status** nor **run** contacts the Internet.
+software. **status**, **run**, and **timing-check** never contact the Internet.
 
 Status fails closed when the pinned binaries, required loader libraries or
 isolation are missing. Run creates a new private directory, makes a new network
@@ -50,11 +53,11 @@ These are simulated relative levels; 915 MHz is an identifying carrier field, no
 a physical tuned oscillator. The fixed FIR is deliberately separate from any
 currently edited Workbench graph.
 
-Both actions print one JSON record. With `available: true`, run additionally
+Each action prints one JSON record. With `available: true`, run additionally
 returns base64 `capture` (pre-filter) and `filteredCapture` (actual stock RX
 output), their SHA-256 hashes, bypass equality and the two modeled losses.
 Exit 2 returns `available: false`; never display a successful emulation in response.
-A wrapper should expose only these fixed operations on loopback, hold one run
+A Workbench wrapper should expose only the existing **status** and **run** operations on loopback, hold one run
 per local service, use a 45-second parent timeout, reject caller-supplied paths or
 arguments and never serve the prepared runtime or captured files directly.
 
@@ -66,6 +69,22 @@ python3 -m unittest discover -s tests/usrp -v
 FLUXBENCH_UHD_RUNTIME="$HOME/.cache/fluxbench-uhd-4.8" \
   python3 -m unittest discover -s tests/usrp -v
 ```
+
+## Virtual-time compatibility test
+
+`timing-check` runs a repository-owned, fixed client against genuine libuhd and
+the isolated virtual endpoint. It uses standard `multi_usrp` and streamer APIs,
+not direct Soapy calls. It checks setting and reading virtual time, future start,
+sample-index-derived RX timestamps across a bounded burst, bit-exact I/Q, finite
+end-of-burst, and timeout on further reads. Requests in the past surface as UHD
+`ERROR_CODE_LATE_COMMAND` for RX and async `EVENT_CODE_TIME_ERROR` for TX.
+Late TX consumes the host buffer but does not write samples or advance the clock.
+The clock advances when samples are processed (1 µs per pair at 1 MS/s); the first
+accepted future-time block jumps the clock to its requested start. This is
+deterministic logical time, not wall-clock pacing, PPS, simultaneous TX/RX, or
+evidence of physical timing parity. Fixture and isolated namespace are fresh
+per invocation; arbitrary client code is not accepted. The **timing-check** action
+is local CLI only and is not exposed by the Workbench.
 
 ## Provenance and distribution
 

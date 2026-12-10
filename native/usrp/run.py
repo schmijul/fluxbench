@@ -26,7 +26,7 @@ FILES = {"tx": f"sysroot/{EXAMPLES}/tx_samples_from_file",
          "bridge": f"sysroot/{LIB}/uhd/modules/libsoapySupport.so"}
 SOURCE_BASE = "https://github.com/EttusResearch/uhd/blob/v4.8.0.0/host/examples/"
 INPUT_HASH = "6024da0705f1fd9eecd9f1ca6a69780bda004aad716c49710ce36b6e242e6bd5"
-RUNTIME_SCHEMA = 1
+RUNTIME_SCHEMA = 2
 RUN_SECONDS = 8
 
 
@@ -99,8 +99,13 @@ def prepare(target, package_cache=None):
         command(["/usr/bin/g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-O2",
                  "-shared", "-fPIC", HERE / "virtual_device.cpp", "-I", stage / "sysroot/usr/include",
                  "-L", library, "-lSoapySDR", "-o", driver], seconds=60)
+        timing = stage / "timing-check"
+        command(["/usr/bin/g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-O2",
+                 HERE / "timing_check.cpp", "-I", stage / "sysroot/usr/include",
+                 "-L", library, "-Wl,-rpath-link," + str(library), "-luhd", "-o", timing], seconds=90)
         stamp = {"schemaVersion": RUNTIME_SCHEMA, "driver": digest(driver),
-                 "source": digest(HERE / "virtual_device.cpp"), "pins": digest(HERE / "pins.json")}
+                 "source": digest(HERE / "virtual_device.cpp"), "pins": digest(HERE / "pins.json"),
+                 "timing": digest(timing), "timingSource": digest(HERE / "timing_check.cpp")}
         (stage / "runtime.json").write_text(json.dumps(stamp) + "\n")
         verify_manifest(stage)
         if target.exists() or target.is_symlink():
@@ -116,7 +121,9 @@ def verify_manifest(runtime):
     if (not isinstance(stamp, dict) or stamp.get("schemaVersion") != RUNTIME_SCHEMA or
         stamp.get("pins") != digest(HERE / "pins.json") or
         stamp.get("source") != digest(HERE / "virtual_device.cpp") or
-        stamp.get("driver") != digest(runtime / "plugins/libfluxbenchVirtual.so")):
+        stamp.get("driver") != digest(runtime / "plugins/libfluxbenchVirtual.so") or
+        stamp.get("timingSource") != digest(HERE / "timing_check.cpp") or
+        stamp.get("timing") != digest(runtime / "timing-check")):
         raise Unavailable("Virtual UHD runtime differs from this checkout; prepare a new directory.")
     for name, file in FILES.items():
         if digest(runtime / file) != PINS["executables"][name]:
@@ -223,7 +230,7 @@ def execute(runtime, node):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runtime", required=True, type=Path)
-    parser.add_argument("action", choices=("prepare", "status", "run"))
+    parser.add_argument("action", choices=("prepare", "status", "run", "timing-check"))
     parser.add_argument("--package-cache", type=Path, help="Local .deb files for offline prepare only.")
     args = parser.parse_args()
     if args.package_cache is not None and args.action != "prepare":
@@ -239,6 +246,12 @@ def main():
         node = find_node()
         if args.action == "run":
             result = execute(runtime, node)
+        elif args.action == "timing-check":
+            with tempfile.TemporaryDirectory(prefix="fluxbench-uhd-time-") as tmp:
+                directory = Path(tmp)
+                verify_isolation(runtime, directory)
+                proof = command([*jail(runtime, directory), "/flux-runtime/timing-check"])
+            result = {**metadata(), "available": True, "timingVerified": True, "proof": proof.strip()}
         else:
             with tempfile.TemporaryDirectory(prefix="fluxbench-uhd-check-") as tmp:
                 wrapped = jail(runtime, Path(tmp))
