@@ -224,6 +224,45 @@ A timeout defaults to 30 seconds and may be set up to 60. Invalid Python
 arguments raise `ValueError`; project validation and execution failures raise
 `FluxBenchError`.
 
+### Sweep RF power budgets in Python
+
+Use `run_many(projects)` to run a collection of static Workbench RF projects
+in one local Node.js process. Each case is parsed and solved independently
+with the same logic as `run_rf_power_project`; the ordered result is a list of
+those same versioned result objects.
+
+```python
+from copy import deepcopy
+from fluxbench import run_many
+
+cases = []
+for angle in (0, 45, 90, 180):
+    case = deepcopy(project)  # from the example above
+    antenna_path = next(part for part in case["parts"] if part["id"] == "air")
+    antenna_path["props"]["txAzimuthDeg"] = angle
+    cases.append(case)
+
+for angle, result in zip((0, 45, 90, 180), run_many(cases)):
+    print(angle, result["received"]["rx"])
+```
+
+A batch accepts 1–512 paths or dictionaries, with the usual per-project
+limits and separate 16 MB input and result limits per batch. A malformed
+case fails the batch with its zero-based index (for example `projects[2]`),
+rather than returning partial results. The Node process timeout applies to the
+entire batch. It does not execute sketches, start a daemon, or access hardware.
+
+Compare the public entry points on the same local checkout:
+
+```sh
+PYTHONPATH=python python examples/python/benchmark_rf_power_batch.py --trials 3 --require-speedup 100
+```
+
+The benchmark verifies every result and compares median end-to-end times
+for 512 scalar RF cases, including process startup and JSON. The multiplier
+depends on the runner and case complexity; it is not a GUI, I/Q, or single-run
+speedup.
+
 ## Simulate a virtual packet and ACK over an RF link
 
 `run_rf_link` uses the same fixed-topology complex-baseband model as the RF
