@@ -80,6 +80,12 @@ def execute(runtime, project_bytes, tx_id, *, clients=None, observe=None):
         fixture=None
         reference=None
         if clients:
+            preflight=subprocess.run([node,HERE/'stock_graph.mjs',project,tx_id,'check-project'],
+                                     capture_output=True,text=True,timeout=5)
+            if preflight.returncode:
+                detail=next((line for line in preflight.stderr.splitlines() if line.startswith(
+                    ('Error: ', 'TypeError: ', 'SyntaxError: '))), '')
+                raise uhd.Unavailable('Invalid Workbench project.'+(f' {detail[:240]}' if detail else ''))
             if any(path.suffix.lower()!='.cpp' for path in clients):
                 raise uhd.Unavailable('Select two trusted local .cpp files.')
             sources=(work/'tx.cpp',work/'rx.cpp')
