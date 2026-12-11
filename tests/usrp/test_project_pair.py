@@ -1,0 +1,95 @@
+"""Run independent C++ clients through the same graph as the Workbench."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from test_virtual_usrp import CLI, RUN, cli
+
+FIXTURE = RUN.HERE.parents[1] / 'dist/examples/rf-spectrum-probe.fluxbench.json'
+TX = RUN.HERE / 'project_tx_example.cpp'
+RX = RUN.HERE / 'project_rx_example.cpp'
+SAMPLES = 1937
+TX_HASH = '2345656c0a66acaa683087e098f306dad7651cea1d527d7f21df54f5b20764f8'
+WIDE_HASH = '2b44fdcc7629ddf45852933a801b2a1d25d8d9d2c92d126dd1c5fd251e27a22e'
+
+
+class ProjectOptions(unittest.TestCase):
+    def test_project_and_transmitter_belong_only_to_project_pair(self):
+        for args, message in (
+            (('run', '--project', FIXTURE), '--project is only for run-pair'),
+            (('run-pair', '--tx-source', TX, '--rx-source', RX, '--project', FIXTURE),
+             '--project and --tx-id must be used together'),
+            (('run-pair', '--tx-source', TX, '--rx-source', RX, '--tx-id', 'tx'),
+             '--project and --tx-id must be used together'),
+        ):
+            with self.subTest(args=args):
+                result = subprocess.run([sys.executable, CLI, '--runtime', '/nonexistent', *args],
+                                        capture_output=True, text=True, timeout=5)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(message, result.stderr)
+
+
+@unittest.skipUnless(os.environ.get('FLUXBENCH_UHD_RUNTIME'), 'no local pinned UHD runtime')
+class RealProjectPair(unittest.TestCase):
+    def run_pair(self, project, tx=TX, rx=RX):
+        with tempfile.TemporaryDirectory() as d:
+            saved = Path(d) / 'project.fluxbench.json'
+            saved.write_text(json.dumps(project))
+            return cli(Path(os.environ['FLUXBENCH_UHD_RUNTIME']), 'run-pair',
+                       '--tx-source', tx, '--rx-source', rx, '--project', saved, '--tx-id', 'tx')
+
+    def test_custom_source_follows_filter_and_open_wire(self):
+        results = {}
+        for case in ('narrow', 'wide', 'bypass', 'open'):
+            with self.subTest(case=case):
+                project = json.loads(FIXTURE.read_text())
+                if case == 'wide':
+                    project['parts'][1]['props']['passbandMHz'] = .60
+                if case == 'bypass':
+                    project['parts'][1]['props'].update(passbandMHz=2, insertionLoss=0)
+                    project['parts'][2]['props']['gain'] = 0
+                    for wire in project['wires']:
+                        wire['lossPerM'] = 0
+                if case == 'open':
+                    project['wires'].pop(1)
+                code, result = self.run_pair(project)
+                self.assertEqual(code, 0, result)
+                self.assertEqual(result['streamMode'], 'workbench-pair')
+                self.assertEqual((result['txPairs'], result['txSha256']), (SAMPLES, TX_HASH))
+                self.assertEqual(result['rxPairs'], 0 if case == 'open' else SAMPLES)
+                results[case] = result['rxSha256']
+        self.assertEqual(results['bypass'], TX_HASH)
+        self.assertEqual(results['wide'], WIDE_HASH)
+        self.assertNotEqual(results['narrow'], results['wide'])
+        self.assertEqual(results['open'], hashlib.sha256(b'').hexdigest())
+
+    def test_compile_error_and_overlimit_report_unavailable(self):
+        project = json.loads(FIXTURE.read_text())
+        with tempfile.TemporaryDirectory() as d:
+            bad = Path(d) / 'bad.cpp'
+            bad.write_text('#error verify custom project build diagnostics\n')
+            code, result = self.run_pair(project, rx=bad)
+        self.assertEqual(code, 2, result)
+        self.assertFalse(result['available'])
+        self.assertIn('verify custom project build diagnostics', result['error'])
+        code, result = self.run_pair(project, tx=RUN.HERE / 'peer_tx_example.cpp')
+        self.assertEqual(code, 2, result)
+        self.assertFalse(result['available'])
+        self.assertIn('limited to 2,048', result['error'])
+
+    def test_mismatched_independent_rx_is_not_a_success(self):
+        project = json.loads(FIXTURE.read_text())
+        with tempfile.TemporaryDirectory() as d:
+            wrong = Path(d) / 'wrong.cpp'
+            text = RX.read_text().replace('        capture.write(', '        block[0] = {};\n        capture.write(')
+            self.assertNotEqual(text, RX.read_text())
+            wrong.write_text(text)
+            code, result = self.run_pair(project, rx=wrong)
+        self.assertEqual(code, 2, result)
+        self.assertFalse(result['available'])
+        self.assertIn('receiver disagreed with the Workbench', result['error'])

@@ -54,5 +54,5 @@ for(let h;(h=read(2));){
   write(2,Buffer.from(JSON.stringify({kind:'frame',first:cursor,end:cursor+count,sampleRate:1000000,carrierHz:915e6,wires})+'\n'));
   cursor+=count;
 }
-if(cursor!==2048)throw Error('Incomplete fixed source');
+if(!cursor || (process.argv[4]!=='local-pair' && cursor!==2048))throw Error('Incomplete I/Q source');
 graph.close();

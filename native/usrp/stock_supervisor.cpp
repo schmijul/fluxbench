@@ -1,5 +1,7 @@
 // Fixed launcher for two trusted programs inside the existing local jail.
+#include <algorithm>
 #include <cerrno>
+#include <cstring>
 #include <cstdio>
 #include <cstdlib>
 #include <fcntl.h>
@@ -10,7 +12,7 @@
 
 namespace {
 constexpr int wireFd=3;
-pid_t launch(int here,int other,const char* path,const char* role) {
+pid_t launch(int here,int other,const char* path,const char* role,bool custom) {
     const pid_t pid=fork();
     if(pid!=0)return pid;
     close(other);
@@ -23,6 +25,7 @@ pid_t launch(int here,int other,const char* path,const char* role) {
         close(here);
     }
     if(setenv("FLUXBENCH_PAIR_ROLE",role,1)!=0)_exit(126);
+    if(custom){execl(path,path,static_cast<char*>(nullptr));_exit(127);}
     char const* args[32]={path,"--args","type=soapy,driver=fluxbench,serial=FLUXBENCH-VIRTUAL-1",
         "--type","short","--rate","1000000","--freq","915000000","--spb","256",
         "--file",role[0]=='r'?"/run/rx.sc16":"/input/ettus-input.sc16"};
@@ -64,18 +67,20 @@ bool transfer(int fd, void* data, size_t size, bool writing) {
     }
     return true;
 }
-int main() {
+int main(int argc,char** argv) {
+    const bool custom=argc==2 && std::strcmp(argv[1],"local-pair")==0;
+    if(argc!=1 && !custom)return 2;
     int fromTx[2], toRx[2];
     if(socketpair(AF_UNIX,SOCK_SEQPACKET|SOCK_CLOEXEC,0,fromTx)<0 ||
        socketpair(AF_UNIX,SOCK_SEQPACKET|SOCK_CLOEXEC,0,toRx)<0)return 2;
     if(shutdown(fromTx[0],SHUT_WR)<0 || shutdown(fromTx[1],SHUT_RD)<0 ||
        shutdown(toRx[0],SHUT_WR)<0 || shutdown(toRx[1],SHUT_RD)<0)return 2;
     // Both unrelated endpoints retain close-on-exec.
-    const auto tx=launch(fromTx[1],fromTx[0],"/flux-runtime/sysroot/usr/libexec/uhd/examples/tx_samples_from_file","tx");
+    const auto tx=launch(fromTx[1],fromTx[0],custom?"/run/tx-client":"/flux-runtime/sysroot/usr/libexec/uhd/examples/tx_samples_from_file","tx",custom);
     pid_t rx=-1;
     close(fromTx[1]);
     bool ok=tx>0;
-    unsigned char b[2048];
+    unsigned char b[8192];
     size_t pairs=0;
     while(ok){
         const auto n=recv(fromTx[0],b,sizeof(b),MSG_TRUNC);
@@ -84,25 +89,34 @@ int main() {
         if(n<0 || n%4 || n>static_cast<ssize_t>(sizeof(b))){ok=false;break;}
         const auto count=static_cast<size_t>(n)/4;
         pairs+=count;
-        if(pairs>2048){ok=false;break;}
-        unsigned char h[2]={static_cast<unsigned char>(count),static_cast<unsigned char>(count>>8)};
-        if(!transfer(1,h,sizeof(h),true) || !transfer(1,b,n,true) ||
-           !transfer(0,h,sizeof(h),false)){ok=false;break;}
-        const size_t result=h[0]+256u*h[1];
-        if(result && (result!=count || !transfer(0,b,n,false) ||
-           send(toRx[1],b,n,MSG_NOSIGNAL)!=n)){ok=false;break;}
-        if(rx<0){
-            rx=launch(toRx[0],toRx[1],"/flux-runtime/sysroot/usr/libexec/uhd/examples/rx_samples_to_file","rx");
-            close(toRx[0]);
-            if(rx<0){ok=false;break;}
+        if(pairs>2048){
+            std::fputs("Workbench TX is limited to 2,048 I/Q pairs per run.\n",stderr);
+            ok=false;break;
+        }
+        for(size_t offset=0;ok && offset<count;){
+            const auto part=std::min<size_t>(256,count-offset);
+            const auto length=4*part;
+            auto* chunk=b+4*offset;
+            unsigned char h[2]={static_cast<unsigned char>(part),static_cast<unsigned char>(part>>8)};
+            if(!transfer(1,h,sizeof(h),true) || !transfer(1,chunk,length,true) ||
+               !transfer(0,h,sizeof(h),false)){ok=false;break;}
+            const size_t result=h[0]+256u*h[1];
+            if(result && (result!=part || !transfer(0,chunk,length,false) ||
+               send(toRx[1],chunk,length,MSG_NOSIGNAL)!=static_cast<ssize_t>(length))){ok=false;break;}
+            if(rx<0){
+                rx=launch(toRx[0],toRx[1],custom?"/run/rx-client":"/flux-runtime/sysroot/usr/libexec/uhd/examples/rx_samples_to_file","rx",custom);
+                close(toRx[0]);
+                if(rx<0){ok=false;break;}
+            }
+            offset+=part;
         }
     }
     close(fromTx[0]);close(toRx[1]);
-    if(!ok || pairs!=2048){stop(rx);stop(tx);return 2;}
+    if(!ok || !pairs || (!custom && pairs!=2048)){stop(rx);stop(tx);return 2;}
     int status=0;
     ok=reap(tx,status)==tx && report("TX",status);
     if(reap(rx,status)!=rx || !report("RX",status) || !ok)return 2;
-    // The vendor sink writes its own output. Read it only after both clients finish.
+    // The independent receiver writes its own output. Read it only after both clients finish.
     const int fd=open("/run/rx.sc16",O_RDONLY|O_NOFOLLOW|O_NONBLOCK);
     if(fd<0)return 2;
     unsigned char captured[8193];

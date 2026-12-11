@@ -170,6 +170,9 @@ MAX_CAPTURE_SAMPLES = 2048
 CLIENT_WALL_SECONDS = 20
 CLIENT_TARGET = "type=soapy,driver=fluxbench,serial=FLUXBENCH-VIRTUAL-1"
 
+UHD_COMPILE_FUNCTION = ('compile() { /usr/bin/g++ -std=c++17 -O0 -pthread -isystem /usr/include/x86_64-linux-gnu '
+            '"$1" -I /flux-runtime/sysroot/usr/include -L "$3" "-Wl,-rpath-link,$3" -luhd -o "$2"; }; ')
+
 
 def snapshot_source(source, destination):
     fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
@@ -323,8 +326,7 @@ def execute_source(runtime, source, capture_samples=None, rx_source=None, live_l
             'grep -q "^[[:space:]]*lo:" /proc/net/dev && '
             'test "$(readlink /proc/self/ns/net)" != "$1" || { echo "Isolation check failed"; exit 75; }; '
             'echo "Building against pinned libuhd"; '
-            'compile() { /usr/bin/g++ -std=c++17 -O0 -pthread -isystem /usr/include/x86_64-linux-gnu '
-            '"$1" -I /flux-runtime/sysroot/usr/include -L "$3" "-Wl,-rpath-link,$3" -luhd -o "$2"; }; ')
+            + UHD_COMPILE_FUNCTION)
         if second is not None:
             script = (setup + 'compile /input/client.cpp /run/tx-client "$2"; '
                       'compile /input/rx.cpp /run/rx-client "$2"; '
@@ -451,12 +453,18 @@ def main():
     parser.add_argument("--live-loopback", action="store_true", help="In-memory SC16 loopback (run-source only).")
     parser.add_argument("--tx-source", type=Path, help="Local trusted transmitter .cpp (run-pair only).")
     parser.add_argument("--rx-source", type=Path, help="Local trusted receiver .cpp (run-pair only).")
+    parser.add_argument("--project", type=Path, help="Local saved Workbench project (run-pair only).")
+    parser.add_argument("--tx-id", help="Transmitter id in --project.")
     args = parser.parse_args()
     if args.action == "run-pair":
         if args.tx_source is None or args.rx_source is None:
             parser.error("run-pair requires --tx-source and --rx-source")
     elif args.tx_source is not None or args.rx_source is not None:
         parser.error("--tx-source and --rx-source are only for run-pair")
+    if args.project is not None and args.action != "run-pair":
+        parser.error("--project is only for run-pair")
+    if (args.tx_id is None) != (args.project is None):
+        parser.error("--project and --tx-id must be used together")
     if args.live_loopback and (args.action != "run-source" or args.rx_input is not None or args.capture_out is not None):
         parser.error("--live-loopback requires run-source without file input or output")
     if args.rx_input is not None and args.action != "run-source":
@@ -493,11 +501,20 @@ def main():
             result = {"schemaVersion": 1, "available": True, "backend": "local-uhd-cpp",
                       "virtualOnly": True, "device": "FLUXBENCH-VIRTUAL-1", "output": proof, **record}
         elif args.action == "run-pair":
-            proof, _ = execute_source(runtime, args.tx_source.expanduser(),
-                                      rx_client=args.rx_source.expanduser())
+            clients = (args.tx_source.expanduser(), args.rx_source.expanduser())
             result = {"schemaVersion": 1, "available": True, "backend": "local-uhd-cpp",
-                      "virtualOnly": True, "device": "FLUXBENCH-VIRTUAL-1",
-                      "streamMode": "peer-pair", "output": proof}
+                      "virtualOnly": True, "device": "FLUXBENCH-VIRTUAL-1"}
+            if args.project is None:
+                proof, _ = execute_source(runtime, clients[0], rx_client=clients[1])
+                result.update(streamMode="peer-pair", output=proof)
+            else:
+                from stock_workbench import run_project_pair
+                try:
+                    capture = run_project_pair(runtime, args.project.expanduser(), args.tx_id, clients)
+                except RuntimeError as error:
+                    raise Unavailable(str(error)) from error
+                capture.pop("kind")
+                result.update(streamMode="workbench-pair", **capture)
         elif args.action == "run":
             result = execute(runtime, find_node())
         elif args.action == "timing-check":
