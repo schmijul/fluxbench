@@ -6,6 +6,11 @@
 #include <SoapySDR/Version.hpp>
 #include <cstdio>
 #include <cstdlib>
+#include <cerrno>
+#include <poll.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
 #include <cmath>
 #include <array>
 #include <condition_variable>
@@ -31,13 +36,25 @@ struct State {
  long long next=0;
  int status=SOAPY_SDR_TIMEOUT, statusFlags=0;
  long long statusTime=0;
+ int peer=-1;
+ std::array<uint32_t,512> peerPacket{};
+ size_t peerOffset=0, peerSize=0;
  ~State(){if(f)std::fclose(f);}
 };
 bool validTime(long long t) { return t>=0 && t<=MAX_TIME_NS; }
+int waitPeer(int fd,short events,long timeout){
+ const auto us=std::clamp<long>(timeout,0,100'000);
+ pollfd p{fd,events,0};
+ const int r=::poll(&p,1,int((us+999)/1000));
+ if(r==0 || (r<0 && errno==EINTR))return SOAPY_SDR_TIMEOUT;
+ if(r<0 || !(p.revents&events))return SOAPY_SDR_STREAM_ERROR;
+ return 0;
+}
 State& S(Stream*s){return *reinterpret_cast<State*>(s);}
 class Bench final:public Device{
  double freq[2]={915e6,915e6};
  mutable std::mutex mutex;
+ const bool peer=std::getenv("FLUXBENCH_PAIR_ROLE")!=nullptr;
  long long now=0;
  const bool live=[] {
   const char* mode=std::getenv("FLUXBENCH_LIVE_LOOPBACK");
@@ -47,6 +64,7 @@ class Bench final:public Device{
  std::array<uint32_t,LIVE_CAPACITY> queue{};
  State* liveRx=nullptr;
  State* liveTx=nullptr;
+ bool peerClaimed=false;
  size_t head=0, depth=0;
  uint64_t rxEpoch=0;
  long long firstQueued=0;
@@ -55,7 +73,7 @@ class Bench final:public Device{
   v.status=code;v.statusFlags=flags;v.statusTime=time;
  }
 public:
- std::string getHardwareKey()const override{return live?"FluxBench SC16 live loopback":"FluxBench SC16 offline endpoint";}
+ std::string getHardwareKey()const override{return peer?"FluxBench SC16 isolated peer":live?"FluxBench SC16 live loopback":"FluxBench SC16 offline endpoint";}
  std::string getDriverKey()const override{return "fluxbench";}
  size_t getNumChannels(int)const override{return 1;}
  std::vector<std::string> getStreamFormats(int,size_t)const override{return {"CS16"};}
@@ -90,6 +108,25 @@ public:
  Stream* setupStream(int d,const std::string&fmt,const std::vector<size_t>&ch,const Kwargs&)override{
   if(fmt!="CS16"||ch.size()>1||(!ch.empty()&&ch[0]!=0))throw std::runtime_error("FluxBench supports only SC16 on channel 0");
   if(d!=SOAPY_SDR_RX&&d!=SOAPY_SDR_TX)throw std::runtime_error("invalid direction");
+  if(peer){
+   const std::lock_guard<std::mutex> guard(mutex);
+   if(peerClaimed)throw std::runtime_error("One streamer per local UHD peer");
+   const char* role=std::getenv("FLUXBENCH_PAIR_ROLE");
+   if(std::strcmp(role,d==SOAPY_SDR_RX?"rx":"tx")!=0)
+    throw std::runtime_error("Wrong stream direction for the local peer");
+   constexpr int descriptor=3;
+   sockaddr_un addr{};
+   socklen_t addressSize=sizeof(addr);
+   int type=0;
+   socklen_t typeSize=sizeof(type);
+   if(::getpeername(descriptor,reinterpret_cast<sockaddr*>(&addr),&addressSize)!=0 ||
+      addr.sun_family!=AF_UNIX || addressSize!=sizeof(sa_family_t) ||
+      ::getsockopt(descriptor,SOL_SOCKET,SO_TYPE,&type,&typeSize)!=0 || type!=SOCK_SEQPACKET)
+    throw std::runtime_error("Missing unnamed local seqpacket peer");
+   auto st=std::make_unique<State>();st->dir=d;st->peer=descriptor;
+   peerClaimed=true;
+   return reinterpret_cast<Stream*>(st.release());
+  }
   if(live){
    const std::lock_guard<std::mutex> guard(mutex);
    auto*& channel=(d==SOAPY_SDR_RX?liveRx:liveTx);
@@ -118,7 +155,7 @@ public:
  int activateStream(Stream*s,int flags,long long t,size_t n)override{
   const std::lock_guard<std::mutex> guard(mutex);
   auto& v=S(s);
-  if(live){
+  if(live || peer){
    if(n!=0 || (flags&SOAPY_SDR_HAS_TIME))return SOAPY_SDR_NOT_SUPPORTED;
    v.active=true;
    return 0;
@@ -149,6 +186,14 @@ public:
   auto&v=S(s);if(v.dir!=SOAPY_SDR_TX||!v.active)return SOAPY_SDR_STREAM_ERROR;
   if(n==0)return 0;
   n=std::min(n,size_t(512));
+  if(v.peer>=0){
+   if(flags&SOAPY_SDR_HAS_TIME)return SOAPY_SDR_NOT_SUPPORTED;
+   const int ready=waitPeer(v.peer,POLLOUT,timeout);
+   if(ready<0)return ready;
+   const auto bytes=::send(v.peer,b[0],n*4,MSG_DONTWAIT|MSG_NOSIGNAL);
+   if(bytes<0 && (errno==EAGAIN || errno==EINTR))return SOAPY_SDR_TIMEOUT;
+   return bytes==static_cast<ssize_t>(n*4)?int(n):SOAPY_SDR_STREAM_ERROR;
+  }
   if(live){
    if(flags&SOAPY_SDR_HAS_TIME)return SOAPY_SDR_NOT_SUPPORTED;
    if(!liveRx || !liveRx->active)return SOAPY_SDR_STREAM_ERROR;
@@ -187,6 +232,24 @@ public:
  int readStream(Stream*s,void*const*b,size_t n,int&flags,long long&t,long timeout)override{
   std::unique_lock<std::mutex> guard(mutex);
   auto&v=S(s);if(v.dir!=SOAPY_SDR_RX)return SOAPY_SDR_STREAM_ERROR;
+  if(v.peer>=0){
+   if(n==0)return 0;
+   if(!v.active)return SOAPY_SDR_TIMEOUT;
+   if(v.peerOffset==v.peerSize){
+    const int ready=waitPeer(v.peer,POLLIN,timeout);
+    if(ready<0)return ready;
+    const auto bytes=::recv(v.peer,v.peerPacket.data(),sizeof(v.peerPacket),MSG_TRUNC|MSG_DONTWAIT);
+    if(bytes==0 || (bytes<0 && (errno==EAGAIN || errno==EINTR)))return SOAPY_SDR_TIMEOUT;
+    if(bytes<0 || bytes%4 || bytes>static_cast<ssize_t>(sizeof(v.peerPacket)))return SOAPY_SDR_STREAM_ERROR;
+    v.peerOffset=0;v.peerSize=static_cast<size_t>(bytes)/4;
+   }
+   const size_t count=std::min(n,v.peerSize-v.peerOffset);
+   if(v.next>MAX_TIME_NS-SAMPLE_NS*static_cast<long long>(count))return SOAPY_SDR_TIME_ERROR;
+   std::memcpy(b[0],v.peerPacket.data()+v.peerOffset,count*4);
+   flags=SOAPY_SDR_HAS_TIME;t=v.next;
+   v.peerOffset+=count;v.next+=SAMPLE_NS*static_cast<long long>(count);now=v.next;
+   return int(count);
+  }
   if(live){
    if(n==0)return 0;
    const auto epoch=rxEpoch;

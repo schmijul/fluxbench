@@ -32,7 +32,7 @@ new directory and select that path in the local runner. The Debian host libs use
 options and thread 1.83, libusb 1.0, libpython 3.13, glibc and libstdc++.
 Alternatively, put the exact packages in a local directory and pass
 `prepare --package-cache /path/to/locked-debs`. Only **prepare** can download
-software. **status**, **run**, **timing-check** and **run-source** never contact the Internet.
+software. **status**, **run**, **timing-check**, **run-source** and **run-pair** never contact the Internet.
 
 Status fails closed when the pinned binaries, required loader libraries or
 isolation are missing. The stock run creates a new private directory, makes a new network
@@ -221,6 +221,35 @@ not implement timed TX/RX, finite RX commands, TX burst events, multiple
 channels, RF propagation, or physical hardware. Keep file input, capture export
 and the existing timing test in default offline mode.
 
+### Connect two separately compiled local UHD programs
+
+On the same supported Linux setup, use two explicitly selected trusted C++17
+source files:
+
+```sh
+python3 native/usrp/run.py --runtime "$HOME/.cache/fluxbench-uhd-pair" prepare
+python3 native/usrp/run.py --runtime "$HOME/.cache/fluxbench-uhd-pair" \
+  run-pair --tx-source native/usrp/peer_tx_example.cpp \
+  --rx-source native/usrp/peer_rx_example.cpp
+```
+
+The runner snapshots both sources, builds them against the same pinned UHD,
+then runs one transmitter and one receiver. Both use the normal UHD API with
+`FLUXBENCH_UHD_ARGS`. The two programs are separate processes in **one shared
+local jail**, not mutually isolated tenants. A fixed launcher connects them
+with an unnamed, one-way in-memory I/Q wire. There is no network listener,
+device mapping, sample file, or host-writable bind. The same combined log and
+wall-clock budget applies to the whole job. A build or process failure fails
+the command; the runner stops the surviving peer if necessary.
+
+This mode supports one channel at 1 MS/s, SC16, untimed TX and continuous RX.
+RX timestamps advance by received sample count. It does not emulate transport
+timing, burst acknowledgments, stop/restart sessions, clock synchronization,
+RF propagation, or a connection to the Workbench. A successful process exit
+means only that both selected programs exited successfully; the included RX
+example independently checks 14,983 I/Q pairs, timestamps, and end-of-input
+timeout. Like `run-source`, this is not a public runner for untrusted inputs.
+
 ## Provenance and distribution
 
 The package lock was checked against the Debian archive-signed trixie
@@ -237,27 +266,33 @@ predominantly GPL-3.0, SoapySDR BSL-1.0; consult the package notices for per-fil
 terms. The local driver source was written for FluxBench, built by the user against
 SoapySDR. Review applicable licenses before packaging any third-party binaries.
 
-## Use the capture in the local Workbench
+## Use real UHD in the local Workbench
 
-From the repository root, start the loopback runner with the runtime you
-prepared above. It is not enabled by default and is not included in the
-static demo:
+Start the optional loopback-only server with the version-matched prepared
+runtime. This runner is not included in the static demo.
 
 ```sh
 npm start -- --usrp-runtime /absolute/path/to/virtual-runtime
 ```
 
-Open the printed local URL. Choose **Project → Load RF spectrum probe**, open
-**I/Q source**, and choose **Run stock UHD TX/RX**. The first result is the
-fixed offline stock TX/RX comparison. Then choose **Start I/Q** and tap a
-cable. The Workbench uses the actual stock TX capture as its input; its
-current simulated chain is separate from the stock RX verification's fixed
-filter. The optional local command never accepts code, CLI flags or paths
-from the browser. Closing the page cancels its request.
+Open **Project → Load RF spectrum probe**, select an RF cable, then use
+**I/Q source → Run stock UHD TX/RX**. The unchanged Ettus examples run on the
+virtual stream, not a radio. The host processes each packet through the saved
+Workbench wiring, while the browser observes those samples. A cable click changes
+what is displayed, not what the receiver receives. It works with two virtual
+USRPs, one unbranched path, 915 MHz, 1 MS/s SC16, and wired filters and amplifiers.
+Change the circuit and run again; inactive or disconnected stages produce no
+samples downstream.
 
-The real entry point can also be exercised with Playwright:
+Run accepts only the project and selected TX id, not arbitrary source, flags
+or paths. The old offline comparison remains available through the native
+`run` CLI, not a second local HTTP workflow. **Start I/Q** remains a separate
+way to inspect a file or bundled sample without UHD.
+
+Run the native HTTP/receiver checks and optional real browser acceptance:
 
 ```sh
-FLUXBENCH_USRP_RUNTIME=/absolute/path/to/virtual-runtime \
-  python tests/browser/usrp_workbench.py --browser chromium
+export FLUXBENCH_UHD_RUNTIME=/absolute/path/to/virtual-runtime
+python3 -m unittest discover -s tests/usrp -p test_stock_workbench.py -v
+python3 tests/browser/usrp_workbench.py --browser chromium
 ```

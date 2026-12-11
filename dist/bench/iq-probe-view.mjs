@@ -1,3 +1,5 @@
+import {serializeProject} from '../project/codec.js';
+import {makeStockUhdObservation,readStockUhdFrames} from './stock-uhd-observation.mjs';
 import {componentLabel} from '../component-names.js';
 import {catalog,pinInfo} from '../data.js';
 import {exampleSc16,MAX_BYTES,SAMPLE_RATE} from '../rf-link/uhd-replay.mjs';
@@ -16,7 +18,7 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
   const exportButton=ui('iqExportSc16'), exportInfo=ui('iqExportInfo'), exportStatus=ui('iqExportStatus');
   const uhdUrl = action => new URL('/__usrp_virtual/'+action, location.href);
   const uhdButton=ui('iqStockUhdRun'), uhdStatus=ui('iqStockUhdStatus');
-  let uhdReady=false, uhdBusy=false;
+  let uhdReady=false, uhdBusy=false, liveRun;
   let session, timer, error='', mode='time', bytes=null, fileName='', pending=false, loadVersion=0, sourceSignature, signature, last, lastRead;
   const snapshot = () => session?.snapshot();
   const active = s => ['running','paused'].includes(s?.state);
@@ -36,6 +38,7 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
   }
   function stopTimer() {clearInterval(timer);timer=undefined;}
   function invalidate(message='') {
+    liveRun?.abort();liveRun=undefined;
     stopTimer();session=signature=last=lastRead=undefined;error=message;
     setText(exportStatus,'');
   }
@@ -119,11 +122,15 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
     updateSources(sources);
     if(session&&signature!==graphSignature())invalidate('Circuit changed. Start I/Q again.');
     const s=snapshot(), point=rfPoint();
-    start.disabled=pending||active(s);pause.disabled=!active(s);stop.disabled=!active(s);
+    start.disabled=pending||active(s);pause.disabled=!active(s)||!!s?.native;stop.disabled=!active(s);
     setText(pause,s?.state==='paused'?'Resume':'Pause');
-    setText(status,error||(pending?'Reading I/Q file…':s
-      ? `${({running:'Running',paused:'Paused',ended:'End of file',stopped:'Stopped'})[s.state]??s.state} · ${s.cursor}/${s.total} pairs · ${(s.simulationSeconds*1000).toFixed(3)} ms simulated`
-      : `${bytes?fileName:'Bundled SC16'} · slowed for inspection`));
+    setText(status,error||(s?.native
+      ? (s.state==='ended'
+        ? `UHD finished · TX ${s.result.txPairs} pairs · RX ${s.result.rxPairs} pairs`
+        : `Running live UHD · ${s.cursor}/2048 pairs`)
+      : pending?'Reading I/Q file…':s
+        ? `${({running:'Running',paused:'Paused',ended:'End of file',stopped:'Stopped'})[s.state]??s.state} · ${s.cursor}/${s.total} pairs · ${(s.simulationSeconds*1000).toFixed(3)} ms simulated`
+        : `${bytes?fileName:'Bundled SC16'} · slowed for inspection`));
     const sampled=isWorkbench()&&!!session&&!!point;
     const opened=sampled&&content.hidden;
     content.hidden=!sampled;
@@ -183,7 +190,7 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
     else {session.pause();stopTimer();}
     render();
   });
-  stop.addEventListener('click',()=>{session?.stop();stopTimer();render();});
+  stop.addEventListener('click',()=>{if(snapshot()?.native)invalidate('Live UHD stopped.');else session?.stop();stopTimer();render();});
   ui('iqProbeClose').addEventListener('click',()=>ui('measurementClear').click());
   for(const [button,kind] of [[time,'time'],[spectrum,'spectrum']])button.addEventListener('click',()=>{
     mode=kind;setAttr(time,'aria-pressed',String(kind==='time'));setAttr(spectrum,'aria-pressed',String(kind==='spectrum'));render();
@@ -205,28 +212,31 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
   });
   uhdButton.addEventListener('click',async()=>{
     if(!uhdReady||uhdBusy)return;
-    const version=++loadVersion, original=graphSignature(), device=source.value;
-    invalidate(); bytes=null; filenameReset(); pending=true; uhdBusy=true; uhdButton.disabled=true;
-    uhdStatus.textContent='Running stock TX and RX in an isolated virtual device…';render();
+    const version=++loadVersion, device=source.value, controller=new AbortController();
+    invalidate(); signature=graphSignature();liveRun=controller;
+    const run=makeStockUhdObservation();
+    session=run;pending=false;uhdBusy=true;uhdButton.disabled=true;
+    uhdStatus.textContent='Running the stock examples through this Workbench circuit…';render();
     try {
-      const response=await fetch(uhdUrl('run'),{method:'POST'});
-      const result=await response.json();
-      if(version!==loadVersion||original!==graphSignature()||device!==source.value)return;
-      if(!response.ok||result.backend!=='stock-uhd-4.8-virtual'||result.virtualOnly!==true||
-        result.bypassBitExact!==true||result.samples!==2048||result.sampleRate!==SAMPLE_RATE||
-        typeof result.capture!=='string'||result.capture.length>11000)
-        throw new Error(result.error||'Invalid stock UHD result.');
-      const raw=Uint8Array.from(atob(result.capture),value=>value.charCodeAt(0));
-      if(raw.length!==8192)throw new Error('The virtual TX capture did not contain 2,048 pairs.');
-      bytes=raw;rate.value=String(result.sampleRate);fileName='UHD virtual TX capture';
-      uhdStatus.textContent='Stock TX/RX matched 2,048 pairs in virtual loopback. Start I/Q to probe these TX samples in your Workbench chain.';
-    } catch(e) {if(version===loadVersion)uhdStatus.textContent=e.message;}
-    finally {
-      if(version===loadVersion){pending=false;if(original!==graphSignature()||device!==source.value)uhdStatus.textContent='Circuit changed; run stock UHD again.';}
+      const response=await fetch(uhdUrl('run'),{method:'POST',signal:controller.signal,
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({txId:device,project:serializeProject(getState())})});
+      await readStockUhdFrames(response,frame=>{
+        if(controller.signal.aborted||version!==loadVersion||session!==run)return;
+        run.accept(frame);render();
+      });
+      if(controller.signal.aborted||version!==loadVersion||session!==run)return;
+      if(run.snapshot().state!=='ended')throw new Error('The receiver did not complete.');
+      uhdStatus.textContent=`Independent stock RX: ${run.snapshot().result.rxPairs} I/Q pairs.`;
+    } catch(e) {
+      if(!controller.signal.aborted&&version===loadVersion&&session===run){
+        invalidate();uhdStatus.textContent=e.message;
+      }
+    } finally {
+      if(liveRun===controller)liveRun=undefined;
       uhdBusy=false;uhdButton.disabled=false;render();
     }
   });
-  const filenameReset=()=>{fileName='';file.value='';};
   if(['127.0.0.1','localhost'].includes(location.hostname)) {
     fetch(uhdUrl('status')).then(async response=>{
       if(!response.ok||!response.headers.get('content-type')?.includes('application/json'))return;
@@ -241,7 +251,7 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
     ++loadVersion;file.value='';rate.value=String(SAMPLE_RATE);bytes=null;fileName='';pending=false;uhdStatus.textContent='';
     invalidate();
   },hide(){
-    if(snapshot()?.state==='running'){session.pause();stopTimer();}
+    if(snapshot()?.state==='running'){if(snapshot().native)invalidate('Live UHD stopped.');else{session.pause();stopTimer();}}
     render();
   }};
 }

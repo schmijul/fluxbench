@@ -200,7 +200,7 @@ def snapshot_rx_input(source, destination):
             "sha256": sha256(raw).hexdigest()}
 
 
-def client_jail(runtime, source, capture=False, rx=None, live_loopback=False):
+def client_jail(runtime, source, capture=False, rx=None, live_loopback=False, rx_client=None):
     # No host-writable bind mounts. The compiler and client share only bounded
     # disposable tmpfs. The caller's source is copied, not mounted in place.
     argv = ["/usr/bin/unshare", "--user", "--map-root-user", "--net", "--",
@@ -224,6 +224,9 @@ def client_jail(runtime, source, capture=False, rx=None, live_loopback=False):
     argv += ["--dev", "/dev", "--proc", "/proc", "--remount-ro", "/proc",
              "--ro-bind", runtime, "/flux-runtime", "--ro-bind", source, "/input/client.cpp",
              "--size", "8388608", "--tmpfs", "/run"]
+    if rx_client is not None:
+        argv += ["--ro-bind", rx_client, "/input/rx.cpp",
+                 "--ro-bind", HERE / "peer_supervisor.cpp", "/input/supervisor.cpp"]
     if live_loopback:
         argv += ["--setenv", "FLUXBENCH_LIVE_LOOPBACK", "1"]
     if rx is not None:
@@ -295,12 +298,18 @@ def bounded_client_command(argv, capture_bytes=0):
                     pass
 
 
-def execute_source(runtime, source, capture_samples=None, rx_source=None, live_loopback=False):
-    if source.suffix.lower() != ".cpp":
-        raise Unavailable("Use one explicitly selected .cpp source file.")
+def execute_source(runtime, source, capture_samples=None, rx_source=None, live_loopback=False,
+                   rx_client=None):
+    if source.suffix.lower() != ".cpp" or (rx_client is not None and rx_client.suffix.lower() != ".cpp"):
+        number = "two explicitly selected .cpp source files" if rx_client is not None else "one explicitly selected .cpp source file"
+        raise Unavailable(f"Use {number}.")
     with tempfile.TemporaryDirectory(prefix="fluxbench-uhd-source-") as tmp:
         snapshot = Path(tmp) / "client.cpp"
         snapshot_source(source, snapshot)
+        second = None
+        if rx_client is not None:
+            second = Path(tmp) / "receiver.cpp"
+            snapshot_source(rx_client, second)
         rx_info = None
         rx = None
         if rx_source is not None:
@@ -314,11 +323,18 @@ def execute_source(runtime, source, capture_samples=None, rx_source=None, live_l
             'grep -q "^[[:space:]]*lo:" /proc/net/dev && '
             'test "$(readlink /proc/self/ns/net)" != "$1" || { echo "Isolation check failed"; exit 75; }; '
             'echo "Building against pinned libuhd"; '
-            '/usr/bin/g++ -std=c++17 -O0 -pthread -isystem /usr/include/x86_64-linux-gnu /input/client.cpp '
-            '-I /flux-runtime/sysroot/usr/include -L "$2" "-Wl,-rpath-link,$2" -luhd -o /run/client; '
-            + ('echo "Running against the live virtual loopback"; ' if live_loopback
-               else 'echo "Running against the offline virtual USRP"; '))
-        script = setup + 'exec /run/client'
+            'compile() { /usr/bin/g++ -std=c++17 -O0 -pthread -isystem /usr/include/x86_64-linux-gnu '
+            '"$1" -I /flux-runtime/sysroot/usr/include -L "$3" "-Wl,-rpath-link,$3" -luhd -o "$2"; }; ')
+        if second is not None:
+            script = (setup + 'compile /input/client.cpp /run/tx-client "$2"; '
+                      'compile /input/rx.cpp /run/rx-client "$2"; '
+                      '/usr/bin/g++ -std=c++17 -Wall -Wextra -Werror -O2 /input/supervisor.cpp -o /run/supervisor; '
+                      'echo "Running two isolated virtual UHD programs"; exec /run/supervisor')
+        else:
+            setup += 'compile /input/client.cpp /run/client "$2"; '
+            setup += ('echo "Running against the live virtual loopback"; ' if live_loopback
+                      else 'echo "Running against the offline virtual USRP"; ')
+            script = setup + 'exec /run/client'
         if capture_samples is not None:
             # Only the trusted shell readback uses stdout, not the C++ program or compiler.
             # The fixed leaf is in the isolated tmpfs. O_NOFOLLOW also covers a symlink
@@ -329,7 +345,7 @@ def execute_source(runtime, source, capture_samples=None, rx_source=None, live_l
                       'exec /usr/bin/dd if=/run/tx-wire.sc16 iflag=nofollow,nonblock,count_bytes '
                       'count="$3" status=none')
         capture_bytes = 4 * (capture_samples or 0)
-        proof = bounded_client_command([*client_jail(runtime, snapshot, bool(capture_bytes), rx, live_loopback),
+        proof = bounded_client_command([*client_jail(runtime, snapshot, bool(capture_bytes), rx, live_loopback, second),
             "/bin/sh", "-ec", script, "fluxbench-own-uhd-source", netns,
             f"/flux-runtime/sysroot/{LIB}", str(capture_bytes + 1)], capture_bytes)
         return proof, rx_info
@@ -426,14 +442,21 @@ def execute(runtime, node):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runtime", required=True, type=Path)
-    parser.add_argument("action", choices=("prepare", "status", "run", "timing-check", "run-source"))
+    parser.add_argument("action", choices=("prepare", "status", "run", "timing-check", "run-source", "run-pair"))
     parser.add_argument("--package-cache", type=Path, help="Local .deb files for offline prepare only.")
     parser.add_argument("--source", type=Path, help="Local trusted .cpp file for run-source only.")
     parser.add_argument("--capture-out", type=Path, help="New .sc16 output file (run-source only).")
     parser.add_argument("--capture-samples", type=int, help="Expected complete I/Q pairs (1–2048).")
     parser.add_argument("--rx-input", type=Path, help="Local SC16 receive input (run-source only).")
     parser.add_argument("--live-loopback", action="store_true", help="In-memory SC16 loopback (run-source only).")
+    parser.add_argument("--tx-source", type=Path, help="Local trusted transmitter .cpp (run-pair only).")
+    parser.add_argument("--rx-source", type=Path, help="Local trusted receiver .cpp (run-pair only).")
     args = parser.parse_args()
+    if args.action == "run-pair":
+        if args.tx_source is None or args.rx_source is None:
+            parser.error("run-pair requires --tx-source and --rx-source")
+    elif args.tx_source is not None or args.rx_source is not None:
+        parser.error("--tx-source and --rx-source are only for run-pair")
     if args.live_loopback and (args.action != "run-source" or args.rx_input is not None or args.capture_out is not None):
         parser.error("--live-loopback requires run-source without file input or output")
     if args.rx_input is not None and args.action != "run-source":
@@ -469,6 +492,12 @@ def main():
                                        "sampleRate": 1_000_000, "sha256": sha256(raw).hexdigest()}
             result = {"schemaVersion": 1, "available": True, "backend": "local-uhd-cpp",
                       "virtualOnly": True, "device": "FLUXBENCH-VIRTUAL-1", "output": proof, **record}
+        elif args.action == "run-pair":
+            proof, _ = execute_source(runtime, args.tx_source.expanduser(),
+                                      rx_client=args.rx_source.expanduser())
+            result = {"schemaVersion": 1, "available": True, "backend": "local-uhd-cpp",
+                      "virtualOnly": True, "device": "FLUXBENCH-VIRTUAL-1",
+                      "streamMode": "peer-pair", "output": proof}
         elif args.action == "run":
             result = execute(runtime, find_node())
         elif args.action == "timing-check":
