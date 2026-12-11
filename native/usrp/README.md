@@ -299,14 +299,25 @@ python3 tests/browser/usrp_workbench.py --browser chromium
 
 ## Run trusted local UHD source through a saved circuit
 
-Export a Workbench project, then pass the same project to the local CLI:
+Start the local Workbench as shown above. Choose **Project → Load RF spectrum
+probe**, then **Project → Export project**. Save the downloaded
+`rf-spectrum-probe.fluxbench.json` in your FluxBench checkout, or change the file
+path below. You don't need to click **Run stock UHD TX/RX** first.
+
+From the checkout, using the same prepared runtime:
 
 ```sh
 python3 native/usrp/run.py --runtime /path/to/virtual-runtime run-pair \
   --tx-source native/usrp/project_tx_example.cpp \
   --rx-source native/usrp/project_rx_example.cpp \
-  --project ./experiment.fluxbench.json --tx-id tx
+  --project ./rf-spectrum-probe.fluxbench.json --tx-id tx
 ```
+
+With the unedited example and these programs, expect
+`"streamMode":"workbench-pair"`, `"txPairs":1937` and `"rxPairs":1937`.
+The counts show that samples reached the receiver; the receive digest identifies
+the actual filtered capture. Use the same export with your own trusted source
+files once the example works.
 
 This opt-in path uses the same wired graph as the fixed Workbench examples.
 Use two virtual USRPs, one unbranched path, 915 MHz and 1 MS/s SC16. The TX
