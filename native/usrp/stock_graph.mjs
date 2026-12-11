@@ -4,15 +4,21 @@ import {parseProject} from '../../dist/project/codec.js';
 import {parseIqSc16} from '../../dist/fpga/iq.js';
 import {createWorkbenchIqStream,encodeWorkbenchProbeSc16} from '../../dist/bench/workbench-iq.mjs';
 
+const checkOnly=process.argv[4]==='check-project';
 const state=parseProject(readFileSync(process.argv[2],'utf8'));
 const txId=process.argv[3];
 const tx=state.parts.find(p=>p.id===txId&&p.type==='usrp');
-if(!tx||Number(tx.props.frequencyHz??915e6)!==915e6)
-  throw new Error('The fixed Ettus examples use a 915 MHz virtual TX.');
+if(!tx)throw new Error('Select an existing virtual USRP transmitter id.');
+if(Number(tx.props.frequencyHz??915e6)!==915e6)
+  throw new Error('This UHD runner requires a 915 MHz virtual TX.');
 const graph=createWorkbenchIqStream(state,solve(state),{txId,sampleRate:1000000});
 const rxWire=state.wires.find(w=>w.to[1]==='RX'&&state.parts.some(p=>p.id===w.to[0]&&p.type==='usrp'&&p.id!==txId));
 if(state.parts.filter(p=>p.type==='usrp').length!==2)
-  throw new Error('Connect exactly two virtual USRPs for the fixed examples.');
+  throw new Error('Connect exactly two virtual USRPs for this UHD runner.');
+if(checkOnly){
+  graph.close();
+  process.exit(0);
+}
 
 function read(n) {
   const b=Buffer.alloc(n);

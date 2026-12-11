@@ -36,12 +36,19 @@ class ProjectOptions(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get('FLUXBENCH_UHD_RUNTIME'), 'no local pinned UHD runtime')
 class RealProjectPair(unittest.TestCase):
-    def run_pair(self, project, tx=TX, rx=RX):
+    def run_pair(self, project, tx=TX, rx=RX, tx_id='tx'):
         with tempfile.TemporaryDirectory() as d:
             saved = Path(d) / 'project.fluxbench.json'
             saved.write_text(json.dumps(project))
             return cli(Path(os.environ['FLUXBENCH_UHD_RUNTIME']), 'run-pair',
-                       '--tx-source', tx, '--rx-source', rx, '--project', saved, '--tx-id', 'tx')
+                       '--tx-source', tx, '--rx-source', rx, '--project', saved, '--tx-id', tx_id)
+
+    def test_invalid_transmitter_reports_a_project_error_before_compiling(self):
+        project = json.loads(FIXTURE.read_text())
+        code, result = self.run_pair(project, tx=Path('/not-selected.cpp'), tx_id='unknown-tx')
+        self.assertEqual(code, 2, result)
+        self.assertFalse(result['available'])
+        self.assertIn('Select an existing virtual USRP transmitter id.', result['error'])
 
     def test_custom_source_follows_filter_and_open_wire(self):
         results = {}
