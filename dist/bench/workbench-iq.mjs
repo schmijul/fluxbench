@@ -116,10 +116,8 @@ function compileRoute(state, scalar, txId, carrierHz, sampleRate, total) {
   return stages;
 }
 
-/** Causal, finite SC16 source; no physical RF, absolute dBm, cable dispersion,
- * or gap-filling. Amplitudes are relative to the source file's full scale.
- */
-export function createWorkbenchIqSession(state, scalarResult, {txId, bytes, sampleRate}) {
+/** One causal graph for both finite replay and incremental samples. */
+export function createWorkbenchIqStream(state, scalarResult, {txId, sampleRate, capacity = MAX_SAMPLES}) {
   if (!Number.isInteger(sampleRate) || sampleRate < 2001 || sampleRate > 100000000)
     throw new RangeError('Sample rate must be an integer from 2,001 to 100,000,000 samples/s.');
   if (!(scalarResult?.rfWireSignals instanceof Map) || !(scalarResult?.rfPinLevels instanceof Map))
@@ -128,10 +126,51 @@ export function createWorkbenchIqSession(state, scalarResult, {txId, bytes, samp
   if (tx?.type !== 'usrp') throw new TypeError('Select a virtual USRP TX for the SC16 source.');
   const carrierHz = Number(props(tx).frequencyHz);
   if (!Number.isFinite(carrierHz) || carrierHz <= 0) throw new RangeError('Enter a positive TX carrier frequency.');
+  if (!Number.isInteger(capacity) || capacity < 1 || capacity > MAX_SAMPLES)
+    throw new RangeError('Invalid sample history capacity.');
+  const stages = compileRoute(state, scalarResult, txId, carrierHz, sampleRate, capacity);
+  let cursor = 0;
+  let closed = false;
+  return {
+    close() { closed = true; },
+    push(input) {
+      if (closed) throw new Error('Sample stream is closed.');
+      for (const [i, q] of input) {
+        let signal = [i / 32768, q / 32768];
+        for (const stage of stages) {
+          const index = (cursor % capacity) * 2;
+          stage.values[index] = signal[0];
+          stage.values[index + 1] = signal[1];
+          if (stage.next) signal = stage.next([signal[0] * stage.gain, signal[1] * stage.gain]);
+        }
+        cursor++;
+      }
+    },
+    read(point, size = 256) {
+      if (!Number.isSafeInteger(size) || size < 1 || size > MAX_SAMPLES)
+        throw new RangeError(`Probe window must contain 1–${MAX_SAMPLES} samples.`);
+      if (point?.kind !== 'wire' || !cursor) return null;
+      const stage = stages.find(s => s.wire === point.wire);
+      if (!stage) return null;
+      const fraction = Math.max(0, Math.min(1, Number.isFinite(point.fraction) ? point.fraction : .5));
+      const gain = amplitude(-stage.lossDb * fraction);
+      const firstSample = Math.max(0, cursor - Math.min(size, capacity));
+      const samples = Array.from({length: cursor - firstSample}, (_, index) => {
+        const n = 2 * ((firstSample + index) % capacity);
+        return [stage.values[n] * gain, stage.values[n+1] * gain];
+      });
+      return {samples, firstSample, endExclusive: cursor, sampleRate, carrierHz,
+        distanceM: stage.lengthM * fraction, lossDb: stage.lossDb * fraction, wireId: stage.wire.id};
+    },
+  };
+}
+
+/** Finite playback using the same sample graph as streaming. */
+export function createWorkbenchIqSession(state, scalarResult, {txId, bytes, sampleRate}) {
   const input = parseIqSc16(bytes);
   const total = input.length;
   if (!total) throw new RangeError('SC16 must contain at least one pair.');
-  const stages = compileRoute(state, scalarResult, txId, carrierHz, sampleRate, total);
+  const stream = createWorkbenchIqStream(state, scalarResult, {txId, sampleRate, capacity: total});
   let cursor = 0;
   let mode = 'ready';
   const snapshot = () => ({state: mode, cursor, total, simulationSeconds: cursor / sampleRate});
@@ -154,34 +193,12 @@ export function createWorkbenchIqSession(state, scalarResult, {txId, bytes, samp
         throw new RangeError('Sample count must be a non-negative safe integer.');
       const firstSample = cursor;
       const limit = mode === 'running' ? cursor + Math.min(count, total - cursor) : cursor;
-      while (cursor < limit) {
-        let signal = [input[cursor][0] / 32768, input[cursor][1] / 32768];
-        for (const stage of stages) {
-          stage.values[cursor * 2] = signal[0];
-          stage.values[cursor * 2 + 1] = signal[1];
-          if (stage.next) signal = stage.next([signal[0] * stage.gain, signal[1] * stage.gain]);
-        }
-        cursor++;
-      }
+      if (limit > cursor) stream.push(input.slice(cursor, limit));
+      cursor = limit;
       if (cursor === total) mode = 'ended';
       return {firstSample, ...snapshot()};
     },
-    read(point, size = 256) {
-      if (!Number.isSafeInteger(size) || size < 1 || size > MAX_SAMPLES)
-        throw new RangeError(`Probe window must contain 1–${MAX_SAMPLES} samples.`);
-      if (point?.kind !== 'wire' || !cursor) return null;
-      const stage = stages.find(s => s.wire === point.wire);
-      if (!stage) return null;
-      const fraction = Math.max(0, Math.min(1, Number.isFinite(point.fraction) ? point.fraction : .5));
-      const gain = amplitude(-stage.lossDb * fraction);
-      const firstSample = Math.max(0, cursor - size);
-      const samples = Array.from({length: cursor - firstSample}, (_, index) => {
-        const n = 2 * (firstSample + index);
-        return [stage.values[n] * gain, stage.values[n+1] * gain];
-      });
-      return {samples, firstSample, endExclusive: cursor, sampleRate, carrierHz,
-        distanceM: stage.lengthM * fraction, lossDb: stage.lossDb * fraction, wireId: stage.wire.id};
-    },
+    read: stream.read,
   };
 }
 

@@ -266,27 +266,33 @@ predominantly GPL-3.0, SoapySDR BSL-1.0; consult the package notices for per-fil
 terms. The local driver source was written for FluxBench, built by the user against
 SoapySDR. Review applicable licenses before packaging any third-party binaries.
 
-## Use the capture in the local Workbench
+## Use real UHD in the local Workbench
 
-From the repository root, start the loopback runner with the runtime you
-prepared above. It is not enabled by default and is not included in the
-static demo:
+Start the optional loopback-only server with the version-matched prepared
+runtime. This runner is not included in the static demo.
 
 ```sh
 npm start -- --usrp-runtime /absolute/path/to/virtual-runtime
 ```
 
-Open the printed local URL. Choose **Project → Load RF spectrum probe**, open
-**I/Q source**, and choose **Run stock UHD TX/RX**. The first result is the
-fixed offline stock TX/RX comparison. Then choose **Start I/Q** and tap a
-cable. The Workbench uses the actual stock TX capture as its input; its
-current simulated chain is separate from the stock RX verification's fixed
-filter. The optional local command never accepts code, CLI flags or paths
-from the browser. Closing the page cancels its request.
+Open **Project → Load RF spectrum probe**, select an RF cable, then use
+**I/Q source → Run stock UHD TX/RX**. The unchanged Ettus examples run on the
+virtual stream, not a radio. The host processes each packet through the saved
+Workbench wiring, while the browser observes those samples. A cable click changes
+what is displayed, not what the receiver receives. It works with two virtual
+USRPs, one unbranched path, 915 MHz, 1 MS/s SC16, and wired filters and amplifiers.
+Change the circuit and run again; inactive or disconnected stages produce no
+samples downstream.
 
-The real entry point can also be exercised with Playwright:
+Run accepts only the project and selected TX id, not arbitrary source, flags
+or paths. The old offline comparison remains available through the native
+`run` CLI, not a second local HTTP workflow. **Start I/Q** remains a separate
+way to inspect a file or bundled sample without UHD.
+
+Run the native HTTP/receiver checks and optional real browser acceptance:
 
 ```sh
-FLUXBENCH_USRP_RUNTIME=/absolute/path/to/virtual-runtime \
-  python tests/browser/usrp_workbench.py --browser chromium
+export FLUXBENCH_UHD_RUNTIME=/absolute/path/to/virtual-runtime
+python3 -m unittest discover -s tests/usrp -p test_stock_workbench.py -v
+python3 tests/browser/usrp_workbench.py --browser chromium
 ```
