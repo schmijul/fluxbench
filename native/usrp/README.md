@@ -296,3 +296,26 @@ export FLUXBENCH_UHD_RUNTIME=/absolute/path/to/virtual-runtime
 python3 -m unittest discover -s tests/usrp -p test_stock_workbench.py -v
 python3 tests/browser/usrp_workbench.py --browser chromium
 ```
+
+## Run trusted local UHD source through a saved circuit
+
+Export a Workbench project, then pass the same project to the local CLI:
+
+```sh
+python3 native/usrp/run.py --runtime /path/to/virtual-runtime run-pair \
+  --tx-source native/usrp/project_tx_example.cpp \
+  --rx-source native/usrp/project_rx_example.cpp \
+  --project ./experiment.fluxbench.json --tx-id tx
+```
+
+This opt-in path uses the same wired graph as the fixed Workbench examples.
+Use two virtual USRPs, one unbranched path, 915 MHz and 1 MS/s SC16. The TX
+must send one bounded run of 1–2,048 pairs. Both clients use ordinary UHD
+stream APIs with the virtual device arguments in `FLUXBENCH_UHD_ARGS`.
+For verified receiver output, the RX program must write the raw little-endian
+SC16 samples it actually receives to `/run/rx.sc16` inside the disposable sandbox
+(create an empty file if no samples arrive). The summary compares that capture
+byte-for-byte with the graph output and reports counts and SHA-256 digests.
+The project and source files are explicit local inputs; this is not available
+to the browser or a service for untrusted code. With no project, `run-pair`
+continues to use the direct virtual wire.
