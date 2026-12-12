@@ -125,6 +125,35 @@ class RealProjectPair(unittest.TestCase):
                         self.assertFalse(result['available'])
                         self.assertIn(error, result['error'])
 
+    def test_wired_clients_count_samples_on_independent_device_clocks(self):
+        project = json.loads(FIXTURE.read_text())
+        project['parts'][1]['props']['passbandMHz'] = .60
+        with tempfile.TemporaryDirectory() as d:
+            tx, rx = Path(d) / 'tx-clock.cpp', Path(d) / 'rx-clock.cpp'
+            tx_text = TX.read_text().replace(
+                '    auto tx =', '    u->set_time_now(uhd::time_spec_t(.040));\n    auto tx =')
+            tx_text = tx_text.replace(
+                '        first += count;',
+                '        first += count;\n'
+                '        if (u->get_time_now().to_ticks(1e6) != 40000 + static_cast<int64_t>(first)) return 21;')
+            rx_text = RX.read_text().replace(
+                '    rx->issue_stream_cmd(s);',
+                '    u->set_time_now(uhd::time_spec_t(.125));\n    rx->issue_stream_cmd(s);')
+            rx_text = rx_text.replace('!= static_cast<int64_t>(seen)',
+                                      '!= 125000 + static_cast<int64_t>(seen)')
+            rx_text = rx_text.replace(
+                '    return capture ? 0 : 6;',
+                '    if (u->get_time_now().to_ticks(1e6) != 125000 + static_cast<int64_t>(seen)) return 23;\n'
+                '    return capture ? 0 : 6;')
+            self.assertIn('return 21;', tx_text)
+            self.assertIn('!= 125000 + static_cast<int64_t>(seen) ||', rx_text)
+            tx.write_text(tx_text)
+            rx.write_text(rx_text)
+            code, result = self.run_pair(project, tx=tx, rx=rx)
+            self.assertEqual(code, 0, result)
+            self.assertEqual((result['txPairs'], result['txSha256']), (SAMPLES, TX_HASH))
+            self.assertEqual((result['rxPairs'], result['rxSha256']), (SAMPLES, WIDE_HASH))
+
     def test_mismatched_independent_rx_is_not_a_success(self):
         project = json.loads(FIXTURE.read_text())
         with tempfile.TemporaryDirectory() as d:

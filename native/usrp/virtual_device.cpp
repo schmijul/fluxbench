@@ -159,6 +159,7 @@ public:
    if((flags&SOAPY_SDR_HAS_TIME) ||
       (n!=0 && (live || v.dir!=SOAPY_SDR_RX || n>MAX_PAIRS)))return SOAPY_SDR_NOT_SUPPORTED;
    v.active=true;
+   if(peer && v.dir==SOAPY_SDR_RX)v.next=now;
    v.finiteRx=n>0;
    v.remaining=n;
    v.endRx=flags&SOAPY_SDR_END_BURST;
@@ -192,11 +193,15 @@ public:
   n=std::min(n,size_t(512));
   if(v.peer>=0){
    if(flags&SOAPY_SDR_HAS_TIME)return SOAPY_SDR_NOT_SUPPORTED;
+   const auto duration=SAMPLE_NS*static_cast<long long>(n);
+   if(now>MAX_TIME_NS-duration)return SOAPY_SDR_TIME_ERROR;
    const int ready=waitPeer(v.peer,POLLOUT,timeout);
    if(ready<0)return ready;
    const auto bytes=::send(v.peer,b[0],n*4,MSG_DONTWAIT|MSG_NOSIGNAL);
    if(bytes<0 && (errno==EAGAIN || errno==EINTR))return SOAPY_SDR_TIMEOUT;
-   return bytes==static_cast<ssize_t>(n*4)?int(n):SOAPY_SDR_STREAM_ERROR;
+   if(bytes!=static_cast<ssize_t>(n*4))return SOAPY_SDR_STREAM_ERROR;
+   now+=duration;
+   return int(n);
   }
   if(live){
    if(flags&SOAPY_SDR_HAS_TIME)return SOAPY_SDR_NOT_SUPPORTED;

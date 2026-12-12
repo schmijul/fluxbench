@@ -332,6 +332,9 @@ The receiver may use continuous receive or immediate
 A smaller capture does not pass verification; a larger request receives only
 the samples the graph produced. Scheduled TX/RX start times are not supported
 on this wired path.
+Each virtual radio has its own sample clock: set its origin with
+`set_time_now` before streaming. Its time advances by samples accepted on TX
+or read on RX, not elapsed wall time. This does not synchronize the two radios.
 The project and source files are explicit local inputs; this is not available
 to the browser or a service for untrusted code. With no project, `run-pair`
 continues to use the direct virtual wire.
