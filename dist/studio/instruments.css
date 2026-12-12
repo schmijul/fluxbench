@@ -1,0 +1,117 @@
+.inst .ins-tabs {
+  gap: 3px;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  width: fit-content;
+}
+.inst .ins-tabs button {
+  border: 0;
+  color: var(--muted);
+}
+.inst .ins-tabs button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--soft);
+}
+.inst .ins-title {
+  justify-content: space-between;
+}
+.inst .ins-zoom {
+  gap: 4px;
+}
+.inst .ins-zoom button,
+.inst .ins-events button {
+  padding: 5px 10px;
+}
+.inst .ins-zoom button {
+  font-size: 13px;
+  min-width: 30px;
+}
+.inst canvas {
+  display: block;
+  width: 100%;
+  height: clamp(245px, 37vh, 440px);
+  touch-action: pan-y;
+  cursor: crosshair;
+}
+.inst output {
+  font: 13px/1.6 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.inst .muted,
+.inst .ins-events [data-page] {
+  font-size: 12px;
+  color: var(--muted);
+}
+.inst aside details {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.inst summary + .stack {
+  margin-top: 12px;
+  gap: 12px;
+}
+.inst .ins-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.inst .ins-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 16px;
+}
+.inst .ins-metrics span {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  margin-bottom: 3px;
+}
+.inst .ins-metrics strong {
+  font-weight: 550;
+  font-size: 16px;
+}
+.inst textarea {
+  font: 12px/1.5 var(--mono);
+  resize: vertical;
+  white-space: pre;
+}
+.inst [data-rows] button {
+  display: grid;
+  grid-template-columns: minmax(90px, 22%) 1fr;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  padding: 10px 0;
+}
+.inst [data-rows] span:first-child {
+  color: var(--muted);
+}
+.inst .ins-display,
+.inst .ins-events,
+.inst .split > div {
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (max-width: 480px) {
+  .inst .ins-tabs {
+    width: 100%;
+    justify-content: space-evenly;
+  }
+  .inst .ins-tabs button {
+    padding: 7px 5px;
+    font-size: 12px;
+  }
+  .inst .ins-title h2 {
+    font-size: 16px;
+  }
+  .inst .ins-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .inst .ins-metrics strong {
+    font-size: 14px;
+  }
+}
