@@ -108,6 +108,28 @@ class RealProjectPair(unittest.TestCase):
             self.assertFalse(rejected['available'])
             self.assertIn('UHDSoapyTxStream::send() = -2', rejected['error'])
 
+    def test_fc32_host_rx_preserves_normalized_sc16_samples_and_timestamps(self):
+        project = json.loads(FIXTURE.read_text())
+        rx = Path(__file__).with_name('fixtures') / 'peer_rx_fc32.cpp'
+        code, normal = self.run_pair(project, rx=rx)
+        self.assertEqual(code, 0, normal)
+        self.assertEqual((normal['txPairs'], normal['rxPairs']), (SAMPLES, SAMPLES))
+        code, sc16 = self.run_pair(project)
+        self.assertEqual(code, 0, sc16)
+        self.assertEqual(normal['rxSha256'], sc16['rxSha256'])
+
+        pairs = [(0, 0), (8192, -16384), (32767, -32768),
+                 (32767, -32768), (1, -1), (2, -2)]
+        encoded = b''.join(struct.pack('<hh', *pairs[i % len(pairs)]) for i in range(SAMPLES))
+        project['parts'][1]['props'].update(passbandMHz=2, insertionLoss=0)
+        project['parts'][2]['props']['gain'] = 0
+        for wire in project['wires']:
+            wire['lossPerM'] = 0
+        code, rails = self.run_pair(project, tx=FLOAT_TX, rx=rx)
+        self.assertEqual(code, 0, rails)
+        self.assertEqual((rails['txPairs'], rails['rxPairs']), (SAMPLES, SAMPLES))
+        self.assertEqual(rails['rxSha256'], hashlib.sha256(encoded).hexdigest())
+
     def test_unchanged_ettus_waveforms_preserves_scheduled_first_tx(self):
         project = json.loads(FIXTURE.read_text())
         fixtures = Path(__file__).with_name('fixtures')
