@@ -1,0 +1,50 @@
+.rx-lab .rx-plots {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.rx-lab canvas {
+  display: block;
+  width: 100%;
+  margin: 16px auto;
+  max-width: 415px;
+  background: var(--bg);
+  border-radius: 8px;
+}
+.rx-lab .rx-score {
+  font-size: clamp(18px, 2.1vw, 30px);
+  letter-spacing: -0.04em;
+  font-weight: 600;
+  margin-top: 8px;
+}
+.rx-lab .muted {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.rx-lab .rx-bits {
+  font-family: var(--mono);
+}
+.rx-lab details div {
+  margin-top: 16px;
+}
+.rx-lab .rx-note {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.rx-lab[aria-busy='true'] .rx-plots {
+  opacity: 0.55;
+}
+@media (max-width: 600px) {
+  .rx-lab .rx-plots {
+    gap: 10px;
+  }
+  .rx-lab .rx-bits {
+    font-size: 11px;
+  }
+  .rx-lab h3 {
+    font-size: 12px;
+  }
+  .rx-lab .rx-score {
+    font-size: 16px;
+  }
+}

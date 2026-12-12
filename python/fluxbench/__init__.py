@@ -431,3 +431,9 @@ __all__ += ["run_mimo", "steering_vector", "beamform", "fit_predistorter", "pred
 from .instruments import Recording, acquire_soapy, acquire_uhd, read_meter
 
 __all__ += ["Recording", "acquire_soapy", "acquire_uhd", "read_meter"]
+
+from .instruments import capture_profile
+from .calibration import fit_level
+from .receiver import evaluate_equalizer, export_onnx
+
+__all__ += ["capture_profile", "fit_level", "evaluate_equalizer", "export_onnx"]
