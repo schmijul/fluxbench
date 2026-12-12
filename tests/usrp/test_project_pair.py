@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
@@ -13,6 +14,7 @@ from test_virtual_usrp import CLI, RUN, cli
 FIXTURE = RUN.HERE.parents[1] / 'dist/examples/rf-spectrum-probe.fluxbench.json'
 TX = RUN.HERE / 'project_tx_example.cpp'
 RX = RUN.HERE / 'project_rx_example.cpp'
+FLOAT_TX = Path(__file__).with_name('fixtures') / 'peer_tx_fc32.cpp'
 SAMPLES = 1937
 TX_HASH = '2345656c0a66acaa683087e098f306dad7651cea1d527d7f21df54f5b20764f8'
 WIDE_HASH = '2b44fdcc7629ddf45852933a801b2a1d25d8d9d2c92d126dd1c5fd251e27a22e'
@@ -74,6 +76,37 @@ class RealProjectPair(unittest.TestCase):
         self.assertEqual(results['wide'], WIDE_HASH)
         self.assertNotEqual(results['narrow'], results['wide'])
         self.assertEqual(results['open'], hashlib.sha256(b'').hexdigest())
+
+    def test_fc32_host_tx_quantizes_before_the_sc16_circuit(self):
+        project = json.loads(FIXTURE.read_text())
+        pairs = [(0, 0), (8192, -16384), (32767, -32768),
+                 (32767, -32768), (1, -1), (2, -2)]
+        encoded = b''.join(struct.pack('<hh', *pairs[i % len(pairs)]) for i in range(SAMPLES))
+        expected = hashlib.sha256(encoded).hexdigest()
+        code, filtered = self.run_pair(project, tx=FLOAT_TX)
+        self.assertEqual(code, 0, filtered)
+        self.assertEqual((filtered['txPairs'], filtered['txSha256']), (SAMPLES, expected))
+        self.assertEqual(filtered['rxPairs'], SAMPLES)
+        self.assertNotEqual(filtered['rxSha256'], expected)
+
+        project['parts'][1]['props'].update(passbandMHz=2, insertionLoss=0)
+        project['parts'][2]['props']['gain'] = 0
+        for wire in project['wires']:
+            wire['lossPerM'] = 0
+        code, bypass = self.run_pair(project, tx=FLOAT_TX)
+        self.assertEqual(code, 0, bypass)
+        self.assertEqual((bypass['rxPairs'], bypass['rxSha256']), (SAMPLES, expected))
+
+        with tempfile.TemporaryDirectory() as d:
+            tx = Path(d) / 'invalid-float.cpp'
+            source = FLOAT_TX.read_text()
+            invalid = source.replace('{0, 0},', '{std::numeric_limits<float>::quiet_NaN(), 0},')
+            self.assertNotEqual(invalid, source)
+            tx.write_text('#include <limits>\n' + invalid)
+            code, rejected = self.run_pair(project, tx=tx)
+            self.assertEqual(code, 2, rejected)
+            self.assertFalse(rejected['available'])
+            self.assertIn('UHDSoapyTxStream::send() = -2', rejected['error'])
 
     def test_compile_error_and_overlimit_report_unavailable(self):
         project = json.loads(FIXTURE.read_text())

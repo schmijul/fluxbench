@@ -26,10 +26,12 @@ using namespace SoapySDR;
 namespace {
 constexpr size_t MAX_PAIRS = 2048;
 constexpr size_t LIVE_CAPACITY = 4096;
+constexpr size_t STREAM_MTU = 512;
 constexpr long long SAMPLE_NS = 1000;
 constexpr long long MAX_TIME_NS = 9'000'000'000'000'000LL;
 struct State {
  int dir;
+ bool floatTx=false;
  std::FILE *f{};
  bool active=false, lateRx=false, finiteRx=false, endRx=false, droppingTx=false;
  size_t pos=0, remaining=0, discarded=0;
@@ -37,7 +39,7 @@ struct State {
  int status=SOAPY_SDR_TIMEOUT, statusFlags=0;
  long long statusTime=0;
  int peer=-1;
- std::array<uint32_t,512> peerPacket{};
+ std::array<uint32_t,STREAM_MTU> peerPacket{};
  size_t peerOffset=0, peerSize=0;
  ~State(){if(f)std::fclose(f);}
 };
@@ -76,7 +78,11 @@ public:
  std::string getHardwareKey()const override{return peer?"FluxBench SC16 isolated peer":live?"FluxBench SC16 live loopback":"FluxBench SC16 offline endpoint";}
  std::string getDriverKey()const override{return "fluxbench";}
  size_t getNumChannels(int)const override{return 1;}
- std::vector<std::string> getStreamFormats(int,size_t)const override{return {"CS16"};}
+ std::vector<std::string> getStreamFormats(int d,size_t channel)const override{
+  if(channel!=0)return {};
+  if(peer && d==SOAPY_SDR_TX)return {"CS16","CF32"};
+  return {"CS16"};
+ }
  std::string getNativeStreamFormat(int,size_t,double&scale)const override{scale=32768;return "CS16";}
  std::vector<double> listSampleRates(int,size_t)const override{return {1e6};}
  RangeList getSampleRateRange(int,size_t)const override{return {Range(1e6,1e6)};}
@@ -106,8 +112,11 @@ public:
   now=value;
  }
  Stream* setupStream(int d,const std::string&fmt,const std::vector<size_t>&ch,const Kwargs&)override{
-  if(fmt!="CS16"||ch.size()>1||(!ch.empty()&&ch[0]!=0))throw std::runtime_error("FluxBench supports only SC16 on channel 0");
   if(d!=SOAPY_SDR_RX&&d!=SOAPY_SDR_TX)throw std::runtime_error("invalid direction");
+  if(ch.size()>1||(!ch.empty()&&ch[0]!=0))throw std::runtime_error("FluxBench supports only channel 0");
+  const bool floatTx=peer && d==SOAPY_SDR_TX && fmt=="CF32";
+  if(fmt!="CS16"&&!floatTx)
+   throw std::runtime_error("FluxBench supports SC16, plus FC32 host samples on isolated TX");
   if(peer){
    const std::lock_guard<std::mutex> guard(mutex);
    if(peerClaimed)throw std::runtime_error("One streamer per local UHD peer");
@@ -123,7 +132,7 @@ public:
       addr.sun_family!=AF_UNIX || addressSize!=sizeof(sa_family_t) ||
       ::getsockopt(descriptor,SOL_SOCKET,SO_TYPE,&type,&typeSize)!=0 || type!=SOCK_SEQPACKET)
     throw std::runtime_error("Missing unnamed local seqpacket peer");
-   auto st=std::make_unique<State>();st->dir=d;st->peer=descriptor;
+   auto st=std::make_unique<State>();st->dir=d;st->peer=descriptor;st->floatTx=floatTx;
    peerClaimed=true;
    return reinterpret_cast<Stream*>(st.release());
   }
@@ -151,7 +160,7 @@ public:
   }
   delete &v;
  }
- size_t getStreamMTU(Stream*)const override{return 512;}
+ size_t getStreamMTU(Stream*)const override{return STREAM_MTU;}
  int activateStream(Stream*s,int flags,long long t,size_t n)override{
   const std::lock_guard<std::mutex> guard(mutex);
   auto& v=S(s);
@@ -190,14 +199,28 @@ public:
   std::unique_lock<std::mutex> guard(mutex);
   auto&v=S(s);if(v.dir!=SOAPY_SDR_TX||!v.active)return SOAPY_SDR_STREAM_ERROR;
   if(n==0)return 0;
-  n=std::min(n,size_t(512));
+  n=std::min(n,STREAM_MTU);
   if(v.peer>=0){
    if(flags&SOAPY_SDR_HAS_TIME)return SOAPY_SDR_NOT_SUPPORTED;
    const auto duration=SAMPLE_NS*static_cast<long long>(n);
    if(now>MAX_TIME_NS-duration)return SOAPY_SDR_TIME_ERROR;
    const int ready=waitPeer(v.peer,POLLOUT,timeout);
    if(ready<0)return ready;
-   const auto bytes=::send(v.peer,b[0],n*4,MSG_DONTWAIT|MSG_NOSIGNAL);
+   // The peer protocol and circuit remain SC16. Convert only at the host boundary.
+   const void* payload=b[0];
+   std::array<int16_t,2*STREAM_MTU> quantized;
+   if(v.floatTx){
+    const auto* raw=static_cast<const unsigned char*>(b[0]);
+    for(size_t i=0;i<2*n;++i){
+     float sample;
+     std::memcpy(&sample,raw+i*sizeof(sample),sizeof(sample));
+     if(!std::isfinite(sample))return SOAPY_SDR_STREAM_ERROR;
+     const auto scaled=std::lround(32768.0*std::clamp(sample,-1.0f,1.0f));
+     quantized[i]=static_cast<int16_t>(std::clamp(scaled,-32768L,32767L));
+    }
+    payload=quantized.data();
+   }
+   const auto bytes=::send(v.peer,payload,n*4,MSG_DONTWAIT|MSG_NOSIGNAL);
    if(bytes<0 && (errno==EAGAIN || errno==EINTR))return SOAPY_SDR_TIMEOUT;
    if(bytes!=static_cast<ssize_t>(n*4))return SOAPY_SDR_STREAM_ERROR;
    now+=duration;
