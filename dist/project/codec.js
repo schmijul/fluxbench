@@ -170,6 +170,30 @@ function normalWires(value, parts) {
   });
 }
 
+function normalRfReplay(value, parts) {
+  const replay = object(value, 'rfReplay');
+  const txId = id(replay.txId, 'rfReplay.txId');
+  // Keep the intended transmitter if it was removed. The UI will require
+  // an explicit new selection instead of switching to another radio.
+  if (parts.has(txId) && parts.get(txId).type !== 'usrp') {
+    problem('rfReplay.txId', 'expected a virtual USRP');
+  }
+  const result = {
+    source: replay.source,
+    txId,
+    sampleRate: number(replay.sampleRate, 'rfReplay.sampleRate', 2001, 100000000, true),
+  };
+  if (replay.source === 'external-sc16') {
+    if (typeof replay.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(replay.sha256)) {
+      problem('rfReplay.sha256', 'expected a lowercase SHA-256 digest');
+    }
+    result.sha256 = replay.sha256;
+  } else if (replay.source !== 'bundled') {
+    problem('rfReplay.source', 'expected "external-sc16" or "bundled"');
+  }
+  return result;
+}
+
 /** Normalize the current workbench state or a previous browser save. */
 export function migrateProject(value) {
   const project = object(value, 'project');
@@ -202,6 +226,7 @@ export function migrateProject(value) {
   for (const field of ['profiles', 'backends']) {
     if (Object.hasOwn(project, field)) result[field] = jsonValue(object(project[field], field), field);
   }
+  if (Object.hasOwn(project, 'rfReplay')) result.rfReplay = normalRfReplay(project.rfReplay, byId);
   return result;
 }
 

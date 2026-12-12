@@ -16,6 +16,10 @@ Place a 3.3 V/5 V level shifter between the boards and connect all three grounds
 
 The host drives `FP0.0` HIGH and polls `FP0.1` for the acknowledgment for 2,000 microseconds of virtual time. The fault fixture drives Uno `D6` while the acknowledgment wire is on `D7`.
 
+Host acknowledgment and timed pin checks are separate. If the host exits successfully before a timed check, the Uno can continue with the host's final GPIO direction and levels held fixed. The continuation targets only requested check times at or before the handshake deadline and within 2 ms of host exit. Completing an AVR instruction can take the clock slightly past that target. Reports record the actual `hostEndCycles` and `simulatedThroughCycles`, independent of the last pin transition. Checks beyond the simulated horizon are marked `unchecked`. They fail the run without counting as an observed mismatch in an expected-failure verification case.
+
+When Uno `D7` stops driving the ACK line, its trace records `null` rather than a driven LOW. The manual `FP0.1` input reads LOW in this case, and its trace does too. This is the existing digital readback rule, not a physical pull-up model.
+
 ## Install and run
 
 Install Arduino CLI 1.3.1 first. Run these commands from the repository root.

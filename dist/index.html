@@ -25,8 +25,9 @@
     <summary>I/Q source</summary>
     <label>Virtual transmitter <select id="iqSourceTx"></select></label>
     <label>Sample rate (samples/s) <input id="iqSourceRate" type="number" min="2001" max="100000000" value="1000000"></label>
-    <label>SC16 file (optional) <input id="iqSourceFile" type="file" accept=".sc16,.iq,.bin,application/octet-stream"></label>
-    <small>Leave the file empty for the bundled 20 and 220 kHz tones at 1 MS/s. The file path does not run UHD or transmit RF.</small>
+    <label>Local SC16 file <input id="iqSourceFile" type="file" accept=".sc16,.iq,.bin,application/octet-stream"></label>
+    <button id="iqUseBundled" type="button" class="secondary" hidden>Use bundled SC16</button>
+    <small>Projects remember the transmitter, sample rate and file fingerprint, not the SC16 file. The bundled replay uses 20 and 220 kHz tones at its default 1 MS/s.</small>
     <div id="iqStockUhdControls" hidden>
       <button id="iqStockUhdRun" type="button" class="secondary">Run stock UHD TX/RX</button>
       <pre id="iqStockUhdCommand"></pre>

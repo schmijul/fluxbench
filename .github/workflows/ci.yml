@@ -105,6 +105,7 @@ jobs:
       - name: Exercise sampled RF Workbench wire probes
         run: |
           "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/workbench_iq_probe.py --browser "${{ matrix.browser }}"
+          "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/rf_replay_project.py --browser "${{ matrix.browser }}"
 
       - name: Exercise native FPGA wire capture
         run: |

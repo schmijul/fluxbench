@@ -47,6 +47,8 @@ The default top module is `fluxbench_top`. Cycle 0 is the first reset cycle. The
 
 `source` has a 256 KiB limit. `clockHz` is an integer from 1,000 to 200,000,000. `resetCycles` is 1 to 64, `tailCycles` is 0 to 256 and `gpioMask` is 0 to 255. Up to 8,192 sample pairs can be sent. A zero-length input supports GPIO-only runs.
 
+A requested FIR reference requires at least one input pair. With an empty or disconnected I/Q source, the simulation may finish but the browser says the reference was not checked and the CLI reports a failed check, not a passed verification. A GPIO-only project without a FIR reference can still complete successfully.
+
 An `ok` result has `backend`, `toolVersion`, `clockHz`, `cycles` and `diagnostics`. Each cycle contains `cycle`, `reset`, `input`, `output`, `gpioIn` and `gpioOut`. Each stream value is a signed pair or `null` when invalid. An `error` or `unavailable` result provides diagnostics.
 
 The same backend is available to Node tests through `simulateFpga(request, { signal, verilatorPath })` and `fpgaStatus({ verilatorPath })` in [simulate.mjs](../native/fpga/simulate.mjs). The [fixed testbench](../native/fpga/testbench.sv) drives the ports and emits cycle records.

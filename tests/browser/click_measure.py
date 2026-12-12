@@ -150,6 +150,58 @@ def exercise_gpio(page, url, viewport):
         expect(page.locator('#measurementLabel')).to_contain_text(pin)
         expect(page.locator('#measurementCurrent')).to_contain_text(expected)
 
+def exercise_gpio_truth(page, url, viewport):
+    def sketch(level):
+        return f'''void setup() {{
+          pinMode(2, INPUT); pinMode(13, OUTPUT); digitalWrite(13, {level});
+        }}
+        void loop() {{
+          if (digitalRead(2)) {{ pinMode(13, INPUT); }}
+          else {{ pinMode(13, OUTPUT); }}
+          delay(20);
+        }}'''
+
+    uno, other, led, button = 'blink-uno', 'other-uno', 'blink-led', 'mode'
+    parts = [(uno,'arduino',-100,-100,{}),(other,'arduino',100,-100,{}),
+             (led,'led',40,100,{}),(button,'button',-100,100,{})]
+    drives = [('hi',[uno,'D13'],[led,'A'],'#f800ae',1,0),
+              ('lo',[other,'D13'],[led,'A'],'#0090ff',1,0)]
+    returns = [('hi-return',[uno,'GND'],[led,'K'],'#354052',1,0),
+               ('lo-return',[other,'GND'],[led,'K'],'#354052',1,0)]
+    inputs = [('hi-mode',[button,'OUT'],[uno,'D2'],'#564759',1,0),
+              ('lo-mode',[button,'OUT'],[other,'D2'],'#564759',1,0)]
+    for order in (drives, drives[::-1]):
+        page.goto(url)
+        open_fixture(page,fixture(parts,order + returns + inputs,'Arduino Blink',
+                                  {uno:sketch('HIGH'),other:sketch('LOW')}))
+        page.locator('#run').click()
+        expect(page.locator('#status')).to_contain_text('Running')
+        expect(page.locator('#linkcount')).to_have_text('6')
+        drawer = page.locator('#benchToolsDrawer')
+        if drawer.get_attribute('open') is None:
+            drawer.locator('summary').click()
+        page.locator('#benchProbe').select_option(json.dumps([led,'A'], separators=(',',':')))
+        page.locator('#measurementTarget').select_option(label='LED #3 · A')
+        reading = page.locator('#measurementCurrent')
+        legacy = page.locator('#benchProbeReading')
+        indicator = page.locator('#blinkLedValue')
+        trace = page.locator('.bench-trace')
+        expect(reading).to_have_text('Conflicting drives')
+        expect(legacy).to_have_text('Logical state: CONFLICT')
+        expect(trace).to_have_attribute('aria-label', re.compile(r'\bconflict\b'))
+        expect(indicator).to_have_text('off')
+
+        toggle = page.locator(f'button[data-bench-button-id="{button}"]')
+        toggle.click()
+        expect(reading).to_have_text('Undriven')
+        expect(legacy).to_have_text('Logical state: UNDRIVEN')
+        expect(trace).to_have_attribute('aria-label', re.compile(r'\bundriven\b'))
+        expect(indicator).to_have_text('off')
+        toggle.click()
+        expect(reading).to_have_text('Conflicting drives')
+        expect(legacy).to_have_text('Logical state: CONFLICT')
+        expect(indicator).to_have_text('off')
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -159,7 +211,7 @@ def main():
     with static_server() as url, sync_playwright() as playwright:
         with getattr(playwright, config.browser).launch(executable_path=config.executable) as browser:
             for viewport in VIEWPORTS:
-                for scenario in (exercise, exercise_gpio):
+                for scenario in (exercise, exercise_gpio, exercise_gpio_truth):
                     with browser.new_context(viewport=viewport, has_touch=viewport['width'] < 500) as context:
                         page = context.new_page()
                         errors = []

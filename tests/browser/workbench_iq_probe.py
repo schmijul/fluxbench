@@ -125,6 +125,8 @@ def exercise(page, url, viewport):
     page.locator('#viewBench').click()
     expect(status).to_contain_text('Stopped')
     page.locator('#projectMenu').click()
+    # The first successful bundled replay records its TX and sample rate.
+    page.once('dialog',lambda dialog:dialog.accept())
     page.locator('#newBlankProject').click()
     expect(page.locator('#iqControls')).to_be_hidden()
     expect(chart).to_be_hidden()

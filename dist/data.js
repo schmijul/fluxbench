@@ -374,18 +374,6 @@ function normalizedControllerPin(part, pin) {
   return String(pin);
 }
 
-function outputValue(outputs, part, pin) {
-  const values = outputs?.[part.id];
-  if (values == null) return 0;
-  if (typeof values === "number" || typeof values === "boolean") return Number(values);
-
-  const normalized = normalizedControllerPin(part, pin);
-  const numeric = Number(String(normalized).replace(/^(?:D|GPIO)/, ""));
-  const candidates = [values[normalized], Number.isFinite(numeric) ? values[numeric] : undefined, values[pin]];
-  const value = candidates.find((candidate) => typeof candidate === "number" || typeof candidate === "boolean");
-  return value == null ? 0 : Number(value);
-}
-
 function touches(endpoint, id, pin) {
   return Array.isArray(endpoint) && endpoint[0] === id && endpoint[1] === pin;
 }
@@ -402,38 +390,78 @@ function buttonValue(state, button) {
   return finite(propsFor(button).pressed, 0) > 0 ? 1 : 0;
 }
 
+/** A modeled source's active output, not its stored write latch. */
+export function readDigitalDrive(state, outputs, id, pin) {
+  const part = partById(state, id);
+  if (!part || !catalog[part.type]?.pins.includes(pin)) return undefined;
+  if (part.type === "button" && pin === "OUT") return buttonValue(state, part);
+  if (!((part.type === "arduino" && /^(D|A)\d+$/.test(pin))
+    || (part.type === "esp32" && /^GPIO\d+$/.test(pin))
+    || (part.type === "fpga" && /^GPIO_OUT[0-7]$/.test(pin)))) return undefined;
+
+  const values = outputs?.[id];
+  const numeric = /^(?:D|GPIO)(\d+)$/.exec(pin)?.[1];
+  const value = [values, values?.[pin], numeric === undefined ? undefined : values?.[numeric]]
+    .find(candidate => typeof candidate === "boolean" || Number.isFinite(candidate));
+  return value === undefined ? undefined : Number(value) > 0 ? 1 : 0;
+}
+
+/**
+ * One endpoint and its validated, immediate incoming drivers. No multi-hop
+ * propagation, electrical contention model, or conduction through loads.
+ */
+export function resolveDigitalEndpoint(state, outputs, id, pin, gpioWires) {
+  const part = partById(state, id);
+  if (!part || !catalog[part.type]?.pins.includes(pin)
+      || pinInfo(part.type, pin).domain !== "gpio" || hasSilGpio(part.type)) {
+    return { status: "unsupported", drivers: [] };
+  }
+  const drivers = [];
+  const collect = (endpoint) => {
+    const level = readDigitalDrive(state, outputs, ...endpoint);
+    if (level !== undefined) drivers.push({ endpoint, level });
+  };
+  collect([id, pin]);
+  for (const wire of gpioWires ?? wires(state)) {
+    if (touches(wire?.to, id, pin) && (gpioWires || !connectionErrorBase(state, wire?.from, wire.to))) {
+      collect(wire.from);
+    }
+  }
+  const high = drivers.some(driver => driver.level === 1);
+  const low = drivers.some(driver => driver.level === 0);
+  return { status: high ? (low ? "conflict" : "high") : (low ? "low" : "undriven"), drivers };
+}
+
 /**
  * Read a virtual button either directly (`buttonId`, `OUT`) or through the
- * controller pin to which the button is wired. Unconnected inputs read LOW.
+ * controller pin to which the button is wired. Only unambiguous HIGH reads
+ * as 1 in this button-only sketch stimulus path; no pull-ups are modeled.
  */
 export function readInput(state, id, pin) {
   const part = partById(state, id);
   if (!part) return 0;
   if (part.type === "button") return pin === "GND" ? 0 : buttonValue(state, part);
 
-  const requestedPin = normalizedControllerPin(part, pin);
-  for (const button of parts(state).filter((candidate) => candidate.type === "button")) {
-    if (wires(state).some((wire) => joins(wire, id, requestedPin, button.id, "OUT"))) {
-      return buttonValue(state, button);
-    }
-  }
-  return 0;
+  return Number(resolveDigitalEndpoint(state, {}, id, normalizedControllerPin(part, pin)).status === "high");
 }
 
-function amplifierEnable(state, amplifier, outputs, warnings) {
-  const enableWires = wires(state).filter((wire) => touches(wire?.to, amplifier.id, "EN"));
-  if (!enableWires.length) return finite(propsFor(amplifier).enabled, 0) > 0;
+function hasDirectReturn(state, drivers, targetId, targetPin) {
+  return drivers.some(({ endpoint: [sourceId] }) =>
+    wires(state).some((wire) => joins(wire, sourceId, "GND", targetId, targetPin)));
+}
 
-  for (const wire of enableWires) {
-    const controller = partById(state, wire.from?.[0]);
-    if (!controller || !["arduino", "esp32"].includes(controller.type)) continue;
-    const high = outputValue(outputs, controller, wire.from[1]) > 0;
-    const grounded = wires(state).some((candidate) => joins(candidate, controller.id, "GND", amplifier.id, "GND"));
-    if (high && grounded) return true;
-    if (high && !grounded) warnings.push(`Amplifier “${amplifier.id}”: EN is HIGH, but a common ground is missing.`);
+function amplifierEnable(state, amplifier, outputs, gpioWires, warnings) {
+  if (![...gpioWires].some(wire => touches(wire.to, amplifier.id, "EN"))) {
+    return finite(propsFor(amplifier).enabled, 0) > 0;
   }
-
-  warnings.push(`Amplifier “${amplifier.id}” is disabled (EN is LOW).`);
+  const { status, drivers } = resolveDigitalEndpoint(state, outputs, amplifier.id, "EN", gpioWires);
+  if (status === "high") {
+    if (hasDirectReturn(state, drivers, amplifier.id, "GND")) return true;
+    warnings.push(`Amplifier “${amplifier.id}”: EN is HIGH, but a common ground is missing.`);
+  } else {
+    const cause = { low: "EN is LOW", undriven: "EN is undriven", conflict: "EN has conflicting drives" }[status];
+    warnings.push(`Amplifier “${amplifier.id}” is disabled (${cause}).`);
+  }
   return false;
 }
 
@@ -534,7 +562,7 @@ export function solve(state, outputs = {}) {
       levels[part.id] = roundedLevel(finite(propsFor(part).txPower));
       if (Number.isFinite(levels[part.id])) rfPinLevels.set(endpointKey([part.id, "TX"]), levels[part.id]);
       active[part.id] = true;
-    } else if (part.type === "amp" && amplifierEnable(state, part, outputs, warnings)) {
+    } else if (part.type === "amp" && amplifierEnable(state, part, outputs, gpioWires, warnings)) {
       enabledAmplifiers.add(part.id);
     } else if (part.type === "button") {
       active[part.id] = buttonValue(state, part) > 0;
@@ -614,17 +642,13 @@ export function solve(state, outputs = {}) {
     }
   }
 
-  // A LED lights only when its anode is driven and its cathode shares ground
-  // with that same controller.
+  // An LED lights only for unambiguous HIGH with a direct return to a source.
   for (const led of allParts.filter((part) => part.type === "led")) {
-    for (const wire of wires(state).filter((candidate) => touches(candidate?.to, led.id, "A"))) {
-      const controller = partById(state, wire.from?.[0]);
-      if (!controller || !["arduino", "esp32", "fpga"].includes(controller.type)) continue;
-      const grounded = wires(state).some((candidate) => joins(candidate, controller.id, "GND", led.id, "K"));
-      if (grounded && outputValue(outputs, controller, wire.from[1]) > 0) {
-        active[led.id] = true;
-        break;
-      }
+    const { status, drivers } = resolveDigitalEndpoint(state, outputs, led.id, "A", gpioWires);
+    if (status === "conflict") {
+      warnings.push(`LED “${led.id}”: anode has conflicting drives.`);
+    } else if (status === "high" && hasDirectReturn(state, drivers, led.id, "K")) {
+      active[led.id] = true;
     }
   }
 

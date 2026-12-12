@@ -12,7 +12,7 @@ export function mountBenchControls(root, { onConnect, onButton, liveInputsHost, 
     return node;
   };
   const title = el('h3', 'Bench Tools');
-  const description = el('p', 'Connect any component pins and inspect modeled digital logic.');
+  const description = el('p', 'Connect component pins and inspect modeled digital logic. Internal pull-ups are not modeled.');
   const grid = el('div', null, { class: 'bench-controls-grid' });
   const makeSelect = (id, label) => {
     const wrapper = el('label', label, { for: id });
@@ -42,7 +42,7 @@ export function mountBenchControls(root, { onConnect, onButton, liveInputsHost, 
   const buttonPressed = id => readDigitalPin(currentState, currentOutputs, id, 'OUT').status === 'high';
   const clearTrace = () => { samples = []; lastSampleTime = undefined; showTrace(); };
   const showTrace = () => {
-    trace.textContent = samples.length ? samples.map(s => ({ high: '▔', low: '▁', undriven: '·', unsupported: '?' }[s] || '?')).join('') : 'No samples yet';
+    trace.textContent = samples.length ? samples.map(s => ({ high: '▔', low: '▁', undriven: '·', conflict: '!', unsupported: '?' }[s] || '?')).join('') : 'No samples yet';
     trace.setAttribute('aria-label', samples.length ? 'Logical trace, oldest to newest: ' + samples.join(', ') : 'Logical trace: no samples yet');
   };
   function update(state) {
@@ -111,7 +111,7 @@ export function mountBenchControls(root, { onConnect, onButton, liveInputsHost, 
     if (!selected) { setReading('Logical state: select a probe endpoint'); return; }
     if (!isRunning) { setReading('Logical state: simulation stopped'); return; }
     const value = readDigitalPin(state || currentState, outputs, selected[0], selected[1]);
-    const status = ['high', 'low', 'undriven', 'unsupported'].includes(value?.status) ? value.status : 'unsupported';
+    const status = value.status;
     setReading(`Logical state: ${status.toUpperCase()}`);
     if (samples.length && Number.isFinite(timeMs) && timeMs === lastSampleTime) {
       if (samples.at(-1) === status) return;

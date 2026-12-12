@@ -22,9 +22,12 @@ export function mountProjectFiles({ getProject, hasUnsavedChanges, openProject }
   const picker = byId('projectFile');
   const status = byId('projectFileStatus');
   const announce = message => { status.textContent = message; };
+  const sourceNotice = project => project.rfReplay?.source === 'external-sc16'
+    ? ' The SC16 file is not included. Keep the original and reselect it under I/Q source when reopening.'
+    : '';
 
   byId('projectMenu').onclick = () => {
-    announce('');
+    announce(sourceNotice(getProject()).trim());
     dialog.showModal();
   };
   byId('dismissProject').onclick = () => dialog.close();
@@ -46,19 +49,19 @@ export function mountProjectFiles({ getProject, hasUnsavedChanges, openProject }
     }
   };
 
-  function bindExport(id, encode, suffix, mimeType) {
+  function bindExport(id, encode, suffix, mimeType, notice = () => '') {
     byId(id).onclick = () => {
       try {
         const project = getProject();
         const filename = filenameFor(project) + suffix;
         download(encode(project), filename, mimeType);
-        announce('Downloaded ' + filename);
+        announce('Downloaded ' + filename + '.' + notice(project));
       } catch (error) {
         announce('Could not export. ' + error.message);
       }
     };
   }
-  bindExport('exportProject', serializeProject, '.fluxbench.json', 'application/json');
+  bindExport('exportProject', serializeProject, '.fluxbench.json', 'application/json', sourceNotice);
   bindExport('exportWiringSvg', wiringSvg, '-wiring.svg', 'image/svg+xml');
   bindExport('exportCableCsv', wiringCsv, '-cables.csv', 'text/csv');
 }

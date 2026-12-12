@@ -441,7 +441,7 @@ function buildMachine(ast) {
     setup: compileStatements(ast.functions.setup.body, constants),
     loop: compileStatements(ast.functions.loop.body, constants),
   };
-  const pins = Object.create(null);
+  const latches = Object.create(null);
   const modes = Object.create(null);
   const serial = [];
   let phase = "setup";
@@ -452,7 +452,9 @@ function buildMachine(ast) {
 
   const snapshot = () => {
     const result = {};
-    for (const pin of Object.keys(pins).sort((a, b) => Number(a) - Number(b))) result[pin] = pins[pin];
+    for (const pin of Object.keys(modes)) {
+      if (modes[pin] === BUILT_INS.OUTPUT) result[pin] = latches[pin] ?? 0;
+    }
     return result;
   };
 
@@ -464,7 +466,7 @@ function buildMachine(ast) {
       }
       const input = typeof readPin === "function"
         ? readPin
-        : (pin) => (Object.prototype.hasOwnProperty.call(pins, pin) ? pins[pin] : 0);
+        : (pin) => (modes[pin] === BUILT_INS.OUTPUT ? latches[pin] ?? 0 : 0);
       const target = now + amount;
       let steps = 0;
 
@@ -508,10 +510,11 @@ function buildMachine(ast) {
         if (instruction.name === "pinMode") {
           const pin = normalizeInteger(values[0], instruction.line, "Pin");
           modes[pin] = normalizeInteger(values[1], instruction.line, "pin mode");
-          if (modes[pin] === BUILT_INS.OUTPUT && !Object.prototype.hasOwnProperty.call(pins, pin)) pins[pin] = 0;
         } else if (instruction.name === "digitalWrite") {
           const pin = normalizeInteger(values[0], instruction.line, "Pin");
-          pins[pin] = values[1] ? 1 : 0;
+          // Retain the latch across mode changes. INPUT and INPUT_PULLUP
+          // release the strong driver; weak pull-ups are not modeled.
+          latches[pin] = values[1] ? 1 : 0;
         } else if (instruction.name === "delay") {
           const duration = normalizeInteger(values[0], instruction.line, "delay");
           wakeAt = now + duration;

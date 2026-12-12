@@ -8,10 +8,18 @@ import {createWorkbenchIqSession,encodeWorkbenchProbeSc16,workbenchIqDbfs,workbe
 const setText = (node,value) => {if(node.textContent!==value)node.textContent=value;};
 const setAttr = (node,key,value) => {if(node.getAttribute(key)!==value)node.setAttribute(key,value);};
 const finite = n => Number.isFinite(n);
+const validRate = n => Number.isInteger(n) && n>=2001 && n<=100000000;
+
+async function sc16Fingerprint(input) {
+  if(!globalThis.crypto?.subtle)throw new Error('Checking the SC16 file requires HTTPS or localhost.');
+  const hash=await globalThis.crypto.subtle.digest('SHA-256',input);
+  return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+}
 
 export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpen}) {
   const ui=id=>document.getElementById(id);
   const controls=ui('iqControls'), source=ui('iqSourceTx'), file=ui('iqSourceFile'), rate=ui('iqSourceRate');
+  const useBundled=ui('iqUseBundled');
   const start=ui('iqStart'), pause=ui('iqPause'), stop=ui('iqStop'), status=ui('iqStatus');
   const content=ui('iqProbe'), time=ui('iqTime'), spectrum=ui('iqSpectrum'), size=ui('iqFftSize'), windowType=ui('iqWindow');
   const chart=ui('iqChart'), axis=ui('iqAxis'), panel=ui('measurementPanel');
@@ -22,6 +30,9 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
   let session, timer, error='', mode='time', bytes=null, fileName='', pending=false, loadVersion=0, sourceSignature, signature, last, lastRead;
   const snapshot = () => session?.snapshot();
   const active = s => ['running','paused'].includes(s?.state);
+  const replay = () => getState().rfReplay;
+  const needsFile = () => replay()?.source==='external-sc16' && !bytes;
+  const savedRate = () => replay()?.sampleRate??SAMPLE_RATE;
   const candidates = () => {
     const {parts,wires}=getState();
     const connected=new Set(wires.filter(w=>w.from[1]==='TX').map(w=>w.from[0]));
@@ -29,12 +40,18 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
   };
   function updateSources(sources) {
     const state=getState(), options=sources.map(p=>[p.id,componentLabel(p,state.parts,'USRP')]);
-    const next=JSON.stringify(options);
+    const saved=state.rfReplay?.txId;
+    if(saved&&!sources.some(p=>p.id===saved))options.unshift([saved,'Saved transmitter unavailable',true]);
+    const next=JSON.stringify([saved,options]);
     if(next===sourceSignature)return;
-    const previouslySelected=source.value;
+    const previouslySelected=saved??source.value;
     sourceSignature=next;
-    source.replaceChildren(...options.map(([id,label])=>new Option(label,id)));
-    if(sources.some(p=>p.id===previouslySelected))source.value=previouslySelected;
+    source.replaceChildren(...options.map(([id,label,unavailable])=>{
+      const option=new Option(label,id);
+      option.disabled=!!unavailable;
+      return option;
+    }));
+    if(options.some(([id])=>id===previouslySelected))source.value=previouslySelected;
   }
   function stopTimer() {clearInterval(timer);timer=undefined;}
   function invalidate(message='') {
@@ -118,11 +135,14 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
   }
   function render() {
     const sources=candidates();
-    controls.hidden=!isWorkbench()||!sources.length;
+    controls.hidden=!isWorkbench()||(!sources.length&&!replay());
     updateSources(sources);
     if(session&&signature!==graphSignature())invalidate('Circuit changed. Start I/Q again.');
     const s=snapshot(), point=rfPoint();
-    start.disabled=pending||active(s);pause.disabled=!active(s)||!!s?.native;stop.disabled=!active(s);
+    const readyTx=sources.some(p=>p.id===source.value);
+    start.disabled=pending||needsFile()||!readyTx||active(s);pause.disabled=!active(s)||!!s?.native;stop.disabled=!active(s);
+    uhdButton.disabled=!uhdReady||uhdBusy||!readyTx;
+    useBundled.hidden=replay()?.source!=='external-sc16';
     setText(pause,s?.state==='paused'?'Resume':'Pause');
     setText(status,error||(s?.native
       ? (s.state==='ended'
@@ -130,7 +150,9 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
         : `Running live UHD · ${s.cursor}/2048 pairs`)
       : pending?'Reading I/Q file…':s
         ? `${({running:'Running',paused:'Paused',ended:'End of file',stopped:'Stopped'})[s.state]??s.state} · ${s.cursor}/${s.total} pairs · ${(s.simulationSeconds*1000).toFixed(3)} ms simulated`
-        : `${bytes?fileName:'Bundled SC16'} · slowed for inspection`));
+        : needsFile()?'SC16 source missing. Reselect the original file under I/Q source.'
+          : !readyTx?'Connect or select a virtual transmitter.'
+            : `${bytes?fileName:replay()?'Bundled SC16':'Bundled SC16 (no saved source)'} · slowed for inspection`));
     const sampled=isWorkbench()&&!!session&&!!point;
     const opened=sampled&&content.hidden;
     content.hidden=!sampled;
@@ -176,11 +198,17 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
     } catch(e) {setText(exportStatus,e.message);}
   });
   start.addEventListener('click',()=>{
+    if(start.disabled)return;
     invalidate();
     try {
       signature=graphSignature();
-      session=createWorkbenchIqSession(getState(),getResult(),{txId:source.value,bytes:bytes??exampleSc16(),sampleRate:Number(rate.value)});
-      session.start();tick();runTimer();
+      const txId=source.value, sampleRate=savedRate();
+      session=createWorkbenchIqSession(getState(),getResult(),{txId,bytes:bytes??exampleSc16(),sampleRate});
+      session.start();tick();
+      // The first successful bundled run binds legacy projects to the TX
+      // actually used instead of the next render's implicit first option.
+      if(!replay())getState().rfReplay={source:'bundled',txId,sampleRate};
+      if(snapshot().state==='running')runTimer();
     } catch (e) {invalidate(e?.message||'Cannot start sampled I/Q.');}
     render();
   });
@@ -195,32 +223,63 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
   for(const [button,kind] of [[time,'time'],[spectrum,'spectrum']])button.addEventListener('click',()=>{
     mode=kind;setAttr(time,'aria-pressed',String(kind==='time'));setAttr(spectrum,'aria-pressed',String(kind==='spectrum'));render();
   });
-  for(const input of [source,rate])input.addEventListener('change',()=>{if(uhdBusy){++loadVersion;pending=false;uhdStatus.textContent='Settings changed; run stock UHD again.';}invalidate();render();});
-  for(const input of [size,windowType])input.addEventListener('change',render);
-  file.addEventListener('change',async()=>{
-    const version=++loadVersion, selected=file.files?.[0];
-    invalidate();bytes=null;fileName='';pending=!!selected;
+  for(const input of [source,rate])input.addEventListener('change',()=>{
+    if(uhdBusy)uhdStatus.textContent='Settings changed; run stock UHD again.';
+    invalidate();
+    const sampleRate=Number(rate.value);
+    if(!validRate(sampleRate)) {
+      rate.value=String(savedRate());
+      error='Sample rate must be an integer from 2,001 to 100,000,000 samples/s.';
+      render();
+      return;
+    }
+    if(source.value) {
+      getState().rfReplay={source:'bundled',...replay(),txId:source.value,sampleRate};
+    }
     render();
+  });
+  for(const input of [size,windowType])input.addEventListener('change',render);
+  useBundled.addEventListener('click',()=>{
+    if(useBundled.hidden)return;
+    ++loadVersion;invalidate();
+    file.value='';rate.value=String(SAMPLE_RATE);bytes=null;fileName='';pending=false;
+    getState().rfReplay={source:'bundled',txId:replay().txId,sampleRate:SAMPLE_RATE};
+    render();
+  });
+  file.addEventListener('change',async()=>{
+    const selected=file.files?.[0];
     if(!selected)return;
+    const version=++loadVersion;
+    invalidate();pending=true;
+    // Reset the picker so the same file can be selected again after an error.
+    file.value='';
+    render();
     try {
       if(!selected.size || selected.size%4 || selected.size>MAX_BYTES)throw new Error('Choose a bounded little-endian SC16 file with complete I/Q pairs.');
       const input=await selected.arrayBuffer();
+      const sha256=await sc16Fingerprint(input);
       if(version!==loadVersion)return;
+      if(needsFile()&&sha256!==replay().sha256)throw new Error('This SC16 file does not match. Reselect the original file.');
+      const txId=replay()?.txId??source.value;
+      if(!txId)throw new Error('Select a virtual transmitter before attaching an SC16 file.');
+      getState().rfReplay={source:'external-sc16',txId,sampleRate:savedRate(),sha256};
       bytes=new Uint8Array(input);fileName=selected.name;
-    } catch(e) {if(version===loadVersion){error=e.message;file.value='';}}
+    } catch(e) {if(version===loadVersion)error=e.message;}
     finally {if(version===loadVersion){pending=false;render();}}
   });
   uhdButton.addEventListener('click',async()=>{
-    if(!uhdReady||uhdBusy)return;
+    if(uhdButton.disabled)return;
     const version=++loadVersion, device=source.value, controller=new AbortController();
     invalidate(); signature=graphSignature();liveRun=controller;
     const run=makeStockUhdObservation();
     session=run;pending=false;uhdBusy=true;uhdButton.disabled=true;
     uhdStatus.textContent='Running the stock examples through this Workbench circuit…';render();
     try {
+      // The stock pair supplies its own I/Q, independent of browser replay.
+      const {rfReplay,...wiring}=getState();
       const response=await fetch(uhdUrl('run'),{method:'POST',signal:controller.signal,
         headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({txId:device,project:serializeProject(getState())})});
+        body:JSON.stringify({txId:device,project:serializeProject(wiring)})});
       await readStockUhdFrames(response,frame=>{
         if(controller.signal.aborted||version!==loadVersion||session!==run)return;
         run.accept(frame);render();
@@ -234,7 +293,7 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
       }
     } finally {
       if(liveRun===controller)liveRun=undefined;
-      uhdBusy=false;uhdButton.disabled=false;render();
+      uhdBusy=false;render();
     }
   });
   if(['127.0.0.1','localhost'].includes(location.hostname)) {
@@ -245,12 +304,17 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
       uhdReady=true;
       ui('iqStockUhdCommand').textContent='tx_samples_from_file → FLUXBENCH-VIRTUAL-1\nrx_samples_to_file ← FLUXBENCH-VIRTUAL-1';
       ui('iqStockUhdControls').hidden=false;
+      render();
     }).catch(()=>{});
   }
-  return {render,reset(){
-    ++loadVersion;file.value='';rate.value=String(SAMPLE_RATE);bytes=null;fileName='';pending=false;uhdStatus.textContent='';
+  function reset() {
+    ++loadVersion;file.value='';rate.value=String(savedRate());bytes=null;fileName='';pending=false;uhdStatus.textContent='';
+    sourceSignature=undefined;
+    source.value='';
     invalidate();
-  },hide(){
+  }
+  reset();
+  return {render,reset,hide(){
     if(snapshot()?.state==='running'){if(snapshot().native)invalidate('Live UHD stopped.');else{session.pause();stopTimer();}}
     render();
   }};

@@ -73,3 +73,11 @@
 - Implementation lane ownership: pure model and solver, Workbench UI, and bounded Python CLI bridge all start at 25f5761. The shared portable example is `dist/examples/free-space-link.fluxbench.json`. Integration gate: same imported project and both independent frontend/headless readings, no regressions in existing RF/digital workflows, desktop/mobile tests, independent review and GitHub CI before merge.
 - No reflection, live or replayed waveforms, arbitrary code execution, hardware or calibrated antenna claims. This is a modeled carrier power budget.
 - Integration retains RF cabling in CSV/SVG and marks the virtual air-path ports as uncharacterized; no pinout is fabricated. Astra's first pass caught invalid imported TX power silently falling back to 0 dBm before the new model; added a regression and scoped warning/unavailable path while retaining older wired behavior. The free-space browser checks run in the existing Chromium/Firefox RF CI entry point.
+
+## Experiment integrity review follow-up
+
+- SIL records how far the Uno actually ran. A successful host handshake can be followed by a bounded check interval without more host commands. A released ACK is not reported as driven HIGH, and a check outside that interval cannot count as an observed failure.
+- FIR runs no longer claim reference verification with zero input pairs. Real Verilator reproduced a pass with 256 pairs and an explicitly unverified result with a disconnected source.
+- RF project files preserve replay source identity, transmitter and sample rate. External SC16 bytes stay out of shared projects: reopen requires an exact matching file instead of substituting the bundled demo. A successful bundled run persists the actual transmitter.
+- The directed GPIO model uses one drive decision for check, trace, LED and enable. Conflicting drivers do not activate a load, and switching to input releases the strong drive without losing the latch. This does not add analog or physical-device simulation.
+- Added regressions for all four behaviors, including compiled Uno firmware, real Verilator, RF reattachment in a fresh browser, and order-independent GPIO conflicts through the browser and Python APIs. Browser CI also exercises the RF source round trip.

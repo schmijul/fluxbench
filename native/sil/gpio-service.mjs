@@ -31,12 +31,12 @@ export class ManualGpioService {
       if (state <= 1) this.record(`${this.parts.uno}.pin.D2`, state === 1 ? 1 : 0, cycles);
     }
     if (port === "D" && bit === 7) {
-      if (state <= 1) {
-        const value = state === 1 ? 1 : 0;
-        this.record(`${this.parts.uno}.pin.D7`, value, cycles);
-        if (!(this.direction & (1 << GPIO_PROFILE.b200.acknowledgeBit))) {
-          this.record(`${this.parts.usrp}.pin.FP0.1`, value, cycles);
-        }
+      const driven = state <= 1;
+      const value = driven ? Number(state === 1) : null;
+      this.record(`${this.parts.uno}.pin.D7`, value, cycles);
+      if (!(this.direction & (1 << GPIO_PROFILE.b200.acknowledgeBit))) {
+        // As in read(), the manual FP0.1 input reads LOW if Uno D7 is no longer an output.
+        this.record(`${this.parts.usrp}.pin.FP0.1`, value ?? 0, cycles);
       }
     }
   }

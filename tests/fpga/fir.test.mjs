@@ -116,3 +116,47 @@ test("reference HDL runs in the native simulator", async (t) => {
   assert.equal(mismatch.firstMismatch.cycle, 3);
   assert.equal(mismatch.firstMismatch.field, "output.i");
 });
+
+test('empty FIR input is not a successful comparison', () => {
+  assert.deepEqual(compareFir([], referenceCycles([], 2, 4), 2), {
+    passed: false, compared: 0,
+    message: 'FIR reference not checked: no input samples.', firstMismatch: null,
+  });
+});
+
+test('CLI FPGA entry distinguishes unchecked, passing, mismatching and non-reference runs', async () => {
+  const { runFpgaProject } = await import('../../cli/fpga.mjs');
+  const simulate = async ({samples, resetCycles, tailCycles}) => ({
+    status: 'ok', cycles: referenceCycles(samples, resetCycles, tailCycles),
+    diagnostics: [], clockHz: 1_000_000, toolVersion: 'test stub',
+  });
+  const make = () => createFirExample(DEFAULT_HDL);
+  for (const disconnected of [false, true]) {
+    const project = make();
+    if (disconnected) project.wires = project.wires.filter(w => w.to[1] !== 'IQ_IN' || w.to[0] !== 'fir-fpga');
+    else project.parts.find(p => p.type === 'iqSource').samples = [];
+    const report = await runFpgaProject(project, {simulate});
+    assert.equal(report.status, 'failed');
+    assert.equal(report.checks[0].passed, false);
+    assert.equal(report.checks[0].compared, 0);
+    assert.match(report.checks[0].message, /not checked: no input samples/);
+    assert.equal(report.firstMismatch, null);
+    delete project.parts.find(p => p.type === 'fpga').reference;
+    assert.equal((await runFpgaProject(project, {simulate})).status, 'completed');
+  }
+  for (const count of [1, 256]) {
+    const project = make();
+    project.parts.find(p => p.type === 'iqSource').samples = project.parts.find(p => p.type === 'iqSource').samples.slice(0, count);
+    const report = await runFpgaProject(project, {simulate});
+    assert.equal(report.status, 'passed');
+    assert.equal(report.checks[0].compared, count);
+  }
+  const wrong = async options => {
+    const result = await simulate(options);
+    result.cycles[options.resetCycles].output[0] += 1;
+    return result;
+  };
+  const report = await runFpgaProject(make(), {simulate: wrong});
+  assert.equal(report.status, 'failed');
+  assert.equal(report.firstMismatch.field, 'output.i');
+});

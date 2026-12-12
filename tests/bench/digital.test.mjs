@@ -29,14 +29,31 @@ test('observed drive is not equivalent to a grounded LED', () => {
   assert.equal(Boolean(solve(p, outputs).active[led]), false);
   assert.match(readDigitalPin(p, outputs, led, 'A').detail, /ground/i);
 });
-test('low, absent and unsupported are distinct; direct output wins', () => {
+test('low, absent and unsupported are distinct; opposing input and output conflict', () => {
   const p = createButtonLedExample(); p.inputs = {[button]: true};
   assert.equal(status(p, {}, uno, 'D13'), 'undriven');
   assert.equal(status(p, {[uno]: {13: 0}}, uno, 'D13'), 'low');
-  assert.equal(status(p, {[uno]: {2: 0}}, uno, 'D2'), 'low');
+  assert.equal(status(p, {[uno]: {2: 0}}, uno, 'D2'), 'conflict');
   assert.equal(status(p, {}, uno, 'D2'), 'high');
   assert.equal(status(p, {}, led, 'K'), 'unsupported');
   assert.equal(status(p, {}, 'missing', 'D2'), 'unsupported');
+});
+test('pin mode releases the drive without losing the latch; pull-ups are not modeled', () => {
+  const runtime = compileSketch(`void setup() {
+    digitalWrite(13, HIGH);
+    delay(5);
+    pinMode(13, OUTPUT);
+    delay(5);
+    pinMode(13, INPUT);
+    delay(5);
+    pinMode(13, OUTPUT);
+    delay(5);
+    pinMode(13, INPUT_PULLUP);
+    delay(5);
+    digitalWrite(13, LOW);
+    pinMode(13, OUTPUT);
+  } void loop() { delay(100); }`);
+  assert.deepEqual([0,5,5,5,5,5].map(ms => runtime.advance(ms)), [{}, {13:1}, {}, {13:1}, {}, {13:0}]);
 });
 test('fixture survives serialization and is independent', () => {
   const p = createButtonLedExample(), restored = parseProject(serializeProject(p));

@@ -11,6 +11,8 @@ import { compileUno } from "./toolchain.mjs";
 
 const SIL_DIR = path.dirname(fileURLToPath(import.meta.url));
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
+const CYCLES_PER_MS = GPIO_PROFILE.uno.clockHz / 1000;
+const MAX_POST_HOST_CYCLES = 2 * CYCLES_PER_MS;
 
 function inside(root, candidate) {
   const relative = path.relative(root, candidate);
@@ -118,15 +120,37 @@ function valueAt(trace, signal, tick) {
   return actual;
 }
 
-function projectChecks(project, trace) {
+function checkCycle(atMs) {
+  if (!Number.isFinite(atMs) || atMs < 0) return null;
+  const cycle = Math.round(atMs * CYCLES_PER_MS);
+  return Number.isSafeInteger(cycle) ? cycle : null;
+}
+
+function advanceForChecks(checks, emulator, deadlineCycles) {
+  const limit = Math.min(deadlineCycles, emulator.cycles + MAX_POST_HOST_CYCLES);
+  let target = emulator.cycles;
+  for (const raw of checks) {
+    const cycle = checkCycle(raw.atMs);
+    if (cycle !== null && cycle > target && cycle <= limit) target = cycle;
+  }
+  // The host is gone; retain its final GPIO direction and levels, with no more host operations.
+  if (target > emulator.cycles) emulator.advanceCycles(target - emulator.cycles);
+}
+
+function projectChecks(rawChecks, trace, simulatedThroughCycles, diagnostics) {
   const checks = [];
-  for (const raw of project?.scenario?.checks ?? []) {
-    const tick = Math.round(raw.atMs * GPIO_PROFILE.uno.clockHz / 1000);
-    const actual = valueAt(trace, raw.signal, tick);
+  for (const raw of rawChecks) {
+    const tick = checkCycle(raw.atMs);
+    const uncheckedReason = tick === null ? "invalid simulation timestamp"
+      : tick > simulatedThroughCycles ? `cycle ${tick} is beyond the simulated horizon at cycle ${simulatedThroughCycles}`
+      : null;
+    const message = uncheckedReason && `Check ${raw.id} was not evaluated: ${uncheckedReason}.`;
+    if (message) diagnostics.push(message);
+    const actual = message ? null : valueAt(trace, raw.signal, tick);
     const tolerance = Number.isFinite(raw.tolerance) ? raw.tolerance : 0;
-    const passed = typeof raw.expected === "number" && typeof actual === "number"
+    const passed = !message && (typeof raw.expected === "number" && typeof actual === "number"
       ? Math.abs(actual - raw.expected) <= tolerance
-      : actual === raw.expected;
+      : actual === raw.expected);
     checks.push({
       id: raw.id,
       atMs: raw.atMs,
@@ -134,6 +158,7 @@ function projectChecks(project, trace) {
       expected: raw.expected,
       actual,
       passed,
+      ...(message ? { status: "unchecked", message } : {}),
       ...(raw.label ? { label: raw.label } : {}),
       ...(raw.tolerance !== undefined ? { tolerance } : {}),
     });
@@ -257,13 +282,22 @@ export async function runSil(project, ctx) {
       passed: observedInTime && hostObservedAck,
       label: "Host observes the Uno acknowledgment before the response deadline",
     };
-    const checks = [handshakeCheck, ...projectChecks(project, trace)];
+    const hostEndCycles = emulator.cycles;
+    const rawChecks = project?.scenario?.checks ?? [];
+    if (hostObservedAck) {
+      context.signal?.throwIfAborted();
+      advanceForChecks(rawChecks, emulator, deadlineCycles);
+    }
+    const simulatedThroughCycles = emulator.cycles;
+    const timing = { hostEndCycles, simulatedThroughCycles };
+    const checks = [handshakeCheck, ...projectChecks(rawChecks, trace, simulatedThroughCycles, diagnostics)];
+    // Missing evidence fails the run, but it is not an observed mismatch for verification suites.
+    const firstMismatch = checks.find((check) => !check.passed && check.status !== "unchecked") ?? null;
     if (host.code !== 0 && host.code !== 3) {
       diagnostics.push(`Reference host exited with status ${host.code}${host.signal ? ` (${host.signal})` : ""}.`);
-      return baseResult("error", diagnostics, { trace, checks, firstMismatch: checks.find((item) => !item.passed) ?? null });
+      return baseResult("error", diagnostics, { trace, checks, ...timing, firstMismatch });
     }
     if (host.code === 3 && observedInTime) diagnostics.push("The acknowledgment went HIGH in the trace, but the host reported a timeout.");
-    const firstMismatch = checks.find((check) => !check.passed) ?? null;
     const tools = {
       ...compiled.tools,
       avr8js: manifest.tools.avr8js,
@@ -300,9 +334,10 @@ export async function runSil(project, ctx) {
         bytes: Buffer.byteLength(manifestOutput),
       },
     ];
-    return baseResult(firstMismatch ? "failed" : "passed", diagnostics, {
+    return baseResult(checks.every((check) => check.passed) ? "passed" : "failed", diagnostics, {
       trace,
       checks,
+      ...timing,
       firstMismatch,
       artifacts,
       tools,
