@@ -42,6 +42,7 @@ struct State {
  std::array<uint32_t,STREAM_MTU> peerPacket{};
  size_t peerOffset=0, peerSize=0;
  bool peerStarted=false;
+ long long peerRxGate=-1;
  ~State(){if(f)std::fclose(f);}
 };
 bool validTime(long long t) { return t>=0 && t<=MAX_TIME_NS; }
@@ -166,10 +167,16 @@ public:
   const std::lock_guard<std::mutex> guard(mutex);
   auto& v=S(s);
   if(live || peer){
-   if((flags&SOAPY_SDR_HAS_TIME) ||
+   const bool timed=flags&SOAPY_SDR_HAS_TIME;
+   if((timed && (live || v.dir!=SOAPY_SDR_RX || !n || v.active || v.peerStarted)) ||
       (n!=0 && (live || v.dir!=SOAPY_SDR_RX || n>MAX_PAIRS)))return SOAPY_SDR_NOT_SUPPORTED;
+   if(timed && !validTime(t))return SOAPY_SDR_TIME_ERROR;
    v.active=true;
-   if(peer && v.dir==SOAPY_SDR_RX)v.next=now;
+   if(peer && v.dir==SOAPY_SDR_RX){
+    v.next=now;
+    v.peerRxGate=timed?t:-1;
+    v.lateRx=timed && t<now;
+   }
    v.finiteRx=n>0;
    v.remaining=n;
    v.endRx=flags&SOAPY_SDR_END_BURST;
@@ -284,6 +291,10 @@ public:
   if(v.peer>=0){
    if(n==0)return 0;
    if(!v.active)return SOAPY_SDR_TIMEOUT;
+   if(v.lateRx){
+    v.lateRx=false;v.active=false;
+    return SOAPY_SDR_TIME_ERROR;
+   }
    if(v.peerOffset==v.peerSize){
     const int ready=waitPeer(v.peer,POLLIN,timeout);
     if(ready<0)return ready;
@@ -301,7 +312,16 @@ public:
     if(bytes%4 || bytes>static_cast<ssize_t>(sizeof(v.peerPacket)))return SOAPY_SDR_STREAM_ERROR;
     const auto span=SAMPLE_NS*(bytes/4);
     if(v.next>MAX_TIME_NS-span || gap>static_cast<uint64_t>(MAX_TIME_NS-span-v.next))return SOAPY_SDR_TIME_ERROR;
-    v.next+=static_cast<long long>(gap);
+    const auto first=v.next+static_cast<long long>(gap);
+    // This first-arm contract does not truncate/relabel the transmitted burst.
+    if(v.peerRxGate>first){
+     v.active=false;
+     v.peerStarted=true;
+     // This UHD bridge treats NOT_SUPPORTED on read as a zero-sample timeout.
+     throw std::runtime_error("FluxBench scheduled RX must arm no later than the first signal sample");
+    }
+    v.peerRxGate=-1;
+    v.next=first;
     std::memcpy(v.peerPacket.data(),packet.data()+prefix,static_cast<size_t>(bytes));
     v.peerStarted=true;
     v.peerOffset=0;v.peerSize=static_cast<size_t>(bytes)/4;

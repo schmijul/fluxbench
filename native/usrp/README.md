@@ -242,8 +242,8 @@ device mapping, sample file, or host-writable bind. The same combined log and
 wall-clock budget applies to the whole job. A build or process failure fails
 the command; the runner stops the surviving peer if necessary.
 
-This mode supports one channel at 1 MS/s, with immediate receive and an
-optional scheduled first TX block on the virtual sample clock.
+This mode supports one channel at 1 MS/s, with immediate receive or a scheduled first
+finite receive, and an optional scheduled first TX block on the sample clock.
 The virtual wire carries SC16. In either isolated pair mode, TX and RX host
 buffers can be SC16 or UHD `fc32` (use `stream_args_t("fc32", "sc16")`).
 FluxBench scales each normalized I/Q value by 32768, rounds half away from zero,
@@ -334,7 +334,7 @@ For verified receiver output, the RX program must write the raw little-endian
 SC16 samples it actually receives to `/run/rx.sc16` inside the disposable sandbox
 (create an empty file if no samples arrive). The summary compares that capture
 byte-for-byte with the graph output and reports counts and SHA-256 digests.
-The receiver may use continuous receive or immediate
+The receiver may use immediate continuous receive or
 `STREAM_MODE_NUM_SAMPS_AND_DONE` for exactly the expected output length.
 A smaller capture does not pass verification; a larger request receives only
 the samples the graph produced.
@@ -346,9 +346,17 @@ clock origin, not copied as an absolute TX timestamp. For example, the pinned
 Ettus `tx_waveforms` starts with a 100 ms delay; an RX clock initialized to
 125 ms reports the first sample at 225 ms. The gap adds no I/Q pairs and does
 not cause wall-clock waiting. Graph probes index the samples of the waveform
-from its first sample. A late first transmit or a later timed block is rejected;
-scheduled RX starts, repeated timed bursts, and physical synchronization
-are not supported.
+from its first sample. A late first transmit or a later timed block is rejected.
+
+A first finite receive can be scheduled with `stream_now=false` and a start
+time on the RX clock, at or before the first signal sample. The receiver
+reports the signal's actual first sample time, not the requested arm time.
+For example, arming at 215 ms still reports 225 ms if that's when the signal
+begins. A request earlier than the current RX clock reports a late command.
+A request inside or after the signal is rejected instead of cropping or
+relabelling the waveform. The Workbench verifier still requires the entire
+capture. Scheduled continuous RX, repeated timed bursts, real-time pacing
+and physical synchronization are not supported.
 The project and source files are explicit local inputs; this is not available
 to the browser or a service for untrusted code. With no project, `run-pair`
 continues to use the direct virtual wire.
