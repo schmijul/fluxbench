@@ -4,6 +4,8 @@ Build a circuit in the browser, then choose the simulation that fits the experim
 
 | Guide | What it covers |
 | --- | --- |
+| [Studio field guide](studio.md) | OFDM, analog circuits, RF networks, SDR limits and model assumptions. |
+| [Studio Python](studio-python.md) | Parameter sweeps, captures, MIMO, HDL and instrument adapters. |
 | [Getting started](getting-started.md) | Wire a button, diagnose an open LED ground, run the Arduino-controlled RF demo, and try the bundled FPGA FIR. |
 | [Run your own HDL and I/Q](hdl-and-iq.md) | Connect the FPGA, edit HDL, import signed I/Q captures, and interpret the plots and diagnostics. |
 | [FPGA architecture and interfaces](fpga-mvp.md) | Module ports, clock and sample semantics, the local API, and verification limits. |

@@ -1,0 +1,442 @@
+.signal-lab {
+  --sg-gap: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.sg-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 276px;
+  gap: 20px;
+  align-items: start;
+}
+.sg-main,
+.sg-sidebar,
+.sg-results {
+  display: grid;
+  gap: var(--sg-gap);
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.sg-chain {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 26px;
+}
+.signal-lab .sg-chain button {
+  position: relative;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  min-height: 84px;
+  border-radius: 14px;
+  color: var(--ink);
+  display: flex;
+  text-align: left;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 6px;
+  gap: 12px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.sg-chain svg {
+  width: 24px;
+  height: 24px;
+  color: var(--muted);
+  flex: none;
+}
+.sg-chain small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  margin-top: 5px;
+  color: var(--muted);
+}
+.signal-lab .sg-chain button:hover,
+.sg-chain button[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+.signal-lab .sg-chain button[aria-pressed='true'],
+.signal-lab .sg-pin[aria-pressed='true'] {
+  background: var(--soft);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.sg-chain button[aria-pressed='true'] svg {
+  color: inherit;
+}
+.sg-chain button:not(:last-child)::after {
+  content: '';
+  width: 24px;
+  height: 1px;
+  background: var(--muted);
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 2px);
+  opacity: 0.6;
+  pointer-events: none;
+}
+.sg-chain button:not(:last-child)::before {
+  content: '';
+  border-block-start: 1px solid var(--muted);
+  border-inline-end: 1px solid var(--muted);
+  width: 5px;
+  height: 5px;
+  transform: rotate(45deg);
+  position: absolute;
+  left: calc(100% + 18px);
+  top: calc(50% - 2.5px);
+  opacity: 0.6;
+  pointer-events: none;
+}
+.signal-lab .sg-metrics {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  padding: 17px 0;
+  row-gap: 18px;
+}
+.sg-metrics div {
+  min-width: 0;
+  padding: 0 clamp(8px, 1.3vw, 20px);
+  border-right: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.sg-metrics div:last-child {
+  border-right: 0;
+}
+.sg-metrics span,
+.sg-metrics small,
+.sg-result-head,
+.sg-caption,
+.sg-sidebar p,
+.sg-extra p {
+  font-size: 12px;
+  color: var(--muted);
+}
+.sg-metrics b {
+  display: block;
+  font-size: clamp(15px, 1.25vw, 19px);
+  letter-spacing: -0.03em;
+  margin-top: 5px;
+  font-weight: 600;
+}
+.sg-result-head,
+.sg-tools,
+.sg-time {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  min-width: 0;
+}
+.sg-note {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+.sg-result-head {
+  margin: 2px 0 -6px;
+}
+.signal-lab .sg-result-head button,
+.signal-lab .sg-chart button {
+  flex: none;
+  background: transparent;
+  min-height: 28px;
+  height: 28px;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 0 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.sg-plots {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sg-gap);
+  align-items: start;
+}
+.signal-lab .sg-chart {
+  padding: 14px 14px 12px;
+  min-width: 0;
+}
+.sg-chart canvas {
+  display: block;
+  width: 100%;
+  height: clamp(238px, 21vw, 330px);
+  margin-block: 14px 8px;
+  cursor: crosshair;
+}
+.sg-chart.sg-wide {
+  grid-column: 1/-1;
+  grid-row: 1;
+}
+.sg-plots:has(.sg-wide) .sg-chart {
+  grid-column: 1/-1;
+}
+.sg-wide canvas {
+  height: 60vh;
+}
+.sg-caption {
+  text-align: center;
+  font-family: var(--mono);
+  min-height: 1.6em;
+  line-height: 1.5;
+}
+.signal-lab .sg-tools select {
+  width: auto;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  padding-left: 3px;
+  margin-right: auto;
+  border-color: transparent;
+  color: var(--ink);
+}
+.signal-lab .sg-tools select:hover {
+  border-color: var(--line);
+}
+.signal-lab .sg-tools .sg-zoom {
+  padding: 0 5px;
+}
+.sg-time {
+  margin-top: 6px;
+}
+.sg-time input {
+  min-width: 0;
+  padding: 0;
+  flex: 1;
+  accent-color: var(--accent);
+}
+.signal-lab .sg-time select {
+  width: auto;
+  padding: 3px;
+  font-size: 12px;
+}
+.sg-sidebar h3 {
+  margin: 0 0 16px;
+}
+.sg-inspector .sg-field {
+  font-size: 13px;
+  display: grid;
+  grid-template-columns: 1fr 96px;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 11px;
+}
+.sg-field input,
+.sg-field select {
+  font-size: 13px;
+  width: 100%;
+  min-width: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.signal-lab .sg-field input {
+  padding-inline: 7px;
+}
+.sg-field input::-webkit-inner-spin-button {
+  appearance: none;
+}
+.sg-sidebar details {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  margin-top: 14px;
+}
+.sg-sidebar details[open] summary {
+  margin-bottom: 13px;
+}
+.sg-sidebar details summary,
+.signal-lab .sg-extra summary {
+  font-size: 13px;
+  font-weight: 500;
+}
+.sg-sidebar p,
+.sg-extra p {
+  line-height: 1.6;
+  margin-bottom: 12px;
+}
+.sg-sidebar p:last-child {
+  margin-bottom: 0;
+}
+.sg-sidebar .sg-options button {
+  width: 100%;
+  min-height: 32px;
+  font-size: 13px;
+  margin: 4px 0;
+}
+.sg-range {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.sg-range input {
+  min-width: 0;
+  width: 100%;
+}
+.signal-lab .sg-extra {
+  padding-block: 14px;
+}
+.sg-extra select {
+  width: auto;
+}
+.sg-alert {
+  background: var(--panel);
+  color: var(--bad);
+  padding: 14px 18px;
+  border-radius: 10px;
+  border: 1px solid currentColor;
+  margin-bottom: 14px;
+  overflow-wrap: anywhere;
+}
+.sg-actions select {
+  width: auto;
+  max-width: 180px;
+}
+@media (max-width: 1180px) {
+  .signal-lab .sg-chain button {
+    flex-direction: column;
+    gap: 5px;
+    text-align: center;
+    font-size: 13px;
+    min-height: 95px;
+  }
+  .sg-chain svg {
+    width: 20px;
+    height: 20px;
+  }
+  .sg-plots {
+    gap: 10px;
+  }
+  .signal-lab .sg-chart {
+    padding: 10px;
+  }
+  .sg-chart canvas {
+    height: 216px;
+  }
+  .sg-chart.sg-wide canvas {
+    height: 55vh;
+  }
+  .sg-columns {
+    gap: 14px;
+  }
+  .sg-metrics div {
+    padding: 0 10px;
+  }
+}
+@media (min-width: 861px) and (max-width: 970px), (max-width: 655px) {
+  .sg-plots {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sg-chart canvas {
+    height: 280px;
+  }
+  .signal-lab .sg-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .sg-metrics div:nth-child(3) {
+    border-right: 0;
+  }
+}
+@media (max-width: 860px) {
+  .sg-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sg-main {
+    display: contents;
+  }
+  .sg-sidebar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+  .sg-results {
+    grid-row: 2;
+  }
+}
+@media (max-width: 580px) {
+  .sg-sidebar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sg-sidebar .sg-options {
+    padding: 14px 18px;
+  }
+  .sg-sidebar .sg-options h3 {
+    margin-bottom: 0;
+  }
+  .sg-sidebar .sg-options details {
+    margin-top: 9px;
+    padding-top: 9px;
+  }
+  .sg-chain {
+    gap: 6px;
+  }
+  .signal-lab .sg-chain button {
+    font-size: 11px;
+    min-height: 76px;
+    padding: 8px 0;
+    border-radius: 10px;
+    letter-spacing: -0.02em;
+  }
+  .sg-chain small {
+    font-size: 10px;
+  }
+  .sg-chain button::before,
+  .sg-chain button::after {
+    display: none;
+  }
+  .sg-metrics span,
+  .sg-note {
+    font-size: 11px;
+  }
+  .signal-lab .sg-metrics {
+    padding-block: 12px;
+    row-gap: 12px;
+  }
+  .sg-field input,
+  .sg-field select {
+    font-size: 16px;
+  }
+  .signal-lab {
+    --sg-gap: 12px;
+  }
+}
+.signal-lab .sg-analyzer,
+.signal-lab .sg-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+  gap: 5px;
+}
+.signal-lab .sg-analyzer select,
+.sg-trigger button,
+.sg-trigger input,
+.sg-trigger label {
+  font-size: 12px;
+  min-width: 0;
+}
+.sg-trigger label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.sg-trigger input {
+  width: 68px;
+}
+.signal-lab .sg-analyzer select {
+  flex: 1;
+  padding: 5px 2px;
+  text-align: center;
+  background: var(--bg);
+  border-color: transparent;
+}
+.sg-trigger button {
+  padding: 5px 8px;
+}
+.sg-mobile-run {
+  display: none;
+}
+@media (max-width: 860px) {
+  .sg-mobile-run {
+    display: block;
+    width: 100%;
+    margin-top: 16px;
+  }
+}

@@ -1,0 +1,292 @@
+{
+  "format": "fluxbench-studio",
+  "version": 1,
+  "lab": {
+    "format": "fluxbench",
+    "version": 1,
+    "name": "915 MHz · OFDM through a filter",
+    "parts": [
+      {
+        "id": "tx",
+        "type": "usrp",
+        "x": -70,
+        "y": -155,
+        "props": {
+          "frequencyHz": 915000000,
+          "txPower": -15
+        },
+        "name": "Signal source"
+      },
+      {
+        "id": "bpf",
+        "type": "rfFilter",
+        "x": 73,
+        "y": -55,
+        "props": {
+          "centerMHz": 915,
+          "insertionLoss": 1,
+          "passbandMHz": 0.16,
+          "rejectionDB": 45
+        },
+        "name": "Bandpass filter"
+      },
+      {
+        "id": "amp",
+        "type": "amp",
+        "x": -65,
+        "y": 50,
+        "props": {
+          "enabled": 1,
+          "gain": 12
+        },
+        "name": "Gain stage"
+      },
+      {
+        "id": "rx",
+        "type": "usrp",
+        "x": 62,
+        "y": 155,
+        "props": {},
+        "name": "Receiver"
+      }
+    ],
+    "wires": [
+      {
+        "id": "before-filter",
+        "from": [
+          "tx",
+          "TX"
+        ],
+        "to": [
+          "bpf",
+          "IN"
+        ],
+        "color": "#f800ae",
+        "lengthM": 7,
+        "lossPerM": 1
+      },
+      {
+        "id": "after-filter",
+        "from": [
+          "bpf",
+          "OUT"
+        ],
+        "to": [
+          "amp",
+          "IN"
+        ],
+        "color": "#0090ff",
+        "lengthM": 3,
+        "lossPerM": 1
+      },
+      {
+        "id": "after-amp",
+        "from": [
+          "amp",
+          "OUT"
+        ],
+        "to": [
+          "rx",
+          "RX"
+        ],
+        "color": "#f6a11a",
+        "lengthM": 4,
+        "lossPerM": 1
+      }
+    ],
+    "scripts": {},
+    "scenario": {
+      "checks": [],
+      "durationMs": 2000,
+      "inputs": []
+    }
+  },
+  "modules": {
+    "signal": {
+      "fft": 256,
+      "cp": 64,
+      "modulation": 4,
+      "symbols": 32,
+      "sampleRate": 500000,
+      "seed": 42,
+      "snr": 30,
+      "channel": "ideal",
+      "cfo": 0,
+      "correctCfo": true,
+      "timing": 0,
+      "phaseNoise": 0,
+      "sfo": 0,
+      "iqGain": 0,
+      "iqPhase": 0,
+      "dc": 0,
+      "dacBits": 0,
+      "adcBits": 0,
+      "backoff": 0,
+      "clip": 0,
+      "delay": 4,
+      "echo": -6,
+      "doppler": 0,
+      "kFactor": 6,
+      "equalizer": "zf",
+      "estimator": "preamble",
+      "code": "none",
+      "jitter": 0,
+      "memory": 0,
+      "amPm": 0,
+      "pilotSpacing": 8,
+      "guard": 0.4,
+      "window": 0
+    },
+    "stream": {
+      "input": "tx",
+      "fs": 1000000,
+      "f1": 25000,
+      "f2": 220000,
+      "route": "lab",
+      "width": 200000,
+      "gain": 0,
+      "echo": -6,
+      "phase": 0,
+      "delay": 5,
+      "outputRate": 0,
+      "cal": "",
+      "size": 2048,
+      "window": "hann",
+      "view": "Spectrum",
+      "compare": true,
+      "stepFirst": false,
+      "trigger": false,
+      "threshold": 0,
+      "probe": ""
+    },
+    "network": {
+      "z0": 50,
+      "start": 800,
+      "stop": 1030,
+      "marker": 915,
+      "count": 401,
+      "stages": [
+        {
+          "type": "line",
+          "value": 42,
+          "ohms": 60,
+          "velocity": 0.72,
+          "loss": 0.7
+        },
+        {
+          "type": "L",
+          "value": 3.3
+        },
+        {
+          "type": "C",
+          "value": 1.28
+        },
+        {
+          "type": "L",
+          "value": 3.3
+        }
+      ]
+    },
+    "circuit": {
+      "start": 10,
+      "stop": 1000000,
+      "duration": 0.001,
+      "tolerance": 5,
+      "hz": 1000,
+      "low": 0,
+      "high": 5,
+      "ppm": 100,
+      "pin": 7,
+      "parts": [
+        {
+          "id": "V1",
+          "a": "in",
+          "b": "0",
+          "value": 1,
+          "x": 100,
+          "y": 134,
+          "vertical": true
+        },
+        {
+          "id": "R1",
+          "a": "in",
+          "b": "out",
+          "value": 1000,
+          "x": 310,
+          "y": 84,
+          "vertical": false
+        },
+        {
+          "id": "C1",
+          "a": "out",
+          "b": "0",
+          "value": 1.0000000000000001e-7,
+          "x": 520,
+          "y": 134,
+          "vertical": true
+        }
+      ],
+      "probe": "out",
+      "mode": "ac"
+    },
+    "hardware": {
+      "requirements": {
+        "frequencyMHz": 915,
+        "bandwidthMHz": 0.099609375,
+        "sampleRateMSps": 0.5,
+        "tx": 1,
+        "rx": 1,
+        "evmPct": 5,
+        "ber": 0.0001,
+        "budgetEUR": 1500
+      },
+      "devices": [
+        {
+          "id": "B200mini",
+          "name": "USRP B200mini",
+          "source": "https://files.ettus.com/manual/page_usrp_b200.html",
+          "minMHz": 70,
+          "maxMHz": 6000,
+          "bandwidthMHz": 56,
+          "sampleRateMSps": 61.44,
+          "tx": 1,
+          "rx": 1
+        },
+        {
+          "id": "B206mini-i",
+          "name": "USRP B206mini-i",
+          "source": "https://files.ettus.com/manual/page_usrp_b200.html",
+          "minMHz": 70,
+          "maxMHz": 6000,
+          "bandwidthMHz": 56,
+          "sampleRateMSps": 61.44,
+          "tx": 1,
+          "rx": 1
+        },
+        {
+          "id": "B210",
+          "name": "USRP B210",
+          "source": "https://files.ettus.com/manual/page_usrp_b200.html",
+          "minMHz": 70,
+          "maxMHz": 6000,
+          "bandwidthMHz": 56,
+          "sampleRateMSps": 61.44,
+          "tx": 2,
+          "rx": 2,
+          "dualRate": 30.72
+        },
+        {
+          "id": "pluto",
+          "name": "ADALM-Pluto",
+          "source": "https://www.analog.com/en/resources/evaluation-hardware-and-software/evaluation-boards-kits/adalm-pluto.html",
+          "minMHz": 325,
+          "maxMHz": 3800,
+          "bandwidthMHz": 20,
+          "sampleRateMSps": 61.44,
+          "tx": 1,
+          "rx": 1
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,167 @@
+.iq-explorer .iq-view {
+  min-width: 0;
+  align-content: start;
+}
+.iq-explorer .iq-source {
+  align-self: start;
+  min-width: 0;
+}
+.iq-explorer .iq-source input,
+.iq-explorer .iq-source select {
+  min-width: 0;
+  width: 100%;
+}
+.iq-explorer .iq-source label:has(input[type='checkbox']) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.iq-explorer .iq-source input[type='checkbox'] {
+  width: auto;
+}
+.iq-explorer .iq-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.iq-explorer .iq-line {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.iq-explorer .iq-hint,
+.iq-explorer output,
+.iq-explorer .iq-title {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.iq-explorer .iq-title {
+  font-weight: 550;
+  letter-spacing: 0.01em;
+}
+.iq-explorer .iq-path {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.iq-explorer .iq-path button {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  max-width: 100%;
+}
+.iq-explorer .iq-path b {
+  color: var(--muted);
+  font-weight: 400;
+}
+.iq-explorer [aria-pressed='true'] {
+  color: var(--accent);
+  border-color: transparent;
+  background: var(--soft);
+}
+.iq-explorer .iq-plot {
+  position: relative;
+  min-width: 0;
+}
+.iq-explorer canvas {
+  width: 100%;
+  height: clamp(230px, 32vh, 390px);
+  display: block;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+.iq-explorer .iq-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  border-top: 1px solid var(--line);
+  padding-top: 17px;
+}
+.iq-explorer .iq-metrics span {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.iq-explorer .iq-metrics strong {
+  display: block;
+  font: 500 clamp(13px, 1.4vw, 18px) / 1.6 var(--mono);
+  letter-spacing: -0.03em;
+}
+.iq-explorer .iq-bad {
+  color: var(--bad);
+  white-space: pre-line;
+}
+.iq-explorer .iq-readout {
+  font: 12px var(--mono);
+  font-variant-numeric: tabular-nums;
+  min-height: 18px;
+}
+.iq-explorer .iq-label:before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  background: var(--accent);
+  border-radius: 50%;
+  margin-right: 5px;
+}
+.iq-explorer .iq-ref:before {
+  background: var(--good);
+}
+.iq-explorer .iq-transport {
+  min-width: 0;
+  gap: 12px;
+}
+.iq-explorer .iq-transport progress {
+  accent-color: var(--accent);
+  flex: 1;
+  min-width: 56px;
+  height: 6px;
+}
+.iq-explorer summary {
+  font-size: 13px;
+}
+.iq-explorer details[open] summary {
+  margin-bottom: 14px;
+}
+.iq-explorer [data-id='fileName'] {
+  max-width: 36ch;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.iq-explorer .iq-source .stack {
+  gap: 12px;
+}
+@media (max-width: 620px) {
+  .iq-explorer .iq-metrics {
+    grid-template-columns: 1fr 1fr;
+  }
+  .iq-explorer .iq-path {
+    gap: 4px;
+  }
+  .iq-explorer .iq-path button {
+    font-size: 12px;
+    padding: 7px;
+  }
+}
+.iq-explorer .iq-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+  border-radius: 12px;
+  padding: 12px;
+  text-align: center;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.iq-explorer .iq-empty .row {
+  justify-content: center;
+}
