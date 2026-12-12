@@ -108,6 +108,25 @@ class RealProjectPair(unittest.TestCase):
             self.assertFalse(rejected['available'])
             self.assertIn('UHDSoapyTxStream::send() = -2', rejected['error'])
 
+    def test_unchanged_ettus_waveforms_preserves_scheduled_first_tx(self):
+        project = json.loads(FIXTURE.read_text())
+        fixtures = Path(__file__).with_name('fixtures')
+        tx = fixtures / 'stock_tx_waveforms.cpp'
+        rx = fixtures / 'peer_rx_timed_stock.cpp'
+        code, filtered = self.run_pair(project, tx=tx, rx=rx)
+        self.assertEqual(code, 0, filtered)
+        self.assertEqual((filtered['txPairs'], filtered['rxPairs']), (2048, 2048))
+        self.assertNotEqual(filtered['txSha256'], filtered['rxSha256'])
+        project['parts'][1]['props'].update(passbandMHz=2, insertionLoss=0)
+        project['parts'][2]['props']['gain'] = 0
+        for wire in project['wires']:
+            wire['lossPerM'] = 0
+        code, bypass = self.run_pair(project, tx=tx, rx=rx)
+        self.assertEqual(code, 0, bypass)
+        self.assertEqual((bypass['txPairs'], bypass['rxPairs']), (2048, 2048))
+        self.assertEqual(bypass['txSha256'], filtered['txSha256'])
+        self.assertEqual(bypass['rxSha256'], bypass['txSha256'])
+
     def test_compile_error_and_overlimit_report_unavailable(self):
         project = json.loads(FIXTURE.read_text())
         with tempfile.TemporaryDirectory() as d:
@@ -186,6 +205,42 @@ class RealProjectPair(unittest.TestCase):
             self.assertEqual(code, 0, result)
             self.assertEqual((result['txPairs'], result['txSha256']), (SAMPLES, TX_HASH))
             self.assertEqual((result['rxPairs'], result['rxSha256']), (SAMPLES, WIDE_HASH))
+
+    def test_first_tx_delay_is_relative_and_late_tx_is_rejected(self):
+        project = json.loads(FIXTURE.read_text())
+        project['parts'][1]['props']['passbandMHz'] = .60
+        with tempfile.TemporaryDirectory() as d:
+            tx, rx = Path(d) / 'tx-delay.cpp', Path(d) / 'rx-delay.cpp'
+            tx_text = TX.read_text().replace(
+                '    auto tx =', '    u->set_time_now(uhd::time_spec_t(.040));\n    auto tx =')
+            tx_text = tx_text.replace(
+                '        md.end_of_burst',
+                '        md.has_time_spec = first == 0;\n'
+                '        md.time_spec = uhd::time_spec_t(.140);\n'
+                '        md.end_of_burst')
+            tx_text = tx_text.replace(
+                '        first += count;',
+                '        first += count;\n'
+                '        if (u->get_time_now().to_ticks(1e6) != 140000 + static_cast<int64_t>(first)) return 21;')
+            rx_text = RX.read_text().replace(
+                '    rx->issue_stream_cmd(s);',
+                '    u->set_time_now(uhd::time_spec_t(.125));\n    rx->issue_stream_cmd(s);')
+            rx_text = rx_text.replace('!= static_cast<int64_t>(seen)',
+                                      '!= 225000 + static_cast<int64_t>(seen)')
+            self.assertIn('return 21;', tx_text)
+            self.assertIn('!= 225000 + static_cast<int64_t>(seen) ||', rx_text)
+            tx.write_text(tx_text)
+            rx.write_text(rx_text)
+            code, result = self.run_pair(project, tx=tx, rx=rx)
+            self.assertEqual(code, 0, result)
+            self.assertEqual((result['txPairs'], result['txSha256']), (SAMPLES, TX_HASH))
+            self.assertEqual((result['rxPairs'], result['rxSha256']), (SAMPLES, WIDE_HASH))
+
+            tx.write_text(tx_text.replace('uhd::time_spec_t(.140)', 'uhd::time_spec_t(.030)'))
+            code, rejected = self.run_pair(project, tx=tx, rx=rx)
+            self.assertEqual(code, 2, rejected)
+            self.assertFalse(rejected['available'])
+            self.assertIn('UHDSoapyTxStream::send() = -6', rejected['error'])
 
     def test_mismatched_independent_rx_is_not_a_success(self):
         project = json.loads(FIXTURE.read_text())

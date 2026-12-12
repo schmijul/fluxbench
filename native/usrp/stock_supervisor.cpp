@@ -80,14 +80,17 @@ int main(int argc,char** argv) {
     pid_t rx=-1;
     close(fromTx[1]);
     bool ok=tx>0;
-    unsigned char b[8192];
+    unsigned char b[9+8192];
     size_t pairs=0;
     while(ok){
         const auto n=recv(fromTx[0],b,sizeof(b),MSG_TRUNC);
         if(n<0 && errno==EINTR)continue;
         if(n==0)break;
-        if(n<0 || n%4 || n>static_cast<ssize_t>(sizeof(b))){ok=false;break;}
-        const auto count=static_cast<size_t>(n)/4;
+        if(n<0 || n>static_cast<ssize_t>(sizeof(b))){ok=false;break;}
+        const size_t prefix=custom && pairs==0 && n>9 && n%4==1 && b[0]==1 ? 9 : 0;
+        const auto payload=static_cast<size_t>(n)-prefix;
+        if(payload%4){ok=false;break;}
+        const auto count=payload/4;
         pairs+=count;
         if(pairs>2048){
             std::fputs("Workbench TX is limited to 2,048 I/Q pairs per run.\n",stderr);
@@ -96,13 +99,14 @@ int main(int argc,char** argv) {
         for(size_t offset=0;ok && offset<count;){
             const auto part=std::min<size_t>(256,count-offset);
             const auto length=4*part;
-            auto* chunk=b+4*offset;
+            auto* chunk=b+prefix+4*offset;
             unsigned char h[2]={static_cast<unsigned char>(part),static_cast<unsigned char>(part>>8)};
             if(!transfer(1,h,sizeof(h),true) || !transfer(1,chunk,length,true) ||
                !transfer(0,h,sizeof(h),false)){ok=false;break;}
             const size_t result=h[0]+256u*h[1];
             if(result && (result!=part || !transfer(0,chunk,length,false) ||
-               send(toRx[1],chunk,length,MSG_NOSIGNAL)!=static_cast<ssize_t>(length))){ok=false;break;}
+               send(toRx[1],offset==0?b:chunk,length+(offset==0?prefix:0),MSG_NOSIGNAL)
+                   !=static_cast<ssize_t>(length+(offset==0?prefix:0)))){ok=false;break;}
             if(rx<0){
                 rx=launch(toRx[0],toRx[1],custom?"/run/rx-client":"/flux-runtime/sysroot/usr/libexec/uhd/examples/rx_samples_to_file","rx",custom);
                 close(toRx[0]);
