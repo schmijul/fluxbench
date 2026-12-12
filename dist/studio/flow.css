@@ -1,0 +1,246 @@
+.flow .flow-diagram {
+  padding: 0;
+  overflow: hidden;
+}
+.flow-diagram > .row {
+  padding: 12px 18px;
+}
+.flow-zoom,
+.flow [data-delete],
+.flow-options {
+  margin-left: auto;
+}
+.flow-zoom {
+  gap: 4px;
+}
+.flow-zoom button {
+  border: 0;
+  min-width: 32px;
+  padding: 5px 9px;
+  color: var(--muted);
+}
+.flow-zoom button:not([data-fit]) {
+  font-size: 17px;
+}
+.flow-zoom [data-fit] {
+  min-width: 48px;
+}
+.flow-scroll {
+  height: 322px;
+  position: relative;
+  overflow: auto;
+  border-block: 1px solid var(--line);
+  background: radial-gradient(var(--line) 1px, transparent 1.2px) 0 0/16px 16px var(--bg);
+  overscroll-behavior: contain;
+}
+.flow-size,
+.flow-plane {
+  position: relative;
+}
+.flow-plane {
+  transform-origin: top left;
+}
+.flow-plane svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 2;
+  opacity: 0.8;
+}
+.flow-plane .lit,
+.flow-plane .preview {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+.flow-plane .preview {
+  stroke-dasharray: 6 4;
+}
+.flow-tile {
+  position: absolute;
+  width: 136px;
+  height: 72px;
+  user-select: none;
+  touch-action: none;
+}
+.flow-tile:focus-within {
+  z-index: 2;
+}
+.flow-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  padding: 10px 18px;
+  cursor: grab;
+  font-size: 14px;
+  border-radius: 12px;
+  box-shadow: 0 3px 6px #15133a08;
+  white-space: nowrap;
+}
+.flow-body small {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 12px var(--mono);
+  color: var(--muted);
+}
+.flow-body:active {
+  cursor: grabbing;
+}
+.flow-body[aria-pressed='true'] {
+  background: var(--soft);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+  color: var(--accent);
+}
+.flow-port {
+  position: absolute;
+  left: 0;
+  transform: translate(-50%, -50%);
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  background: none;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  cursor: crosshair;
+}
+.flow-port[data-port='out'] {
+  left: 100%;
+}
+.flow-port:hover:enabled {
+  background: none;
+}
+.flow-port::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--muted);
+  background: var(--panel);
+}
+.flow-port.connected::before {
+  background: var(--accent);
+  border-color: var(--panel);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.flow-port.pending::before,
+.flow-port:hover:enabled::before {
+  border-color: var(--accent);
+  background: var(--accent);
+  box-shadow: 0 0 0 5px var(--soft);
+}
+.flow-hint {
+  padding: 12px 18px;
+  font-size: 12px;
+}
+.flow-start {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+.flow aside .field {
+  min-width: 0;
+}
+.flow [data-delete] {
+  color: var(--muted);
+  padding: 6px 9px;
+}
+.flow [data-delete]:hover:enabled {
+  color: var(--bad);
+  border-color: var(--bad);
+  background: var(--panel);
+}
+.flow aside details {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.flow aside details .stack {
+  margin-top: 14px;
+}
+.flow aside p {
+  font-size: 13px;
+}
+.flow-probe canvas {
+  width: 100%;
+  height: 230px;
+  cursor: crosshair;
+}
+.flow-probe output {
+  font: 12px/1.5 var(--mono);
+}
+.flow-probe [data-power] {
+  font-size: 13px;
+}
+.flow-probe [data-result] {
+  padding-block: 36px;
+  text-align: center;
+}
+.flow-choices {
+  display: grid;
+  max-height: min(480px, 54vh);
+  overflow-y: auto;
+}
+.flow-choices button {
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px;
+}
+.flow-choices small {
+  font-size: 12px;
+  font-weight: 400;
+  text-align: right;
+}
+@media (max-width: 850px) {
+  .flow aside .flow-fields {
+    grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  }
+  .flow aside {
+    gap: 12px;
+  }
+  .flow-scroll {
+    height: 270px;
+  }
+}
+@media (max-width: 600px) {
+  .flow-options {
+    margin-left: 0;
+  }
+  .flow-diagram > .row {
+    padding: 8px 14px;
+  }
+  .flow-hint {
+    padding: 10px 14px;
+  }
+}
+.flow-size {
+  overflow: clip;
+}
+.flow [data-run] {
+  min-width: 62px;
+}
+.flow-options {
+  gap: 6px;
+}
+.flow-probe output {
+  overflow-wrap: anywhere;
+}
+.flow-fields small,
+.flow-probe [data-note] {
+  overflow-wrap: anywhere;
+}
