@@ -90,7 +90,7 @@ async function execute(request) {
       if (c.netlist !== undefined) c.parts = parseDeck(c.netlist);
       if (request.ngspice === true) {
         const { ngspice } = await import('../scripts/circuit-ngspice.mjs');
-        const result = await ngspice({ parts: c.parts });
+        const result = await ngspice(c);
         if (!result.ok) throw Error(result.error);
         return result;
       }

@@ -1,3 +1,5 @@
+import { importXML, exportXML } from './circuit-kicad.mjs';
+import { compareTraces } from './circuit-compare.mjs';
 import { kinds, parseValue, normalize, nets, modes, deck, parseDeck } from './circuit-solver.mjs';
 
 const examples = {
@@ -198,17 +200,29 @@ export const defaults = {
   start: 10,
   stop: 1e6,
   duration: 0.001,
+  waveform: 'sine',
+  frequency: 1000,
   tolerance: 5,
   hz: 1e3,
   low: 0,
   high: 5,
   ppm: 100,
   pin: 7,
+  feedback: 0,
+  lowThreshold: 1.5,
+  highThreshold: 3,
   ...preset(),
 };
 export function mount(root, api) {
   let state = structuredClone(defaults);
-  let selected, from, worker, timer, comparison, drag;
+  let selected,
+    from,
+    worker,
+    timer,
+    comparison,
+    drag,
+    browserResult,
+    nativeView = false;
   const wrapper = document.createElement('div');
   root.append(wrapper);
   wrapper.className = 'cc split';
@@ -242,23 +256,25 @@ export function mount(root, api) {
         <h3>Analysis settings</h3>
         <div data-settings class="stack"></div>
         <p>Browser solver · ideal sources, lumped components and generic semiconductors at 27 °C. Enter 1k, 2meg or 100n. Net 0 is ground.</p>
-        <button data-check>Check DC with ngspice</button><div data-checkresult hidden></div>
+        <button data-check disabled>Run with ngspice</button><div data-checkresult aria-live="polite" hidden></div>
       </section>
     </div>`;
   const $ = (name) => wrapper.querySelector('[data-' + name + ']');
   const actions = document.createElement('div');
   actions.className = 'row';
   actions.innerHTML =
-    '<input hidden type="file" accept=".cir,.net,.sp,.txt"><button>Import netlist</button><button>Export .cir</button>';
+    '<input hidden type="file" accept=".cir,.net,.sp,.txt,.xml"><button title="Open SPICE or KiCad XML">Import netlist</button><div class="row"><select aria-label="Export format"><option value="spice">SPICE · .cir</option><option value="xml">KiCad · XML</option></select><button>Export</button></div>';
   api.actions.append(actions);
-  const [file, upload, exportBtn] = actions.children;
+  const [file, upload, exportArea] = actions.children;
+  const [formatPicker, exportBtn] = exportArea.children;
   upload.onclick = () => file.click();
   file.onchange = async () => {
     try {
       const data = file.files[0];
       if (!data) return;
-      if (data.size > 16384) throw Error('Use a netlist smaller than 16 KiB.');
-      const parts = parseDeck(await data.text());
+      if (data.size > 262144) throw Error('Use a netlist up to 256 KiB for XML or 16 KiB for SPICE.');
+      const source = await data.text();
+      const parts = source.trimStart().startsWith('<') ? importXML(source) : parseDeck(source);
       if (!parts.length) throw Error('No circuit found.');
       if (!actions.isConnected) return;
       selected = parts[0].id;
@@ -271,7 +287,16 @@ export function mount(root, api) {
       file.value = '';
     }
   };
-  exportBtn.onclick = () => api.download('circuit.cir', deck(state.parts), 'text/plain');
+  exportBtn.onclick = () => {
+    try {
+      error();
+      if (formatPicker.value === 'xml')
+        api.download('circuit.xml', exportXML(state.parts), 'application/xml');
+      else api.download('circuit.cir', deck(state.parts), 'text/plain');
+    } catch (e) {
+      error(e.message);
+    }
+  };
   function error(message = '') {
     $('error').hidden = !message;
     text($('error'), message);
@@ -284,8 +309,10 @@ export function mount(root, api) {
   function save() {
     from = null;
     error();
-    api.save(structuredClone(state));
+    // render() resolves the selected probe and drive after adding/removing a part.
+    // Persist those resolved IDs as well so standalone Python runs match the UI.
     render();
+    api.save(structuredClone(state));
   }
   function draw() {
     $('board').innerHTML = drawing(state.parts, selected, from, state.probe);
@@ -379,6 +406,7 @@ export function mount(root, api) {
     state.mode = e.target.value;
     if (state.mode === 'gpio') state.duration = 3;
     if (state.mode === 'step') state.duration = 0.001;
+    if (state.mode === 'transient') state.duration = state.frequency > 0 ? 1 / state.frequency : 0.001;
     save();
   };
   $('probe').onchange = (e) => {
@@ -448,49 +476,82 @@ export function mount(root, api) {
         if (drag && (drag.x !== drag.p.x || drag.y !== drag.p.y)) save();
         drag = null;
       };
+  function setNativeView(on) {
+    nativeView = on;
+    text(
+      $('check'),
+      on ? 'Show browser result' : state.mode === 'op' ? 'Check DC with ngspice' : 'Run with ngspice',
+    );
+  }
   $('check').onclick = async () => {
     const result = $('checkresult');
+    if (nativeView) {
+      setNativeView(false);
+      result.hidden = true;
+      show(browserResult);
+      return;
+    }
     result.hidden = false;
     text(result, 'Checking local solver…');
-    comparison?.abort();
+    $('check').disabled = true;
     const c = (comparison = new AbortController());
     try {
       const reply = await fetch('/api/circuit/op', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ parts: state.parts }),
+        body: JSON.stringify(state),
         signal: c.signal,
       });
       if (!reply.ok) throw Error();
       const data = await reply.json();
       if (c.signal.aborted) return;
       if (!data.ok) return text(result, data.error);
-      const { solve } = await import('./circuit-solver.mjs');
-      if (c.signal.aborted) return;
-      const local = solve(state.parts).voltages;
-      const max = Math.max(...Object.keys(local).map((n) => Math.abs(local[n] - data.voltages[n])));
+      if (state.mode === 'op') {
+        const local = browserResult.op?.voltages;
+        const max = local
+          ? Math.max(...Object.keys(local).map((n) => Math.abs(local[n] - data.voltages[n])))
+          : null;
+        text(
+          result,
+          'ngspice · ' +
+            (max === null ? '' : 'max DC difference ' + eng(max) + ' V. ') +
+            Object.entries(data.voltages)
+              .map(([k, v]) => k + ' = ' + eng(v) + ' V')
+              .join(' · '),
+        );
+        return;
+      }
+      const delta = browserResult.points && compareTraces(browserResult.points, data.points, data.axis);
+      setNativeView(true);
+      show(data);
       text(
         result,
-        'ngspice · max DC difference ' +
-          eng(max) +
-          ' V. ' +
-          Object.entries(data.voltages)
-            .map(([k, v]) => k + ' = ' + eng(v) + ' V')
-            .join(' · '),
+        delta
+          ? 'Max difference from browser · ' +
+              eng(delta.maximum) +
+              ' ' +
+              data.unit +
+              ' over ' +
+              delta.count +
+              ' shared samples. Browser values interpolated.'
+          : 'Showing ngspice results.',
       );
     } catch {
       if (!c.signal.aborted)
-        text(result, 'Run npm start with ngspice installed and use the local URL to verify DC.');
+        text(result, 'Run npm start with ngspice installed and use the local URL to check this analysis.');
+    } finally {
+      if (!c.signal.aborted) $('check').disabled = false;
     }
   };
   const controls = {
     ac: ['start', 'stop'],
     noise: ['start', 'stop'],
     step: ['duration'],
+    transient: ['source', 'waveform', 'frequency', 'duration'],
     dc: ['source', 'low', 'high'],
     mc: ['tolerance', 'hz'],
     temp: ['ppm'],
-    gpio: ['source', 'pin', 'duration'],
+    gpio: ['source', 'pin', 'duration', 'feedback', 'lowThreshold', 'highThreshold'],
     op: [],
   };
   const labels = {
@@ -500,10 +561,15 @@ export function mount(root, api) {
     low: 'Start (V or A)',
     high: 'Stop (V or A)',
     duration: 'Duration (s)',
+    waveform: 'Drive shape',
+    frequency: 'Drive frequency (Hz)',
     tolerance: 'Uniform tolerance (±%)',
     hz: 'Test frequency (Hz)',
     ppm: 'R drift (ppm/°C)',
-    pin: 'Lab sketch pin',
+    pin: 'Lab output',
+    feedback: 'Feed probe to Lab input',
+    lowThreshold: 'Falling threshold (V)',
+    highThreshold: 'Rising threshold (V)',
   };
   function settings() {
     const area = $('settings');
@@ -511,9 +577,13 @@ export function mount(root, api) {
     const keys = controls[state.mode];
     area.hidden = !keys.length;
     for (const key of keys) {
+      if (!state.feedback && ['lowThreshold', 'highThreshold'].includes(key)) continue;
       const label = text(document.createElement('label'), labels[key]);
       label.className = 'field';
-      const el = document.createElement(['source', 'pin'].includes(key) ? 'select' : 'input');
+      const el = document.createElement(
+        ['source', 'pin', 'feedback', 'waveform'].includes(key) ? 'select' : 'input',
+      );
+      el.name = key;
       label.append(el);
       area.append(label);
       if (key === 'source') {
@@ -521,11 +591,16 @@ export function mount(root, api) {
         if (!sources.some((p) => p.id === state.source)) state.source = sources[0]?.id || '';
         for (const p of sources) option(el, p.id, p.id);
       }
-      if (key === 'pin') for (let i = 2; i <= 13; i++) option(el, i, 'D' + i);
+      if (key === 'feedback') option(el, 0, 'Off');
+      if (key === 'waveform') {
+        option(el, 'sine', 'Sine');
+        option(el, 'pulse', 'Pulse');
+      }
+      if (key === 'pin' || key === 'feedback') for (let i = 2; i <= 13; i++) option(el, i, 'D' + i);
       el.value = state[key];
       el.onchange = () => {
         try {
-          state[key] = key === 'source' ? el.value : parseValue(el.value);
+          state[key] = key === 'source' || key === 'waveform' ? el.value : parseValue(el.value);
           save();
         } catch (e) {
           error(e.message);
@@ -538,6 +613,7 @@ export function mount(root, api) {
     const area = $('result');
     area.replaceChildren();
     $('csv').disabled = !!error;
+    $('check').disabled = false;
     api.status(error ? 'Check circuit' : 'Analysis complete');
     if (error) {
       const issue = text(document.createElement('p'), error);
@@ -583,7 +659,7 @@ export function mount(root, api) {
     }
     $('csv').onclick = () =>
       api.download(
-        'circuit-' + state.mode + '.csv',
+        'circuit-' + state.mode + (nativeView ? '-ngspice' : '') + '.csv',
         rows.map((row) => row.join(',')).join('\n') + '\n',
         'text/csv',
       );
@@ -596,6 +672,9 @@ export function mount(root, api) {
   function render() {
     stop();
     $('checkresult').hidden = true;
+    $('check').hidden = ['mc', 'gpio'].includes(state.mode);
+    $('check').disabled = true;
+    setNativeView(false);
     const names = nets(state.parts);
     if (!names.includes(state.probe)) state.probe = names.at(-1) || '';
     if (!current()) selected = state.parts[0]?.id;
@@ -618,16 +697,18 @@ export function mount(root, api) {
     worker = new Worker(new URL('./circuit-worker.mjs', import.meta.url), { type: 'module' });
     timer = setTimeout(() => {
       worker.terminate();
-      show({ error: 'Analysis took too long. Reduce circuit size or simplify the sketch.' });
+      show(
+        (browserResult = { error: 'Analysis took too long. Reduce circuit size or simplify the sketch.' }),
+      );
     }, 8000);
     worker.onmessage = (e) => {
       clearTimeout(timer);
-      show(e.data);
+      show((browserResult = e.data));
       worker.terminate();
     };
     worker.onerror = () => {
       clearTimeout(timer);
-      show({ error: 'Unable to run the circuit worker. Use an HTTP server.' });
+      show((browserResult = { error: 'Unable to run the circuit worker. Use an HTTP server.' }));
     };
     worker.postMessage({ ...state, lab: state.mode === 'gpio' ? api.lab() : null });
   }
@@ -637,8 +718,9 @@ export function mount(root, api) {
     if (Object.hasOwn(modes, input?.mode)) state.mode = input.mode;
     if (typeof input?.probe === 'string') state.probe = input.probe;
     if (typeof input?.source === 'string') state.source = input.source;
+    if (['sine', 'pulse'].includes(input?.waveform)) state.waveform = input.waveform;
     for (const key of Object.keys(labels))
-      if (key !== 'source' && Number.isFinite(input?.[key])) state[key] = input[key];
+      if (!['source', 'waveform'].includes(key) && Number.isFinite(input?.[key])) state[key] = input[key];
     selected = 'R1';
     render();
   } catch (e) {

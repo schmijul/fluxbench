@@ -1,3 +1,5 @@
+import { stimulus } from './circuit-drive.mjs';
+import { expandSubcircuits } from './circuit-hierarchy.mjs';
 import { compileSketch, DEFAULT_SKETCH } from '../runtime.js';
 
 // Named nets, SI units, conventional currents from a to b. Node 0 is reference.
@@ -99,6 +101,7 @@ export function deck(parts) {
 // Deliberately parse only supported cards. Never evaluate pasted SPICE commands.
 export function parseDeck(text) {
   if (text.length > 16384) throw Error('Use a netlist smaller than 16 KiB.');
+  text = expandSubcircuits(text, parseValue);
   const parts = [],
     models = new Map();
   for (const [i, s] of text.trim().split(/\r?\n/).entries()) {
@@ -368,6 +371,7 @@ export const modes = {
   op: 'Operating point',
   ac: 'AC response',
   step: 'Step response',
+  transient: 'Sine or pulse',
   gpio: 'Lab GPIO drive',
   dc: 'DC sweep',
   noise: 'Resistor noise',
@@ -381,6 +385,8 @@ export function analyze({
   start = 10,
   stop = 1e6,
   duration = 0.001,
+  waveform,
+  frequency,
   source,
   low = 0,
   high = 5,
@@ -389,6 +395,9 @@ export function analyze({
   ppm = 100,
   sketch,
   pin = 7,
+  feedback = 0,
+  lowThreshold = 1.5,
+  highThreshold = 3,
   lab,
 }) {
   parts = normalize(parts);
@@ -428,6 +437,15 @@ export function analyze({
       throw Error('Select the voltage source driven by the Lab sketch.');
     if (!(duration > 0 && duration <= 60)) throw Error('Use a positive simulation time up to 60 s.');
     const machine = compileSketch(sketch);
+    if (feedback && (!Number.isInteger(feedback) || feedback < 2 || feedback > 13 || feedback === pin))
+      throw Error('Choose a separate input pin between D2 and D13.');
+    if (
+      feedback &&
+      !(Number.isFinite(lowThreshold) && Number.isFinite(highThreshold) && lowThreshold < highThreshold)
+    )
+      throw Error('Use a rising threshold above the falling threshold.');
+    let sensed = 0;
+    const readInput = feedback ? (input) => (input === feedback ? sensed : 0) : undefined;
     axis = 's';
     note =
       'Lab sketch ' +
@@ -436,23 +454,50 @@ export function analyze({
       pin +
       ' drives ' +
       source +
-      ' between 0 and its nominal value. One-way, sampled every 1/512 span. Inputs default LOW.';
+      ' between 0 and its nominal value. ' +
+      (feedback
+        ? 'Probe ' +
+          probe +
+          ' feeds D' +
+          feedback +
+          ' after one sample. Starts LOW, rising at ' +
+          highThreshold +
+          ' V and falling at ' +
+          lowThreshold +
+          ' V. Other inputs LOW.'
+        : 'Inputs default LOW.') +
+      ' Sample interval ' +
+      Number(((duration * 1000) / 512).toPrecision(4)) +
+      ' ms.';
     for (let i = 1; i <= 512; i++) {
-      const gpio = machine.advance(i === 1 ? 0 : (duration * 1000) / 512);
+      const gpio = machine.advance(i === 1 ? 0 : (duration * 1000) / 512, readInput);
+      if (feedback && Object.hasOwn(gpio, feedback))
+        throw Error('D' + feedback + ' is an OUTPUT. Choose an input for feedback.');
       if (!Object.hasOwn(gpio, pin))
         throw Error('Sketch must drive D' + pin + ' as an OUTPUT at every step.');
       previous = solve(
         parts.map((p) => (p.id === source ? { ...p, value: gpio[pin] * p.value } : p)),
         { dt: duration / 512, previous },
       );
-      points.push([(duration * i) / 512, previous.voltages[probe]]);
+      const voltage = previous.voltages[probe];
+      if (feedback) {
+        if (voltage >= highThreshold) sensed = 1;
+        if (voltage <= lowThreshold) sensed = 0;
+      }
+      points.push([(duration * i) / 512, voltage]);
     }
-  } else if (mode === 'step') {
+  } else if (mode === 'step' || mode === 'transient') {
+    const input = mode === 'transient' ? stimulus({ parts, source, frequency, duration, waveform }) : null;
     if (!(duration > 0)) throw Error('Use a positive step duration.');
     axis = 's';
-    note = 'All sources step from zero. Zero initial storage, 512 backward Euler steps.';
+    note =
+      (input ? input.note : 'All sources step from zero.') +
+      ' Zero initial storage, 512 backward Euler steps.';
     for (let i = 1; i <= 512; i++) {
-      previous = solve(parts, { dt: duration / 512, previous });
+      const driven = input
+        ? parts.map((p) => (p.id === source ? { ...p, value: input.valueAt((duration * i) / 512) } : p))
+        : parts;
+      previous = solve(driven, { dt: duration / 512, previous });
       points.push([(duration * i) / 512, previous.voltages[probe]]);
     }
   } else if (mode === 'mc') {
