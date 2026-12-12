@@ -41,6 +41,7 @@ struct State {
  int peer=-1;
  std::array<uint32_t,STREAM_MTU> peerPacket{};
  size_t peerOffset=0, peerSize=0;
+ bool peerStarted=false;
  ~State(){if(f)std::fclose(f);}
 };
 bool validTime(long long t) { return t>=0 && t<=MAX_TIME_NS; }
@@ -201,9 +202,12 @@ public:
   if(n==0)return 0;
   n=std::min(n,STREAM_MTU);
   if(v.peer>=0){
-   if(flags&SOAPY_SDR_HAS_TIME)return SOAPY_SDR_NOT_SUPPORTED;
+   const bool timed=flags&SOAPY_SDR_HAS_TIME;
+   if(timed && v.peerStarted)return SOAPY_SDR_NOT_SUPPORTED;
+   if(timed && (!validTime(t) || t<now))return SOAPY_SDR_TIME_ERROR;
+   const auto start=timed?t:now;
    const auto duration=SAMPLE_NS*static_cast<long long>(n);
-   if(now>MAX_TIME_NS-duration)return SOAPY_SDR_TIME_ERROR;
+   if(start>MAX_TIME_NS-duration)return SOAPY_SDR_TIME_ERROR;
    const int ready=waitPeer(v.peer,POLLOUT,timeout);
    if(ready<0)return ready;
    // The peer protocol and circuit remain SC16. Convert only at the host boundary.
@@ -220,10 +224,23 @@ public:
     }
     payload=quantized.data();
    }
-   const auto bytes=::send(v.peer,payload,n*4,MSG_DONTWAIT|MSG_NOSIGNAL);
+   // An optional leading gap has a 9-byte prefix, so its datagram can
+   // never be mistaken for an ordinary aligned SC16 payload.
+   std::array<unsigned char,9+4*STREAM_MTU> packet;
+   size_t length=n*4;
+   if(start>now){
+    packet[0]=1;
+    const auto gap=static_cast<uint64_t>(start-now);
+    for(size_t i=0;i<8;++i)packet[1+i]=static_cast<unsigned char>(gap>>(8*i));
+    std::memcpy(packet.data()+9,payload,length);
+    payload=packet.data();
+    length+=9;
+   }
+   const auto bytes=::send(v.peer,payload,length,MSG_DONTWAIT|MSG_NOSIGNAL);
    if(bytes<0 && (errno==EAGAIN || errno==EINTR))return SOAPY_SDR_TIMEOUT;
-   if(bytes!=static_cast<ssize_t>(n*4))return SOAPY_SDR_STREAM_ERROR;
-   now+=duration;
+   if(bytes!=static_cast<ssize_t>(length))return SOAPY_SDR_STREAM_ERROR;
+   v.peerStarted=true;
+   now=start+duration;
    return int(n);
   }
   if(live){
@@ -270,9 +287,23 @@ public:
    if(v.peerOffset==v.peerSize){
     const int ready=waitPeer(v.peer,POLLIN,timeout);
     if(ready<0)return ready;
-    const auto bytes=::recv(v.peer,v.peerPacket.data(),sizeof(v.peerPacket),MSG_TRUNC|MSG_DONTWAIT);
+    std::array<unsigned char,9+4*STREAM_MTU> packet;
+    auto bytes=::recv(v.peer,packet.data(),packet.size(),MSG_TRUNC|MSG_DONTWAIT);
     if(bytes==0 || (bytes<0 && (errno==EAGAIN || errno==EINTR)))return SOAPY_SDR_TIMEOUT;
-    if(bytes<0 || bytes%4 || bytes>static_cast<ssize_t>(sizeof(v.peerPacket)))return SOAPY_SDR_STREAM_ERROR;
+    if(bytes<0 || bytes>static_cast<ssize_t>(packet.size()))return SOAPY_SDR_STREAM_ERROR;
+    size_t prefix=0;
+    uint64_t gap=0;
+    if(bytes%4==1 && bytes>9 && packet[0]==1 && !v.peerStarted){
+     for(size_t i=0;i<8;++i)gap|=static_cast<uint64_t>(packet[1+i])<<(8*i);
+     prefix=9;
+    }
+    bytes-=static_cast<ssize_t>(prefix);
+    if(bytes%4 || bytes>static_cast<ssize_t>(sizeof(v.peerPacket)))return SOAPY_SDR_STREAM_ERROR;
+    const auto span=SAMPLE_NS*(bytes/4);
+    if(v.next>MAX_TIME_NS-span || gap>static_cast<uint64_t>(MAX_TIME_NS-span-v.next))return SOAPY_SDR_TIME_ERROR;
+    v.next+=static_cast<long long>(gap);
+    std::memcpy(v.peerPacket.data(),packet.data()+prefix,static_cast<size_t>(bytes));
+    v.peerStarted=true;
     v.peerOffset=0;v.peerSize=static_cast<size_t>(bytes)/4;
    }
    size_t count=std::min(n,v.peerSize-v.peerOffset);

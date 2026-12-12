@@ -242,13 +242,14 @@ device mapping, sample file, or host-writable bind. The same combined log and
 wall-clock budget applies to the whole job. A build or process failure fails
 the command; the runner stops the surviving peer if necessary.
 
-This mode supports one channel at 1 MS/s, untimed TX and continuous RX.
+This mode supports one channel at 1 MS/s, with immediate receive and an
+optional scheduled first TX block on the virtual sample clock.
 The virtual wire and RX host buffers are SC16. For either isolated pair mode,
 the TX host buffer can also be UHD `fc32` (use `stream_args_t("fc32", "sc16")`).
 FluxBench scales each normalized I/Q value by 32768, rounds half away from zero,
-and saturates to the SC16 range. Non-finite samples fail the run. This does not
-change the wire format or enable scheduled bursts.
-RX timestamps advance by received sample count. It does not emulate transport
+and saturates to the SC16 range. Non-finite samples fail the run.
+The I/Q payload remains SC16. RX timestamps advance by received sample count
+plus any initial TX delay. It does not emulate transport
 timing, burst acknowledgments, stop/restart sessions, clock synchronization,
 RF propagation, or a connection to the Workbench. A successful process exit
 means only that both selected programs exited successfully; the included RX
@@ -335,11 +336,18 @@ byte-for-byte with the graph output and reports counts and SHA-256 digests.
 The receiver may use continuous receive or immediate
 `STREAM_MODE_NUM_SAMPS_AND_DONE` for exactly the expected output length.
 A smaller capture does not pass verification; a larger request receives only
-the samples the graph produced. Scheduled TX/RX start times are not supported
-on this wired path.
+the samples the graph produced.
+
 Each virtual radio has its own sample clock: set its origin with
-`set_time_now` before streaming. Its time advances by samples accepted on TX
-or read on RX, not elapsed wall time. This does not synchronize the two radios.
+`set_time_now` before streaming. A future timestamp on the first nonempty TX
+block introduces a logical gap. Its duration is added to the receiver's own
+clock origin, not copied as an absolute TX timestamp. For example, the pinned
+Ettus `tx_waveforms` starts with a 100 ms delay; an RX clock initialized to
+125 ms reports the first sample at 225 ms. The gap adds no I/Q pairs and does
+not cause wall-clock waiting. Graph probes index the samples of the waveform
+from its first sample. A late first transmit or a later timed block is rejected;
+scheduled RX starts, repeated timed bursts, and physical synchronization
+are not supported.
 The project and source files are explicit local inputs; this is not available
 to the browser or a service for untrusted code. With no project, `run-pair`
 continues to use the direct virtual wire.
