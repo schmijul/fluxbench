@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import struct
 import subprocess
@@ -129,6 +130,66 @@ class RealProjectPair(unittest.TestCase):
         self.assertEqual(code, 0, rails)
         self.assertEqual((rails['txPairs'], rails['rxPairs']), (SAMPLES, SAMPLES))
         self.assertEqual(rails['rxSha256'], hashlib.sha256(encoded).hexdigest())
+
+    def test_scheduled_receive_arms_before_the_waveform_without_relabeling_it(self):
+        project = json.loads(FIXTURE.read_text())
+        fixtures = Path(__file__).with_name('fixtures')
+        with tempfile.TemporaryDirectory() as d:
+            tx = Path(d) / 'scheduled-tx.cpp'
+            tx_text = TX.read_text().replace(
+                '        md.end_of_burst',
+                '        md.has_time_spec = first == 0;\n'
+                '        md.time_spec = uhd::time_spec_t(.100);\n'
+                '        md.end_of_burst')
+            self.assertIn('md.has_time_spec', tx_text)
+            tx.write_text(tx_text)
+            rx = fixtures / 'peer_rx_scheduled.cpp'
+            code, scheduled = self.run_pair(project, tx=tx, rx=rx)
+            self.assertEqual(code, 0, scheduled)
+            self.assertEqual((scheduled['txPairs'], scheduled['rxPairs']), (SAMPLES, SAMPLES))
+            code, immediate = self.run_pair(project)
+            self.assertEqual(code, 0, immediate)
+            self.assertEqual(scheduled['rxSha256'], immediate['rxSha256'])
+
+            for gate, expected in (('.225', None), ('.226', 'receive'), ('.124', 'late')):
+                with self.subTest(gate=gate):
+                    changed = Path(d) / 'changed-gate.cpp'
+                    source = rx.read_text()
+                    revised = source.replace('time_spec_t(.215)', f'time_spec_t({gate})')
+                    self.assertNotEqual(source, revised)
+                    if expected == 'late':
+                        revised = revised.replace('        if (!count && md.error_code',
+                            '        if (md.error_code == uhd::rx_metadata_t::ERROR_CODE_LATE_COMMAND) return 17;\n'
+                            '        if (!count && md.error_code')
+                    changed.write_text(revised)
+                    if expected == 'late':
+                        code, outcome = cli(Path(os.environ['FLUXBENCH_UHD_RUNTIME']), 'run-pair',
+                            '--tx-source', tx, '--rx-source', changed)
+                    else:
+                        code, outcome = self.run_pair(project, tx=tx, rx=changed)
+                    if expected is None:
+                        self.assertEqual(code, 0, outcome)
+                        self.assertEqual(outcome['rxSha256'], scheduled['rxSha256'])
+                    else:
+                        self.assertEqual(code, 2, outcome)
+                        self.assertFalse(outcome['available'])
+                        if expected == 'late':
+                            self.assertIn('RX exited 17', outcome['error'])
+                        else:
+                            self.assertIn('scheduled RX must arm no later than the first signal sample',
+                                          outcome['error'])
+
+            code, stock = cli(Path(os.environ['FLUXBENCH_UHD_RUNTIME']), 'run-pair',
+                '--tx-source', tx, '--rx-source', fixtures / 'stock_rx_timed_samples.cpp')
+            self.assertEqual(code, 0, stock)
+            self.assertNotIn('Receive timeout', stock['output'])
+            packets = re.findall(r'Received packet: (\d+) samples, (\d+) full secs, ([.\d]+) frac secs',
+                                 stock['output'])
+            cursor = 100000
+            for count, seconds, fraction in packets:
+                self.assertEqual(round((int(seconds) + float(fraction)) * 1e6), cursor)
+                cursor += int(count)
+            self.assertEqual(cursor, 100000 + SAMPLES, stock)
 
     def test_unchanged_ettus_waveforms_preserves_scheduled_first_tx(self):
         project = json.loads(FIXTURE.read_text())
