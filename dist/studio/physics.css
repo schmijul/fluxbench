@@ -1,0 +1,149 @@
+.ph .ph-nav {
+  display: flex;
+  gap: 3px;
+  flex-wrap: wrap;
+  width: fit-content;
+  max-width: 100%;
+  border-radius: 12px;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+.ph-nav button {
+  padding: 8px 14px;
+  border: 0;
+  color: var(--muted);
+}
+.ph-nav button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--soft);
+}
+.ph .ph-metrics,
+.ph .ph-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 10px;
+  min-width: 0;
+}
+.ph .ph-metrics {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 18px;
+}
+.ph-metrics strong {
+  display: block;
+  font-size: clamp(18px, 1.8vw, 25px);
+  line-height: 1.35;
+  font-weight: 550;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+}
+.ph-metrics small,
+.ph-metrics span,
+.ph-title span,
+.ph-readout,
+.ph aside p {
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0;
+  font-weight: 400;
+}
+.ph canvas {
+  width: 100%;
+  min-width: 0;
+  height: 250px;
+  display: block;
+  cursor: crosshair;
+}
+.ph .ph-map,
+.ph:has([data-physics='line'][aria-pressed='true']) .ph-chart {
+  border-radius: 10px;
+  cursor: default;
+}
+.ph .ph-map {
+  height: 195px;
+}
+.ph .ph-wide {
+  grid-column: 1/-1;
+}
+.ph aside {
+  gap: 20px;
+}
+.ph form input,
+.ph form select {
+  width: 100%;
+  padding-inline: 8px;
+}
+.ph .field {
+  font-size: 12px;
+}
+.ph summary {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.ph details[open] summary {
+  margin-bottom: 5px;
+}
+.ph article p,
+.ph aside p {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.ph .ph-title {
+  justify-content: space-between;
+}
+.ph-title > span {
+  display: flex;
+  gap: 12px;
+}
+.ph-title > span span:before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: #8896ab;
+}
+.ph-title > span span + span:before {
+  background: var(--accent);
+}
+.ph-table {
+  overflow-x: auto;
+  min-width: 0;
+}
+.ph-table td,
+.ph-table th {
+  padding: 8px 5px;
+}
+.ph .ph-readout {
+  font-family: var(--mono);
+}
+.ph aside .ph-import {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.ph canvas + .ph-readout {
+  margin-top: -10px;
+}
+@media (max-width: 850px) {
+  .ph .ph-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ph .ph-nav {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+  }
+  .ph-nav button {
+    padding-inline: 4px;
+  }
+}
+
+.ph-result[aria-busy='true'] {
+  opacity: 0.48;
+  pointer-events: none;
+}
+.ph form input:invalid {
+  border-color: var(--bad);
+}
