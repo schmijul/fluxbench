@@ -1,0 +1,115 @@
+.rd fieldset {
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+.rd textarea {
+  resize: vertical;
+}
+.rd canvas {
+  display: block;
+  width: 100%;
+  height: clamp(240px, 22vw, 330px);
+  margin: 16px 0;
+}
+.rd .rd-pair,
+.rd-charts,
+.rd-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.rd-metrics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  font-size: 12px;
+  color: var(--muted);
+}
+.rd-metrics strong {
+  display: block;
+  font-weight: 580;
+  font-size: clamp(16px, 1.8vw, 22px);
+  color: var(--ink);
+  letter-spacing: -0.03em;
+}
+.rd p,
+.rd-source,
+.rd-heading span {
+  font-size: 13px;
+}
+.rd-source {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+.rd-verdict {
+  overflow-wrap: anywhere;
+}
+.rd-verdict[data-state='pass'] {
+  color: var(--good);
+}
+.rd-verdict[data-state='fail'] {
+  color: var(--bad);
+}
+.rd-verdict:before,
+.rd-key span:before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 8px;
+  background: currentColor;
+  vertical-align: middle;
+}
+.rd-verdict:before {
+  margin-bottom: 3px;
+}
+.rd-heading {
+  justify-content: space-between;
+}
+.rd-message {
+  font: 13px/1.5 var(--mono);
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.rd-message:empty,
+.rd-metrics:empty {
+  display: none;
+}
+.rd-key {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+.rd-key span:before {
+  background: var(--accent);
+  margin-bottom: 2px;
+  margin-right: 5px;
+}
+.rd-key span:nth-child(2):before {
+  background: var(--good);
+}
+.rd-key span:nth-child(3):before {
+  background: #cf9046;
+}
+.rd details .stack {
+  margin-top: 12px;
+}
+@media (max-width: 1000px) {
+  .rd-charts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 850px) {
+  .rd aside {
+    grid-row: 1;
+  }
+  .rd-metrics {
+    gap: 6px;
+  }
+  .rd-charts {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 274px), 1fr));
+  }
+}
