@@ -244,11 +244,12 @@ the command; the runner stops the surviving peer if necessary.
 
 This mode supports one channel at 1 MS/s, with immediate receive and an
 optional scheduled first TX block on the virtual sample clock.
-The virtual wire and RX host buffers are SC16. For either isolated pair mode,
-the TX host buffer can also be UHD `fc32` (use `stream_args_t("fc32", "sc16")`).
+The virtual wire carries SC16. In either isolated pair mode, TX and RX host
+buffers can be SC16 or UHD `fc32` (use `stream_args_t("fc32", "sc16")`).
 FluxBench scales each normalized I/Q value by 32768, rounds half away from zero,
 and saturates to the SC16 range. Non-finite samples fail the run.
-The I/Q payload remains SC16. RX timestamps advance by received sample count
+FC32 receive divides each signed SC16 value by 32768 exactly. The I/Q payload
+remains SC16. RX timestamps advance by received sample count
 plus any initial TX delay. It does not emulate transport
 timing, burst acknowledgments, stop/restart sessions, clock synchronization,
 RF propagation, or a connection to the Workbench. A successful process exit

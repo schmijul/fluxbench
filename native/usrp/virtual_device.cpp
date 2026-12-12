@@ -31,7 +31,7 @@ constexpr long long SAMPLE_NS = 1000;
 constexpr long long MAX_TIME_NS = 9'000'000'000'000'000LL;
 struct State {
  int dir;
- bool floatTx=false;
+ bool floatHost=false;
  std::FILE *f{};
  bool active=false, lateRx=false, finiteRx=false, endRx=false, droppingTx=false;
  size_t pos=0, remaining=0, discarded=0;
@@ -79,9 +79,9 @@ public:
  std::string getHardwareKey()const override{return peer?"FluxBench SC16 isolated peer":live?"FluxBench SC16 live loopback":"FluxBench SC16 offline endpoint";}
  std::string getDriverKey()const override{return "fluxbench";}
  size_t getNumChannels(int)const override{return 1;}
- std::vector<std::string> getStreamFormats(int d,size_t channel)const override{
+ std::vector<std::string> getStreamFormats(int,size_t channel)const override{
   if(channel!=0)return {};
-  if(peer && d==SOAPY_SDR_TX)return {"CS16","CF32"};
+  if(peer)return {"CS16","CF32"};
   return {"CS16"};
  }
  std::string getNativeStreamFormat(int,size_t,double&scale)const override{scale=32768;return "CS16";}
@@ -115,9 +115,9 @@ public:
  Stream* setupStream(int d,const std::string&fmt,const std::vector<size_t>&ch,const Kwargs&)override{
   if(d!=SOAPY_SDR_RX&&d!=SOAPY_SDR_TX)throw std::runtime_error("invalid direction");
   if(ch.size()>1||(!ch.empty()&&ch[0]!=0))throw std::runtime_error("FluxBench supports only channel 0");
-  const bool floatTx=peer && d==SOAPY_SDR_TX && fmt=="CF32";
-  if(fmt!="CS16"&&!floatTx)
-   throw std::runtime_error("FluxBench supports SC16, plus FC32 host samples on isolated TX");
+  const bool floatHost=peer && fmt=="CF32";
+  if(fmt!="CS16"&&!floatHost)
+   throw std::runtime_error("FluxBench supports SC16, plus FC32 host samples on isolated peers");
   if(peer){
    const std::lock_guard<std::mutex> guard(mutex);
    if(peerClaimed)throw std::runtime_error("One streamer per local UHD peer");
@@ -133,7 +133,7 @@ public:
       addr.sun_family!=AF_UNIX || addressSize!=sizeof(sa_family_t) ||
       ::getsockopt(descriptor,SOL_SOCKET,SO_TYPE,&type,&typeSize)!=0 || type!=SOCK_SEQPACKET)
     throw std::runtime_error("Missing unnamed local seqpacket peer");
-   auto st=std::make_unique<State>();st->dir=d;st->peer=descriptor;st->floatTx=floatTx;
+   auto st=std::make_unique<State>();st->dir=d;st->peer=descriptor;st->floatHost=floatHost;
    peerClaimed=true;
    return reinterpret_cast<Stream*>(st.release());
   }
@@ -213,7 +213,7 @@ public:
    // The peer protocol and circuit remain SC16. Convert only at the host boundary.
    const void* payload=b[0];
    std::array<int16_t,2*STREAM_MTU> quantized;
-   if(v.floatTx){
+   if(v.floatHost){
     const auto* raw=static_cast<const unsigned char*>(b[0]);
     for(size_t i=0;i<2*n;++i){
      float sample;
@@ -309,7 +309,17 @@ public:
    size_t count=std::min(n,v.peerSize-v.peerOffset);
    if(v.finiteRx)count=std::min(count,v.remaining);
    if(v.next>MAX_TIME_NS-SAMPLE_NS*static_cast<long long>(count))return SOAPY_SDR_TIME_ERROR;
-   std::memcpy(b[0],v.peerPacket.data()+v.peerOffset,count*4);
+   const auto* payload=v.peerPacket.data()+v.peerOffset;
+   if(v.floatHost){
+    const auto* raw=reinterpret_cast<const unsigned char*>(payload);
+    auto* out=static_cast<unsigned char*>(b[0]);
+    for(size_t i=0;i<2*count;++i){
+     int16_t sample;
+     std::memcpy(&sample,raw+i*sizeof(sample),sizeof(sample));
+     const float normalized=sample/32768.0f;
+     std::memcpy(out+i*sizeof(normalized),&normalized,sizeof(normalized));
+    }
+   }else std::memcpy(b[0],payload,count*4);
    flags=SOAPY_SDR_HAS_TIME;t=v.next;
    v.peerOffset+=count;v.next+=SAMPLE_NS*static_cast<long long>(count);now=v.next;
    if(v.finiteRx){
