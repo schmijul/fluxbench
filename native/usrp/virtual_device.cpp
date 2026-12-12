@@ -59,6 +59,7 @@ class Bench final:public Device{
  double freq[2]={915e6,915e6};
  mutable std::mutex mutex;
  const bool peer=std::getenv("FLUXBENCH_PAIR_ROLE")!=nullptr;
+ const bool directPair=std::getenv("FLUXBENCH_DIRECT_PAIR")!=nullptr;
  long long now=0;
  const bool live=[] {
   const char* mode=std::getenv("FLUXBENCH_LIVE_LOOPBACK");
@@ -295,8 +296,11 @@ public:
     v.lateRx=false;v.active=false;
     return SOAPY_SDR_TIME_ERROR;
    }
-   if(v.peerOffset==v.peerSize){
-    const int ready=waitPeer(v.peer,POLLIN,timeout);
+   const auto deadline=std::chrono::steady_clock::now()+
+       std::chrono::microseconds(std::clamp<long>(timeout,0,100'000));
+   long wait=timeout;
+   while(v.peerOffset==v.peerSize){
+    const int ready=waitPeer(v.peer,POLLIN,wait);
     if(ready<0)return ready;
     std::array<unsigned char,9+4*STREAM_MTU> packet;
     auto bytes=::recv(v.peer,packet.data(),packet.size(),MSG_TRUNC|MSG_DONTWAIT);
@@ -313,18 +317,27 @@ public:
     const auto span=SAMPLE_NS*(bytes/4);
     if(v.next>MAX_TIME_NS-span || gap>static_cast<uint64_t>(MAX_TIME_NS-span-v.next))return SOAPY_SDR_TIME_ERROR;
     const auto first=v.next+static_cast<long long>(gap);
-    // This first-arm contract does not truncate/relabel the transmitted burst.
-    if(v.peerRxGate>first){
+    // Workbench still verifies the entire graph, never an inferred slice.
+    if(v.peerRxGate>first && !directPair){
      v.active=false;
      v.peerStarted=true;
      // This UHD bridge treats NOT_SUPPORTED on read as a zero-sample timeout.
      throw std::runtime_error("FluxBench scheduled RX must arm no later than the first signal sample");
     }
-    v.peerRxGate=-1;
-    v.next=first;
-    std::memcpy(v.peerPacket.data(),packet.data()+prefix,static_cast<size_t>(bytes));
+    v.peerSize=static_cast<size_t>(bytes)/4;
+    v.peerOffset=v.peerRxGate<=first?0:std::min(v.peerSize,
+        static_cast<size_t>((v.peerRxGate-first+SAMPLE_NS-1)/SAMPLE_NS));
     v.peerStarted=true;
-    v.peerOffset=0;v.peerSize=static_cast<size_t>(bytes)/4;
+    v.next=first+static_cast<long long>(v.peerOffset)*SAMPLE_NS;
+    if(v.peerOffset<v.peerSize){
+     v.peerRxGate=-1;
+     std::memcpy(v.peerPacket.data(),packet.data()+prefix,static_cast<size_t>(bytes));
+     break;
+    }
+    now=v.next;
+    wait=static_cast<long>(std::chrono::duration_cast<std::chrono::microseconds>(
+        deadline-std::chrono::steady_clock::now()).count());
+    if(wait<=0 || timeout<=0)return SOAPY_SDR_TIMEOUT;
    }
    size_t count=std::min(n,v.peerSize-v.peerOffset);
    if(v.finiteRx)count=std::min(count,v.remaining);
