@@ -43,6 +43,23 @@ class RealUhdProgramPair(unittest.TestCase):
                       result["output"])
         self.assertIn("Both isolated UHD programs completed", result["output"])
 
+    def test_timed_direct_receive_skips_whole_packets_and_starts_on_sample_grid(self):
+        rx = Path(__file__).with_name('fixtures') / 'peer_rx_mid_window.cpp'
+        source = TX.read_text().replace('constexpr size_t total=14983;', 'constexpr size_t total=1613;')
+        source = source.replace('    auto tx=', '    u->set_time_now(uhd::time_spec_t(.040));\n    auto tx=')
+        source = source.replace('        md.end_of_burst',
+                                '        md.has_time_spec=i==0;\n'
+                                '        md.time_spec=uhd::time_spec_t(.140);\n'
+                                '        md.end_of_burst')
+        self.assertIn('md.has_time_spec', source)
+        with tempfile.TemporaryDirectory() as d:
+            tx = Path(d) / 'window-tx.cpp'
+            tx.write_text(source)
+            code, result = self.run_pair(tx, rx)
+        self.assertEqual(code, 0, result)
+        self.assertIn('TX sent 1613 pairs', result['output'])
+        self.assertIn('RX verified 512 exact I/Q pairs starting at index 1101', result['output'])
+
     def test_receiver_compile_error_does_not_run_either_program(self):
         with tempfile.TemporaryDirectory() as d:
             bad = Path(d) / "not compiling.cpp"
