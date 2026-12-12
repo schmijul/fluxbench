@@ -327,6 +327,11 @@ For verified receiver output, the RX program must write the raw little-endian
 SC16 samples it actually receives to `/run/rx.sc16` inside the disposable sandbox
 (create an empty file if no samples arrive). The summary compares that capture
 byte-for-byte with the graph output and reports counts and SHA-256 digests.
+The receiver may use continuous receive or immediate
+`STREAM_MODE_NUM_SAMPS_AND_DONE` for exactly the expected output length.
+A smaller capture does not pass verification; a larger request receives only
+the samples the graph produced. Scheduled TX/RX start times are not supported
+on this wired path.
 The project and source files are explicit local inputs; this is not available
 to the browser or a service for untrusted code. With no project, `run-pair`
 continues to use the direct virtual wire.

@@ -156,8 +156,12 @@ public:
   const std::lock_guard<std::mutex> guard(mutex);
   auto& v=S(s);
   if(live || peer){
-   if(n!=0 || (flags&SOAPY_SDR_HAS_TIME))return SOAPY_SDR_NOT_SUPPORTED;
+   if((flags&SOAPY_SDR_HAS_TIME) ||
+      (n!=0 && (live || v.dir!=SOAPY_SDR_RX || n>MAX_PAIRS)))return SOAPY_SDR_NOT_SUPPORTED;
    v.active=true;
+   v.finiteRx=n>0;
+   v.remaining=n;
+   v.endRx=flags&SOAPY_SDR_END_BURST;
    return 0;
   }
   if(n>MAX_PAIRS)return SOAPY_SDR_NOT_SUPPORTED;
@@ -243,11 +247,16 @@ public:
     if(bytes<0 || bytes%4 || bytes>static_cast<ssize_t>(sizeof(v.peerPacket)))return SOAPY_SDR_STREAM_ERROR;
     v.peerOffset=0;v.peerSize=static_cast<size_t>(bytes)/4;
    }
-   const size_t count=std::min(n,v.peerSize-v.peerOffset);
+   size_t count=std::min(n,v.peerSize-v.peerOffset);
+   if(v.finiteRx)count=std::min(count,v.remaining);
    if(v.next>MAX_TIME_NS-SAMPLE_NS*static_cast<long long>(count))return SOAPY_SDR_TIME_ERROR;
    std::memcpy(b[0],v.peerPacket.data()+v.peerOffset,count*4);
    flags=SOAPY_SDR_HAS_TIME;t=v.next;
    v.peerOffset+=count;v.next+=SAMPLE_NS*static_cast<long long>(count);now=v.next;
+   if(v.finiteRx){
+    v.remaining-=count;
+    if(v.remaining==0){v.active=false;if(v.endRx)flags|=SOAPY_SDR_END_BURST;}
+   }
    return int(count);
   }
   if(live){
