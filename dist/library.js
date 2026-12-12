@@ -196,7 +196,8 @@ export function mountLibrary(container, onAdd) {
 
     for (const groupName of GROUPS) {
       const groupItems = parts.filter((item) => item.category === groupName);
-      const visible = groupItems.filter((item) => item.name.toLocaleLowerCase("en").includes(query));
+      const aliases = {usrp:"sdr radio ettus",amp:"amplifier gain pa lna",rfFilter:"filter bandpass",arduino:"uno microcontroller",fpga:"hdl verilog",led:"diode light"};
+      const visible = groupItems.filter(item => [item.name, item.type, aliases[item.type]].join(" ").toLocaleLowerCase("en").includes(query));
       if (query && visible.length === 0) continue;
 
       const section = document.createElement("section");

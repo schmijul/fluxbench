@@ -158,3 +158,42 @@ main[data-view="rf-link"] > .bench-live-inputs { display: none; }
 #editor:has(.uno-firmware-controls[open]:not([hidden])) .editorbar .secondary{display:none}
 .uno-firmware-controls[open]{max-height:100%}
 .uno-firmware-controls textarea{max-height:26vh}
+
+/* Workspace navigation is shared with the analysis views. */
+#studioNav,.labHistory {display:flex;align-items:center;gap:4px}
+#studioNav a {padding:9px 12px;color:#626a7e;font-size:13px;font-weight:550;text-decoration:none;border-radius:8px;white-space:nowrap}
+#studioNav a[aria-current],#studioNav a:hover {color:#6151c8;background:#eeecff}
+#studioNav kbd {font-size:11px;border:1px solid var(--bd);padding:3px 4px;border-radius:4px;margin-left:5px}
+.labHistory {margin-left:auto;margin-right:12px}
+.labHistory button {color:#525871;font-size:20px;padding:3px 7px;border-radius:6px}
+.labHistory button:hover:enabled {background:#eeecff}
+.labHistory button:disabled {opacity:.35;cursor:default}
+.studioHint {font-size:13px}
+.studioHint a,.blink-guide a{color:#5940bc;text-underline-offset:2px}
+.project>div:first-child {min-width:0}
+#projectTitle {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+body>header {gap:12px}
+body>header .brand {font-size:21px}
+@media(max-width:970px){
+  #studioNav kbd {display:none}
+  #studioNav a {padding:8px 7px}
+}
+@media(max-width:880px){
+  body>header {height:auto;min-height:84px;flex-wrap:wrap;padding:6px 12px;gap:3px}
+  #studioNav {order:4;flex:1 0 100%;justify-content:center}
+  #studioNav a {padding:7px;flex:1;text-align:center}
+}
+@media(max-width:500px){
+  body>header .brand {font-size:0;gap:0}
+  .header-actions {margin-left:auto}
+  .labHistory {margin-right:5px}
+  .project h1 {font-size:17px}
+}
+@media(max-width:640px) {
+  /* Keep the same height for touch probes when a scope is open. */
+  body>header {height:54px;min-height:54px;flex-wrap:nowrap}
+  #studioNav {order:0;flex:0 0 auto}
+  #studioNav a:not(:last-child) {display:none}
+  #studioNav a:last-child {color:#6151c8;background:#eeecff}
+  .labHistory button {line-height:20px;padding:2px 6px}
+}

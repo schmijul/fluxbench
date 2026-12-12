@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fluxbench · Studio</title>
+    <link rel="stylesheet" href="studio/base.css" />
+    <link rel="stylesheet" href="studio/signal.css" />
+    <link rel="stylesheet" href="studio/stream.css" />
+    <link rel="stylesheet" href="studio/network.css" />
+    <link rel="stylesheet" href="studio/circuit.css" />
+  </head>
+  <body>
+    <header id="bar">
+      <div class="frame">
+        <a class="wordmark" href="index.html" title="Return to the workbench" aria-label="Fluxbench workbench"
+          ><svg viewBox="0 0 32 32" width="32" height="32">
+            <path
+              d="M4 18h6l4-10 5 17 4-13 3 6h3"
+              stroke="white"
+              fill="none"
+              stroke-width="2.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            /></svg
+          ><span>Fluxbench</span></a
+        >
+        <nav aria-label="Workspace">
+          <a href="index.html">Lab</a><a href="#circuit">Schematic</a><a href="#signal">Signal</a>
+        </nav>
+        <button id="tools" aria-haspopup="dialog">Tools <kbd>⌘ K</kbd></button>
+        <div class="toolbar">
+          <button id="undo" aria-label="Undo" title="Undo (Ctrl Z)" disabled>
+            <svg viewBox="0 0 24 24"><path d="M10 5l-6 6 6 6M4 11h10q6 0 6 8" /></svg>
+          </button>
+          <button id="redo" aria-label="Redo" title="Redo (Ctrl Shift Z)" disabled>
+            <svg viewBox="0 0 24 24"><path d="M14 5l6 6-6 6m6-6H10q-6 0-6 8" /></svg>
+          </button>
+          <button id="project" title="Project and preferences" aria-label="Project" aria-haspopup="dialog">
+            <span>Project</span><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" /></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+    <main class="frame">
+      <div id="intro">
+        <div>
+          <h1></h1>
+          <p class="muted" id="subtitle"></p>
+        </div>
+        <div class="row" id="actions"></div>
+      </div>
+      <div id="workspace"></div>
+      <footer class="row"><span id="saveState"></span><span id="status" role="status"></span></footer>
+    </main>
+    <dialog id="palette" aria-label="Tools">
+      <input type="search" aria-label="Find a tool" placeholder="Find a tool or action…" autocomplete="off" />
+      <div id="commands"></div>
+    </dialog>
+    <dialog id="files" aria-labelledby="fileTitle">
+      <div class="stack">
+        <div class="row">
+          <h2 id="fileTitle">Project</h2>
+          <button class="dismiss" aria-label="Close">×</button>
+        </div>
+        <label class="field">Project name<input id="name" maxlength="128" required /></label>
+        <button id="export" class="primary">Export studio project</button>
+        <button id="import">Open project…</button>
+        <button id="example">Load 915 MHz filter example</button>
+        <input id="pick" type="file" accept=".json" hidden />
+        <p class="muted">
+          Includes lab wiring and tool settings. Keep external recordings separately. Opening a project
+          replaces all views. Undo restores the previous project.
+        </p>
+        <label class="field"
+          >Studio appearance<select id="theme">
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+            <option value="system">System</option>
+          </select></label
+        >
+        <button id="reset">Reset current tool</button>
+        <p role="alert" id="problem" hidden></p>
+      </div>
+    </dialog>
+    <script type="module" src="studio/main.mjs"></script>
+  </body>
+</html>

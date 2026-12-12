@@ -8,6 +8,12 @@ Your sketch is running, but the LED stays dark. Is it the code or the wiring? In
 
 <img src="docs/screenshots/workbench-blink-diagnosis.gif" alt="FluxBench Workbench: D13 is HIGH while the LED is off, then reconnecting ground makes the LED follow D13." width="800">
 
+## Try the OFDM lab
+
+Choose **Signal → Project → Load 915 MHz filter example**. Under **Experiments → Use Lab wiring**, run through the receiver. Pin the run, double the sample rate and repeat. The outer bins move beyond the filter passband. [Follow the experiment](docs/studio.md) or [use the Python SDK](docs/studio-python.md).
+
+**Schematic** opens the circuit editor. **Tools** includes the I/Q explorer, network analyzer and SDR comparison. Use **Project → Export studio project** in any of these views to save the complete experiment.
+
 ## Run your first experiment
 
 From the repository root, serve the workbench with Python 3:

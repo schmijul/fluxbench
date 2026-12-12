@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { createUnoWorkbenchHandler } from '../native/sil/uno-workbench-routes.mjs';
+import { ngspice } from './circuit-ngspice.mjs';
 import { createServer } from 'node:http';
 import { readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
@@ -91,7 +92,7 @@ export async function startFpgaServer({
       if (req.method === 'GET' && pathname === '/api/fpga/status') {
         return json(res, 200, await status({ verilatorPath }));
       }
-      if (req.method === 'POST' && pathname === '/api/fpga/simulate') {
+      if (req.method === 'POST' && ['/api/fpga/simulate', '/api/circuit/op'].includes(pathname)) {
         if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) {
           return problem(res, 415, 'Send an application/json simulation request.');
         }
@@ -102,6 +103,7 @@ export async function startFpgaServer({
           res.setHeader('Connection', 'close');
           return problem(res, 413, 'Simulation request exceeds 512 KiB.');
         }
+        if (pathname === '/api/circuit/op') return json(res, 200, await ngspice(request));
         if (activeRun) return problem(res, 409, 'Wait for the active HDL simulation to finish or cancel it.');
         const controller = new AbortController();
         activeRun = controller;

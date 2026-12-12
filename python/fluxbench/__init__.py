@@ -165,7 +165,7 @@ def verify_suite(
                     repo_root=repo_root, node=node, timeout=timeout)
 
 
-def _read_project(project_path_or_dict: str | os.PathLike[str] | Mapping[str, Any]) -> dict[str, Any]:
+def _read_project(project_path_or_dict: str | os.PathLike[str] | Mapping[str, Any], *, limit: int = _MAX_PROJECT_BYTES) -> dict[str, Any]:
     if isinstance(project_path_or_dict, Mapping):
         project = dict(project_path_or_dict)
     elif isinstance(project_path_or_dict, (str, os.PathLike)):
@@ -173,12 +173,12 @@ def _read_project(project_path_or_dict: str | os.PathLike[str] | Mapping[str, An
         try:
             if not path.is_file():
                 raise ValueError("project must be a readable JSON file")
-            if path.stat().st_size > _MAX_PROJECT_BYTES:
-                raise ValueError("project exceeds 5000000 bytes")
+            if path.stat().st_size > limit:
+                raise ValueError(f"project exceeds {limit} bytes")
             with path.open("rb") as stream:
-                raw = stream.read(_MAX_PROJECT_BYTES + 1)
-            if len(raw) > _MAX_PROJECT_BYTES:
-                raise ValueError("project exceeds 5000000 bytes")
+                raw = stream.read(limit + 1)
+            if len(raw) > limit:
+                raise ValueError(f"project exceeds {limit} bytes")
             project = json.loads(raw.decode("utf-8-sig"))
         except (OSError, UnicodeError, json.JSONDecodeError, RecursionError) as exc:
             raise ValueError("project must be a readable JSON file") from exc
@@ -416,3 +416,18 @@ def _rf_power_request(
         return json.loads(completed.stdout)
     except ValueError as exc:
         raise FluxBenchError("FluxBench RF power bridge returned invalid JSON") from exc
+
+
+from .studio import (run_ofdm, sweep_ofdm, run_fpga_iq, run_circuit, read_iq,
+                     write_iq, compare_capture, compare_hardware, run_network, run_stream)
+
+__all__ += ["run_ofdm", "sweep_ofdm", "run_fpga_iq", "run_circuit", "read_iq",
+            "write_iq", "compare_capture", "compare_hardware", "run_network", "run_stream"]
+
+from .arrays import run_mimo, steering_vector, beamform, fit_predistorter, predistort
+
+__all__ += ["run_mimo", "steering_vector", "beamform", "fit_predistorter", "predistort"]
+
+from .instruments import Recording, acquire_soapy, acquire_uhd, read_meter
+
+__all__ += ["Recording", "acquire_soapy", "acquire_uhd", "read_meter"]

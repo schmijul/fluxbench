@@ -21,11 +21,12 @@ const paths={
  help:'<circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 0 1 6 0c0 2-3 2-3 5m0 2v.1"/>',save:'<path d="M4 3h13l4 4v14H3V3zm3 0v7h9V3M7 21v-7h10v7"/>',play:'<path d="m7 4 13 8-13 8Z" fill="currentColor" stroke="none"/>',stop:'<rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/>',folder:'<path d="M3 6h7l2 3h9v11H3z"/>',cube:'<path d="m12 2 9 5v10l-9 5-9-5V7zm0 10 9-5m-9 5L3 7m9 5v10"/>',code:'<path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/>',cursor:'<path d="m5 3 14 11-7 1-3 6z"/>',cable:'<circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="6" r="2.5"/><path d="M5 15v-4q0-5 5-5h6"/>',orbit:'<ellipse cx="12" cy="12" rx="11" ry="5" transform="rotate(-28 12 12)"/><circle cx="12" cy="12" r="2"/>',fit:'<path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/>',wave:'<path d="M1 12h5l3-7 4 14 3-9 2 2h5"/>',chevron:'<path d="m6 9 6 6 6-6"/>',library:'<path d="M3 4h4v16H3zm7 0h4v16h-4zm6 1 4-1 3 15-4 1z"/>'};
 function icons(){document.querySelectorAll('i[data-icon]').forEach(i=>{if(paths[i.dataset.icon])i.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paths[i.dataset.icon]+'</svg>'})}
 const escapeHTML=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const storageKey='fluxbench.studio.1';
+import {legacyKey as storageKey,restore} from './studio/project.mjs';
+import {mountHistory} from './studio/lab.mjs';
 const blankProject = () => ({name:'Untitled bench', parts:[], wires:[], scripts:{}, selected:null});
 const rfProject = () => ({...demo(), name:'RF Control'});
 let state=blankProject();
-try{const saved=JSON.parse(localStorage.getItem(storageKey));if(saved&&Array.isArray(saved.parts)&&saved.parts.every(p=>catalog[p.type])&&Array.isArray(saved.wires))state=saved}catch{}
+try{const saved=restore(localStorage).lab;if(saved&&Array.isArray(saved.parts)&&saved.parts.every(p=>catalog[p.type])&&Array.isArray(saved.wires))state=saved}catch{}
 // Starter component IDs identify legacy unnamed RF autosaves even after moving or rewiring them.
 if (!state.name && demo().parts.every(expected => state.parts.some(p => p.id === expected.id && p.type === expected.type))) {
   state.name = 'RF Control';
@@ -43,6 +44,7 @@ const boards=()=>state.parts.filter(p=>['arduino','esp32'].includes(p.type));
 let scripts=state.scripts||(state.scripts={});
 const fpgaOutputs = {};
 let fpgaPanel;
+let trackProject;
 let savedSignature = projectSignature();
 let fitOnWorkbench = false;
 let nextId = 0;
@@ -185,6 +187,7 @@ function paint(){
   scene.render({...state,active:result.active,measurements:measurements.points()});
 }
 function refresh(){
+  trackProject?.();
   result = solve(effectiveState(), circuitOutputs());
   paint();
   $('projectTitle').textContent = state.name || 'Untitled bench';
@@ -619,3 +622,18 @@ mountProjectFiles({
 
 if (window.location.hash === '#breadboard') setView('breadboard');
 if (window.location.hash === '#rf-link') setView('rf-link');
+
+$('studioNav').querySelector('[href="#lab"]').onclick = e => {
+  e.preventDefault();
+  setView('workbench');
+};
+trackProject = mountHistory({
+  snapshot:projectSignature,
+  open(project){
+    const baseline=savedSignature;
+    replaceProject(project);
+    savedSignature=baseline;
+  },
+  search(){setLibrary(true);$('library').querySelector('input').focus()},
+  note
+});

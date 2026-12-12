@@ -5,8 +5,14 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "fluxbench-local"
 version = "0.1.0"
-description = "Local Python integration for the FluxBench breadboard"
+description = "Local Python integration for FluxBench Studio and Workbench"
 requires-python = ">=3.9"
 
 [tool.setuptools]
 packages = ["fluxbench"]
+
+[project.optional-dependencies]
+arrays = ["numpy>=1.23"]
+
+[project.scripts]
+fluxbench-studio = "fluxbench.__main__:main"

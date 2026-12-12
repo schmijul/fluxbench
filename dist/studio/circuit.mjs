@@ -1,0 +1,727 @@
+import { kinds, parseValue, normalize, nets, modes, deck, parseDeck } from './circuit-solver.mjs';
+
+const examples = {
+  npn: ['NPN common emitter', 'V1 in 0 5\nR1 in out 1k\nV2 base 0 0.65', 'op'],
+  mos: ['NMOS load', 'V1 in 0 5\nR1 in out 1k\nV2 gate 0 1.5', 'op'],
+  rc: ['RC low-pass', 'V1 in 0 1\nR1 in out 1k\nC1 out 0 100n', 'ac'],
+  hp: ['RC high-pass', 'V1 in 0 1\nC1 in out 100n\nR1 out 0 1k', 'ac'],
+  divider: ['Voltage divider', 'V1 in 0 5\nR1 in out 10k\nR2 out 0 10k', 'op'],
+  led: ['LED bias', 'V1 in 0 5\nR1 in out 330\nC1 out 0 1n', 'op'],
+  rlc: ['RLC low-pass', 'V1 in 0 1\nR1 in mid 12\nL1 mid out 1m\nC1 out 0 100n', 'ac'],
+};
+function preset(name = 'rc') {
+  const [, src, mode] = examples[name];
+  const parts = parseDeck(src);
+  if (name === 'led') Object.assign(parts[2], { id: 'D1', value: 2 });
+  parts.forEach((p, i) => {
+    const up = i === 0 || i === parts.length - 1;
+    Object.assign(p, { x: 100 + (420 * i) / (parts.length - 1), y: up ? 134 : 84, vertical: up });
+  });
+  if (name === 'npn' || name === 'mos') {
+    const npn = name === 'npn';
+    parts[2].x = 260;
+    parts[2].y = 254;
+    parts.push({
+      id: npn ? 'Q1' : 'M1',
+      a: 'out',
+      b: '0',
+      c: npn ? 'base' : 'gate',
+      value: npn ? 100 : 1,
+      x: 520,
+      y: 204,
+      vertical: true,
+    });
+  }
+  return { parts, probe: 'out', mode };
+}
+const symbols = {
+  E: 'M-50 0H-22L0 19L22 0L0 -19L-22 0M22 0H50M-12 0h8M-8 -4v8M8 -4v8M-16 50V26H-8M-12 22v8M16 50V26H8',
+  Q: 'M-50 0H-24L-7 12M-14 12H14M7 12L24 0H50M16 1L24 0L20 7M0 12V50',
+  M: 'M-50 0H-14V10M-19 10H19M-17 16H17M14 10V0H50M0 16V50',
+  R: 'M-50 0H-27l4 -8 9 16 9 -16 10 16 9 -16 9 16 4 -8H50',
+  C: 'M-50 0H-5M-5 -16v32M5 -16v32M5 0H50',
+  L: 'M-50 0H-28a7 9 0 0 1 14 0a7 9 0 0 1 14 0a7 9 0 0 1 14 0a7 9 0 0 1 14 0H50',
+  V: 'M-50 0H-20A20 20 0 1 0 20 0A20 20 0 1 0 -20 0M20 0H50M-13 0h10M-8 -5v10M8 -5v10',
+  I: 'M-50 0H-20A20 20 0 1 0 20 0A20 20 0 1 0 -20 0M20 0H50M-10 0H10L3 -6M10 0L3 6',
+  D: 'M-50 0H-11V-14L11 0L-11 14V0M11 -14V14M11 0H50',
+};
+const text = (el, v) => {
+  el.textContent = v;
+  return el;
+};
+const option = (el, value, label) => el.add(new Option(label, value));
+const format = (n) => Number(n.toPrecision(4)).toString();
+function eng(n) {
+  if (n === 0) return '0';
+  const i = Math.min(4, Math.max(-5, Math.floor(Math.log10(Math.abs(+n.toPrecision(4))) / 3)));
+  return format(n / 10 ** (3 * i)) + ['f', 'p', 'n', 'µ', 'm', '', 'k', 'meg', 'G', 'T'][i + 5];
+}
+function terminal(p, key) {
+  if (key === 'c' || key === 'd') {
+    const shift = p.d ? (key === 'c' ? -16 : 16) : 0;
+    return {
+      x: p.x + (p.vertical ? -50 : shift),
+      y: p.y + (p.vertical ? shift : 50),
+      key,
+      id: p.id,
+      net: p[key],
+    };
+  }
+  const shift = key === 'a' ? -50 : 50;
+  return { x: p.x + (p.vertical ? 0 : shift), y: p.y + (p.vertical ? shift : 0), key, id: p.id, net: p[key] };
+}
+// Only normalized identifiers, enumerated kinds and bounded numbers reach SVG.
+function drawing(parts, selected, from, probe) {
+  const points = parts.flatMap((p) => ['a', 'b', 'c', 'd'].filter((k) => p[k]).map((k) => terminal(p, k)));
+  const width = Math.max(620, ...parts.map((p) => p.x + 155)),
+    height = Math.max(260, ...parts.map((p) => p.y + 120));
+  let wires = '',
+    devices = '',
+    pins = '';
+  for (const name of new Set(points.map((p) => p.net))) {
+    const group = points.filter((p) => p.net === name);
+    const connected = [group[0]],
+      other = group.slice(1);
+    while (other.length) {
+      let best = Infinity,
+        src,
+        dst;
+      for (const s of connected)
+        for (const d of other) {
+          const dist = Math.abs(s.x - d.x) + Math.abs(s.y - d.y);
+          if (dist < best) {
+            src = s;
+            dst = d;
+            best = dist;
+          }
+        }
+      connected.push(dst);
+      other.splice(other.indexOf(dst), 1);
+      const mid = (src.x + dst.x) / 2;
+      wires +=
+        '<path class="' +
+        (name === probe ? 'cc-active' : '') +
+        '" d="M' +
+        src.x +
+        ' ' +
+        src.y +
+        'H' +
+        mid +
+        'V' +
+        dst.y +
+        'H' +
+        dst.x +
+        '"/>';
+    }
+    const p = group[0];
+    if (name === '0') wires += '<path d="M' + p.x + ' ' + p.y + 'v18h-14h28m-23 5h18m-13 5h8"/>';
+  }
+  for (const p of parts) {
+    const t = p.id[0],
+      x = p.vertical ? 32 : 0,
+      y = p.vertical ? -3 : -36;
+    devices +=
+      '<g class="cc-device ' +
+      (selected === p.id ? 'cc-active' : '') +
+      '" tabindex="0" role="button" aria-label="Edit ' +
+      p.id +
+      '" data-id="' +
+      p.id +
+      '" transform="translate(' +
+      p.x +
+      ' ' +
+      p.y +
+      ')">' +
+      '<g transform="rotate(' +
+      (p.vertical ? 90 : 0) +
+      ')"><rect x="-38" y="-28" width="76" height="56" rx="8"/><path d="' +
+      symbols[t] +
+      '"/></g>' +
+      '<text text-anchor="' +
+      (p.vertical ? 'start' : 'middle') +
+      '" x="' +
+      x +
+      '" y="' +
+      y +
+      '">' +
+      p.id +
+      '<tspan x="' +
+      x +
+      '" dy="18">' +
+      eng(p.value) +
+      ' ' +
+      kinds[t][1].split(' ')[0] +
+      '</tspan></text></g>';
+  }
+  for (const p of points) {
+    pins +=
+      '<g transform="translate(' +
+      p.x +
+      ' ' +
+      p.y +
+      ')" class="cc-pin ' +
+      (p.net === probe ? 'cc-active' : '') +
+      '" tabindex="0" role="button" aria-label="' +
+      p.id +
+      ' ' +
+      p.key +
+      ' net ' +
+      p.net +
+      '" data-id="' +
+      p.id +
+      '" data-pin="' +
+      p.key +
+      '"><circle r="13" fill="transparent" stroke="none"/><circle r="' +
+      (from?.id === p.id && from.key === p.key ? 8 : 4) +
+      '"/><text text-anchor="middle" y="-12">' +
+      p.net +
+      '</text></g>';
+  }
+  return (
+    '<svg viewBox="0 0 ' +
+    width +
+    ' ' +
+    height +
+    '" style="max-width:' +
+    width * 1.25 +
+    'px;min-width:' +
+    (width <= 680 ? 0 : width * 0.78) +
+    'px">' +
+    wires +
+    devices +
+    pins +
+    '</svg>'
+  );
+}
+
+export const defaults = {
+  start: 10,
+  stop: 1e6,
+  duration: 0.001,
+  tolerance: 5,
+  hz: 1e3,
+  low: 0,
+  high: 5,
+  ppm: 100,
+  pin: 7,
+  ...preset(),
+};
+export function mount(root, api) {
+  let state = structuredClone(defaults);
+  let selected, from, worker, timer, comparison, drag;
+  const wrapper = document.createElement('div');
+  root.append(wrapper);
+  wrapper.className = 'cc split';
+  wrapper.innerHTML = `
+    <div class="stack cc-column">
+      <section class="card cc-diagram">
+        <div class="row"><select aria-label="Component type" data-part></select><button data-add>+ Add</button>
+          <span class="cc-spacer"></span><select data-example aria-label="Load example"><option value="">Examples</option></select></div>
+        <div class="cc-board" data-board></div>
+        <div class="cc-hint" data-tip></div>
+      </section>
+      <section class="card">
+        <div class="row"><select data-mode aria-label="Analysis"></select><span class="cc-spacer"></span><label>Probe <select data-probe aria-label="Measurement net"></select></label><button data-csv>CSV</button></div>
+        <div data-result class="cc-result"></div>
+      </section>
+    </div>
+    <div class="stack cc-column">
+      <section class="card stack">
+        <div class="row"><h3>Component</h3><span class="cc-spacer"></span><select data-current aria-label="Selected component"></select></div>
+        <div data-edit class="stack">
+          <label class="field"><span data-unit></span><input data-value autocomplete="off"></label>
+          <div class="cc-pair"><label class="field">From<input data-a list="cc-nets" maxlength="14"></label><label class="field">To<input data-b list="cc-nets" maxlength="14"></label></div>
+          <div class="cc-pair" data-controls><label class="field"><span data-ctitle></span><input data-c list="cc-nets" maxlength="14"></label><label class="field">Control −<input data-d list="cc-nets" maxlength="14"></label></div>
+          <datalist id="cc-nets"></datalist>
+          <p data-partnote></p>
+          <div class="row"><button data-rotate>Rotate</button><button data-delete>Remove</button></div>
+        </div>
+        <p data-error role="alert" hidden></p>
+      </section>
+      <section class="card stack">
+        <h3>Analysis settings</h3>
+        <div data-settings class="stack"></div>
+        <p>Browser solver · ideal sources, lumped components and generic semiconductors at 27 °C. Enter 1k, 2meg or 100n. Net 0 is ground.</p>
+        <button data-check>Check DC with ngspice</button><div data-checkresult hidden></div>
+      </section>
+    </div>`;
+  const $ = (name) => wrapper.querySelector('[data-' + name + ']');
+  const actions = document.createElement('div');
+  actions.className = 'row';
+  actions.innerHTML =
+    '<input hidden type="file" accept=".cir,.net,.sp,.txt"><button>Import netlist</button><button>Export .cir</button>';
+  api.actions.append(actions);
+  const [file, upload, exportBtn] = actions.children;
+  upload.onclick = () => file.click();
+  file.onchange = async () => {
+    try {
+      const data = file.files[0];
+      if (!data) return;
+      if (data.size > 16384) throw Error('Use a netlist smaller than 16 KiB.');
+      const parts = parseDeck(await data.text());
+      if (!parts.length) throw Error('No circuit found.');
+      if (!actions.isConnected) return;
+      selected = parts[0].id;
+      state.parts = parts;
+      state.mode = 'op';
+      save();
+    } catch (e) {
+      error(e.message);
+    } finally {
+      file.value = '';
+    }
+  };
+  exportBtn.onclick = () => api.download('circuit.cir', deck(state.parts), 'text/plain');
+  function error(message = '') {
+    $('error').hidden = !message;
+    text($('error'), message);
+  }
+  for (const [k, [name]] of Object.entries(kinds)) option($('part'), k, name);
+  $('part').value = 'R';
+  for (const [k, [name]] of Object.entries(examples)) option($('example'), k, name);
+  for (const [k, name] of Object.entries(modes)) option($('mode'), k, name);
+  const current = () => state.parts.find((p) => p.id === selected);
+  function save() {
+    from = null;
+    error();
+    api.save(structuredClone(state));
+    render();
+  }
+  function draw() {
+    $('board').innerHTML = drawing(state.parts, selected, from, state.probe);
+    text(
+      $('tip'),
+      from
+        ? 'Choose another terminal to move it to net ' + from.net + ', or click the first again to cancel.'
+        : 'Drag a part to move it. Select a terminal to probe, then another to connect. Only matching labels share a net.',
+    );
+  }
+  function edit() {
+    const p = current();
+    $('current').value = selected || '';
+    $('edit').hidden = !p;
+    if (!p) return;
+    text($('unit'), kinds[p.id[0]].slice(0, 2).join(' · '));
+    const kind = p.id[0];
+    const notes = {
+      D: 'From anode to cathode. Enter forward voltage at 10 mA, n = 2.',
+      Q: 'Collector → emitter. Ebers–Moll, saturation current 10 fA, reverse gain 1. No parasitics.',
+      M: 'Drain → source. Square law, K = 10 mA/V². Vds ≥ 0 only, no body diode.',
+      E: 'Ideal voltage-controlled voltage source. Output = gain × differential input. No supply or bandwidth limits.',
+    };
+    text(
+      $('partnote'),
+      notes[kind] || 'The first terminal is on the left or top. Use a new name to split a net.',
+    );
+    $('controls').hidden = !p.c;
+    $('d').parentNode.hidden = !p.d;
+    text($('ctitle'), kind === 'Q' ? 'Base' : kind === 'M' ? 'Gate' : 'Control +');
+    for (const k of ['a', 'b', 'c', 'd', 'value']) {
+      const el = $(k);
+      el.value = p[k] ?? '';
+      el.onchange = () => {
+        try {
+          const next = normalize([{ ...p, [k]: el.value.trim() }])[0];
+          Object.assign(p, next);
+          save();
+        } catch (e) {
+          error(e.message);
+          el.value = p[k];
+        }
+      };
+    }
+  }
+  $('example').onchange = (e) => {
+    if (!e.target.value) return;
+    Object.assign(state, preset(e.target.value), { start: 10, stop: 1e6 });
+    selected = 'R1';
+    e.target.value = '';
+    save();
+  };
+  $('add').onclick = () => {
+    if (state.parts.length >= 32) return error('Use up to 32 parts.');
+    const k = $('part').value;
+    let i = 1;
+    while (state.parts.some((p) => p.id === k + i)) i++;
+    selected = k + i;
+    const [part] = normalize([
+      { id: selected, a: 'n' + selected.toLowerCase(), b: '0', c: 'in', d: '0', value: kinds[k][2] },
+    ]);
+    for (let m = 0; m < 36; m++) {
+      part.x = 100 + (m % 4) * 140;
+      part.y = 300 + Math.floor(m / 4) * 170;
+      if (!state.parts.some((p) => Math.abs(p.x - part.x) < 125 && Math.abs(p.y - part.y) < 140)) break;
+    }
+    state.parts.push(part);
+    save();
+    $('board')
+      .querySelector('[data-id="' + selected + '"]')
+      ?.scrollIntoView({ block: 'nearest' });
+    $('a').focus({ preventScroll: true });
+    $('a').select();
+  };
+  $('rotate').onclick = () => {
+    current().vertical = !current().vertical;
+    save();
+  };
+  $('delete').onclick = () => {
+    state.parts = state.parts.filter((p) => p.id !== selected);
+    selected = null;
+    save();
+  };
+  $('current').onchange = (e) => {
+    selected = e.target.value;
+    from = null;
+    edit();
+    draw();
+  };
+  $('mode').onchange = (e) => {
+    state.mode = e.target.value;
+    if (state.mode === 'gpio') state.duration = 3;
+    if (state.mode === 'step') state.duration = 0.001;
+    save();
+  };
+  $('probe').onchange = (e) => {
+    state.probe = e.target.value;
+    save();
+  };
+  function activate(el) {
+    const part = state.parts.find((p) => p.id === el.dataset.id);
+    const key = el.dataset.pin;
+    if (!key) {
+      selected = part.id;
+      from = null;
+      edit();
+      draw();
+      return;
+    }
+    if (from) {
+      if (part[key] !== from.net) {
+        part[key] = from.net;
+        save();
+      } else {
+        from = null;
+        draw();
+      }
+      return;
+    }
+    from = terminal(part, key);
+    if (from.net !== '0' && from.net !== state.probe) {
+      state.probe = from.net;
+      api.save(structuredClone(state));
+      render();
+    } else draw();
+  }
+  const board = $('board');
+  board.onkeydown = (e) => {
+    const el = e.target.closest('[data-id]');
+    if (e.key === 'Escape') {
+      from = null;
+      draw();
+    }
+    if (el && ['Enter', ' '].includes(e.key)) {
+      e.preventDefault();
+      activate(el);
+    }
+  };
+  board.onpointerdown = (e) => {
+    const el = e.target.closest('[data-id]');
+    if (!el || e.button !== 0) return;
+    if (el.dataset.pin) return activate(el);
+    const p = state.parts.find((p) => p.id === el.dataset.id);
+    board.setPointerCapture(e.pointerId);
+    drag = { p, x: p.x, y: p.y, startX: e.clientX, startY: e.clientY, scale: el.getScreenCTM().a };
+    activate(el);
+  };
+  board.onpointermove = (e) => {
+    if (!drag) return;
+    const snap = (num) => Math.min(1500, Math.max(60, Math.round(num / 10) * 10));
+    if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 4) return;
+    drag.p.x = snap(drag.x + (e.clientX - drag.startX) / drag.scale);
+    drag.p.y = snap(drag.y + (e.clientY - drag.startY) / drag.scale);
+    draw();
+  };
+  board.onlostpointercapture =
+    board.onpointerup =
+    board.onpointercancel =
+      () => {
+        if (drag && (drag.x !== drag.p.x || drag.y !== drag.p.y)) save();
+        drag = null;
+      };
+  $('check').onclick = async () => {
+    const result = $('checkresult');
+    result.hidden = false;
+    text(result, 'Checking local solver…');
+    comparison?.abort();
+    const c = (comparison = new AbortController());
+    try {
+      const reply = await fetch('/api/circuit/op', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ parts: state.parts }),
+        signal: c.signal,
+      });
+      if (!reply.ok) throw Error();
+      const data = await reply.json();
+      if (c.signal.aborted) return;
+      if (!data.ok) return text(result, data.error);
+      const { solve } = await import('./circuit-solver.mjs');
+      if (c.signal.aborted) return;
+      const local = solve(state.parts).voltages;
+      const max = Math.max(...Object.keys(local).map((n) => Math.abs(local[n] - data.voltages[n])));
+      text(
+        result,
+        'ngspice · max DC difference ' +
+          eng(max) +
+          ' V. ' +
+          Object.entries(data.voltages)
+            .map(([k, v]) => k + ' = ' + eng(v) + ' V')
+            .join(' · '),
+      );
+    } catch {
+      if (!c.signal.aborted)
+        text(result, 'Run npm start with ngspice installed and use the local URL to verify DC.');
+    }
+  };
+  const controls = {
+    ac: ['start', 'stop'],
+    noise: ['start', 'stop'],
+    step: ['duration'],
+    dc: ['source', 'low', 'high'],
+    mc: ['tolerance', 'hz'],
+    temp: ['ppm'],
+    gpio: ['source', 'pin', 'duration'],
+    op: [],
+  };
+  const labels = {
+    start: 'Start (Hz)',
+    stop: 'Stop (Hz)',
+    source: 'Source',
+    low: 'Start (V or A)',
+    high: 'Stop (V or A)',
+    duration: 'Duration (s)',
+    tolerance: 'Uniform tolerance (±%)',
+    hz: 'Test frequency (Hz)',
+    ppm: 'R drift (ppm/°C)',
+    pin: 'Lab sketch pin',
+  };
+  function settings() {
+    const area = $('settings');
+    area.replaceChildren();
+    const keys = controls[state.mode];
+    area.hidden = !keys.length;
+    for (const key of keys) {
+      const label = text(document.createElement('label'), labels[key]);
+      label.className = 'field';
+      const el = document.createElement(['source', 'pin'].includes(key) ? 'select' : 'input');
+      label.append(el);
+      area.append(label);
+      if (key === 'source') {
+        const sources = state.parts.filter((p) => (state.mode === 'gpio' ? 'V' : 'VI').includes(p.id[0]));
+        if (!sources.some((p) => p.id === state.source)) state.source = sources[0]?.id || '';
+        for (const p of sources) option(el, p.id, p.id);
+      }
+      if (key === 'pin') for (let i = 2; i <= 13; i++) option(el, i, 'D' + i);
+      el.value = state[key];
+      el.onchange = () => {
+        try {
+          state[key] = key === 'source' ? el.value : parseValue(el.value);
+          save();
+        } catch (e) {
+          error(e.message);
+          el.value = state[key];
+        }
+      };
+    }
+  }
+  function show({ axis, unit, note, points, op, error }) {
+    const area = $('result');
+    area.replaceChildren();
+    $('csv').disabled = !!error;
+    api.status(error ? 'Check circuit' : 'Analysis complete');
+    if (error) {
+      const issue = text(document.createElement('p'), error);
+      issue.className = 'error';
+      area.append(issue);
+      return;
+    }
+    const rows = [];
+    if (op) {
+      area.append(
+        text(
+          document.createElement('h3'),
+          Object.entries(op.voltages)
+            .map(([id, v]) => id + ' · ' + eng(v) + ' V')
+            .join('    '),
+        ),
+      );
+      const table = document.createElement('table');
+      table.innerHTML = '<thead><tr><th>Part</th><th>Drop</th><th>Current</th><th>Power</th></tr></thead>';
+      rows.push(['part', 'drop_V', 'current_A', 'power_W']);
+      const body = table.createTBody();
+      for (const { id, b, c } of state.parts) {
+        const v = op.drops[id],
+          i = op.currents[id];
+        const pinPower = (op.baseCurrents[id] || 0) * ((op.voltages[c] || 0) - (op.voltages[b] || 0));
+        const power = v * i + pinPower;
+        rows.push([id, v, i, power]);
+        const row = body.insertRow();
+        for (const s of [id, eng(v) + ' V', eng(i) + ' A', eng(power) + ' W']) text(row.insertCell(), s);
+      }
+      area.append(
+        table,
+        text(
+          document.createElement('p'),
+          'Signed from first to second pin. Negative power means delivered to the circuit. NPN current is collector current. Power includes base drive.',
+        ),
+      );
+      for (const [id, v] of Object.entries(op.voltages)) rows.push(['net_' + id, v, '', '']);
+    } else {
+      rows.push([axis, unit, ...(points[0].length > 2 ? ['phase_deg'] : [])], ...points);
+      area.append(text(document.createElement('p'), note));
+      plot(area, points, axis, unit, state.mode);
+    }
+    $('csv').onclick = () =>
+      api.download(
+        'circuit-' + state.mode + '.csv',
+        rows.map((row) => row.join(',')).join('\n') + '\n',
+        'text/csv',
+      );
+  }
+  function stop() {
+    worker?.terminate();
+    clearTimeout(timer);
+    comparison?.abort();
+  }
+  function render() {
+    stop();
+    $('checkresult').hidden = true;
+    const names = nets(state.parts);
+    if (!names.includes(state.probe)) state.probe = names.at(-1) || '';
+    if (!current()) selected = state.parts[0]?.id;
+    $('current').replaceChildren();
+    $('probe').replaceChildren();
+    for (const p of state.parts) option($('current'), p.id, p.id);
+    const list = wrapper.querySelector('#cc-nets');
+    list.replaceChildren();
+    for (const n of [...names, '0']) {
+      if (n !== '0') option($('probe'), n, n);
+      list.append(new Option(n, n));
+    }
+    $('probe').value = state.probe;
+    $('mode').value = state.mode;
+    settings();
+    draw();
+    edit();
+    text($('result'), 'Solving…');
+    $('csv').disabled = true;
+    worker = new Worker(new URL('./circuit-worker.mjs', import.meta.url), { type: 'module' });
+    timer = setTimeout(() => {
+      worker.terminate();
+      show({ error: 'Analysis took too long. Reduce circuit size or simplify the sketch.' });
+    }, 8000);
+    worker.onmessage = (e) => {
+      clearTimeout(timer);
+      show(e.data);
+      worker.terminate();
+    };
+    worker.onerror = () => {
+      clearTimeout(timer);
+      show({ error: 'Unable to run the circuit worker. Use an HTTP server.' });
+    };
+    worker.postMessage({ ...state, lab: state.mode === 'gpio' ? api.lab() : null });
+  }
+  try {
+    const input = api.read();
+    if (input?.parts) state.parts = normalize(input.parts);
+    if (Object.hasOwn(modes, input?.mode)) state.mode = input.mode;
+    if (typeof input?.probe === 'string') state.probe = input.probe;
+    if (typeof input?.source === 'string') state.source = input.source;
+    for (const key of Object.keys(labels))
+      if (key !== 'source' && Number.isFinite(input?.[key])) state[key] = input[key];
+    selected = 'R1';
+    render();
+  } catch (e) {
+    error(e.message);
+  }
+  return () => {
+    stop();
+    wrapper.remove();
+    actions.remove();
+  };
+}
+
+function plot(area, points, axis, unit, mode) {
+  const values = points.map((row) => row[1]);
+  const low = Math.min(0, ...values),
+    high = Math.max(0, ...values);
+  const span = high - low || 1;
+  const x = (i) => 76 + (536 * i) / (points.length - 1);
+  const y = (v) => 172 - (148 * (v - low)) / span;
+  let grid = '';
+  for (let i = 0; i < 5; i++) {
+    const v = low + (span * i) / 4;
+    grid +=
+      '<path d="M76 ' +
+      y(v) +
+      'H612"/><text x="68" y="' +
+      (y(v) + 4) +
+      '" text-anchor="end">' +
+      eng(v) +
+      '</text>';
+    const j = Math.round(((points.length - 1) * i) / 4);
+    grid += '<text x="' + x(j) + '" y="195" text-anchor="middle">' + eng(points[j][0]) + '</text>';
+  }
+  const line = values.map((v, i) => x(i) + ',' + y(v)).join(' ');
+  const host = document.createElement('div');
+  host.className = 'cc-plot';
+  host.innerHTML =
+    '<svg viewBox="0 0 655 208" role="img" aria-label="Probe result"><g>' +
+    grid +
+    '</g><polyline points="' +
+    line +
+    '"/><line y1="24" y2="172"/><circle r="4"/></svg>';
+  const legend = document.createElement('output');
+  const marker = host.querySelector('line'),
+    dot = host.querySelector('circle');
+  function mark(i) {
+    marker.setAttribute('x1', x(i));
+    marker.setAttribute('x2', x(i));
+    dot.setAttribute('cx', x(i));
+    dot.setAttribute('cy', y(values[i]));
+    const [u, v, phase] = points[i];
+    text(
+      legend,
+      eng(u) +
+        ' ' +
+        axis +
+        '   ·   ' +
+        eng(v) +
+        ' ' +
+        unit +
+        (phase == null ? '' : '   ·   ' + format(phase) + '°'),
+    );
+  }
+  mark(Math.floor(points.length / 2));
+  const svg = host.firstElementChild;
+  svg.onpointermove = (e) => {
+    const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+    mark(Math.max(0, Math.min(points.length - 1, Math.round(((pt.x - 76) * (points.length - 1)) / 536))));
+  };
+  if (mode === 'mc') {
+    const mean = values.reduce((a, b) => a + b) / values.length;
+    area.append(
+      text(
+        document.createElement('p'),
+        'Range ' +
+          eng(Math.min(...values)) +
+          ' – ' +
+          eng(Math.max(...values)) +
+          ' V · Mean ' +
+          eng(mean) +
+          ' V',
+      ),
+    );
+  }
+  area.append(host, legend);
+}

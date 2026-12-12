@@ -1,0 +1,232 @@
+.net-app {
+  min-width: 0;
+}
+.net-app .row h3 {
+  margin: 0 auto 0 0;
+}
+.net-app .net-error {
+  border: 1px solid var(--bad);
+  padding: 12px 16px;
+  border-radius: 12px;
+  color: var(--bad);
+}
+.net-app .net-plots {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr) 240px;
+  min-width: 0;
+}
+.net-app .card {
+  min-width: 0;
+}
+.net-plots .card {
+  display: flex;
+  flex-direction: column;
+}
+.net-plots .row {
+  min-height: 36px;
+}
+.net-response,
+.net-smith {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  margin-top: 12px;
+}
+.net-app svg[data-plot] {
+  cursor: crosshair;
+  width: 100%;
+  min-width: 0;
+  max-height: 310px;
+  display: block;
+  margin: auto;
+}
+.net-response svg[data-plot] {
+  min-height: 160px;
+}
+.net-app svg text {
+  fill: var(--muted);
+  font: 12px var(--mono);
+}
+.net-legend {
+  display: flex;
+  justify-content: center;
+  gap: 18px;
+  font: 12px var(--mono);
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+.net-legend span:before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.net-legend span + span:before {
+  background: var(--good);
+}
+.net-marker input {
+  width: 100%;
+  margin-top: 10px;
+  font-family: var(--mono);
+}
+.net-marker input[type='range'] {
+  height: 16px;
+  padding: 0;
+  margin-bottom: 8px;
+  accent-color: var(--accent);
+}
+.net-marker dl {
+  margin: 0;
+  font-size: 13px;
+}
+.net-marker dl div {
+  border-top: 1px solid var(--line);
+  display: flex;
+  justify-content: space-between;
+  padding: 9px 0;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.net-marker dt {
+  color: var(--muted);
+}
+.net-marker dd {
+  font: 13px var(--mono);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.net-app #net-list {
+  display: flex;
+  align-items: center;
+  padding: 20px 2px;
+  overflow-x: auto;
+  min-width: 0;
+  font: 12px var(--mono);
+  color: var(--muted);
+}
+.net-app #net-list button {
+  flex: none;
+  height: auto;
+  display: grid;
+  justify-items: center;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  min-width: 105px;
+  padding: 9px 13px;
+  font: 12px var(--mono);
+  gap: 4px;
+  position: relative;
+  margin: 0 12px;
+}
+.net-app #net-list button span {
+  max-width: 142px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.net-app #net-list button::before,
+.net-app #net-list button::after {
+  content: '';
+  position: absolute;
+  width: 12px;
+  background: var(--muted);
+  opacity: 0.5;
+  height: 1px;
+  top: 50%;
+}
+.net-app #net-list button::before {
+  right: 100%;
+}
+.net-app #net-list button::after {
+  left: 100%;
+}
+.net-app #net-list button[aria-pressed='true'],
+.net-app #net-list button:hover {
+  color: var(--accent);
+  background: var(--soft);
+  border-color: var(--accent);
+}
+.net-app #net-edit,
+.net-app #net-span {
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+  align-items: end;
+  gap: 14px;
+}
+.net-app #net-span {
+  margin-top: 14px;
+  padding-bottom: 0;
+}
+.net-app .field input {
+  width: 116px;
+  max-width: 100%;
+}
+.net-app label.row {
+  gap: 6px;
+  margin-bottom: 9px;
+}
+.net-app label.row input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.net-app .net-moves {
+  margin-left: auto;
+  gap: 6px;
+}
+.net-app details {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+@media (max-width: 1120px) {
+  .net-app .net-plots {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  }
+  .net-app .net-marker {
+    grid-column: 1/-1;
+    display: grid;
+    grid-template-columns: auto 130px 1fr;
+    gap: 12px;
+    align-items: center;
+  }
+  .net-marker dl {
+    grid-column: 1/-1;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0 20px;
+  }
+  .net-marker input {
+    margin-top: 0;
+  }
+}
+@media (max-width: 740px) {
+  .net-app .net-plots {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .net-app .net-marker {
+    grid-template-columns: 1fr 1fr;
+  }
+  .net-marker dl {
+    grid-template-columns: 1fr;
+  }
+  .net-marker input[type='range'] {
+    grid-column: 1/-1;
+  }
+  .net-app .net-moves {
+    margin-left: 0;
+  }
+  .net-app .row h3 {
+    flex-basis: 100%;
+  }
+  .net-app .net-marker .row h3 {
+    flex-basis: auto;
+  }
+}
