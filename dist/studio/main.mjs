@@ -9,7 +9,7 @@ const pages = {
   circuit: [
     'Schematic',
     'Edit a circuit and probe its response.',
-    'SPICE analog DC AC transient resistor capacitor voltage',
+    'SPICE analog DC AC transient resistor capacitor voltage KiCad GPIO Arduino Monte Carlo noise',
   ],
   stream: [
     'I/Q explorer',
@@ -21,10 +21,35 @@ const pages = {
     'Inspect impedance and transmission across frequency.',
     'S11 S21 Touchstone VNA Smith RF matching',
   ],
+  flow: [
+    'Signal flow',
+    'Build a signal path and inspect each step.',
+    'DSP graph blocks sources filter mixer node editor',
+  ],
+  instruments: [
+    'Instruments',
+    'Generate a waveform or decode a digital bus.',
+    'UART SPI I2C logic analyzer chirp generator phase noise ACLR AWG',
+  ],
+  radio: [
+    'Wireless PHY',
+    'Generate a wireless frame and check the receiver.',
+    'WLAN IEEE 802.11a Wi-Fi 5G NR SSB PBCH synchronization',
+  ],
+  physics: [
+    'RF & PCB',
+    'Check nonlinear response, trace impedance and board temperature.',
+    'harmonic balance envelope fields thermal microstrip',
+  ],
+  receiver: [
+    'Neural receiver',
+    'Compare an adaptive equalizer with standard OFDM decoding.',
+    'neural network machine learning train test EVM IQ',
+  ],
   hardware: [
     'Compare SDRs',
     'Check hardware limits against your experiment.',
-    'USRP Pluto budget cost selection requirements',
+    'USRP Pluto budget cost selection requirements BOM capture quotes calibration',
   ],
 };
 let project, loadError;
@@ -172,6 +197,11 @@ $('#export').onclick = async () => {
       network: 'network-core',
       stream: 'stream',
       circuit: 'circuit',
+      flow: 'flow',
+      instruments: 'instruments',
+      radio: 'radio',
+      physics: 'physics',
+      receiver: 'receiver',
     })) {
       const { defaults } = await import('./' + file + '.mjs');
       complete[key] = { ...defaults, ...modules[key] };
@@ -239,10 +269,19 @@ function list() {
     ],
   ];
   for (const [label, info, tags, run] of options) {
-    if (![label, info, tags].join(' ').toLowerCase().includes(search.value.trim().toLowerCase())) continue;
+    const normalize = (value) => value.toLowerCase().replace(/[^a-z0-9]+/g, '');
+    const words = normalize([label, info, tags].join(' '));
+    if (
+      !search.value
+        .trim()
+        .split(/\s+/)
+        .every((word) => words.includes(normalize(word)))
+    )
+      continue;
     const button = document.createElement('button'),
       small = document.createElement('small');
     button.textContent = label;
+    if (label === pages[current][0]) button.setAttribute('aria-current', 'page');
     small.textContent = info;
     button.append(small);
     button.onclick = () => {

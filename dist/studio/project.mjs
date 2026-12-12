@@ -2,7 +2,18 @@ import { parseProject, serializeProject } from '../project/codec.js';
 
 export const key = 'fluxbench.workspace.1';
 export const legacyKey = 'fluxbench.studio.1';
-export const modules = ['signal', 'circuit', 'network', 'stream', 'hardware'];
+export const modules = [
+  'signal',
+  'circuit',
+  'network',
+  'stream',
+  'hardware',
+  'flow',
+  'instruments',
+  'radio',
+  'physics',
+  'receiver',
+];
 export const maxBytes = 12_000_000;
 export const create = (lab = { name: 'Untitled bench', parts: [], wires: [], scripts: {} }) => ({
   format: 'fluxbench-studio',

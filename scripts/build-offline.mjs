@@ -17,8 +17,8 @@ const settings = {
   minify: true,
 };
 const workerURLs = new Map();
-for (const name of ['signal', 'stream', 'circuit', 'assessment']) {
-  const filename = name + '-worker.mjs';
+for (const filename of (await fs.readdir(path.join(dist, 'studio'))).sort()) {
+  if (!filename.endsWith('-worker.mjs')) continue;
   const built = await build({ ...settings, entryPoints: ['studio/' + filename] });
   workerURLs.set(filename, built.outputFiles[0].text);
 }
@@ -30,7 +30,20 @@ const plugin = {
       let contents = await fs.readFile(filename, 'utf8');
       // Keep an explicit allowlist to prevent dynamic imports from bundling workers.
       if (filename === path.join(dist, 'studio/main.mjs')) {
-        const modules = ['network', 'hardware', 'signal', 'stream', 'circuit', 'ofdm', 'network-core'];
+        const modules = [
+          'network',
+          'hardware',
+          'signal',
+          'stream',
+          'circuit',
+          'ofdm',
+          'network-core',
+          'flow',
+          'instruments',
+          'radio',
+          'physics',
+          'receiver',
+        ];
         const loader =
           '{' + modules.map((m) => JSON.stringify(m) + ":()=>import('./" + m + ".mjs')").join(',') + '}';
         contents = contents.replace(
@@ -39,7 +52,7 @@ const plugin = {
         );
         contents = contents.replace("location.href = 'index.html'", "location.hash = 'lab'");
       }
-      const assets = /new URL\('(.+?)', import.meta.url\)/g;
+      const assets = /new URL\(\s*['"]([^'"]+)['"]\s*,\s*import\.meta\.url\s*\)/g;
       for (const [text, asset] of contents.matchAll(assets)) {
         const worker = workerURLs.get(path.basename(asset));
         if (worker) {

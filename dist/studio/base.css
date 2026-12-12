@@ -307,8 +307,13 @@ dialog p {
 #palette {
   padding: 10px;
   width: min(480px, 94vw);
-  margin: 12vh auto auto;
-  max-height: 80vh;
+  margin: 8vh auto auto;
+  max-height: 84dvh;
+  overflow: hidden;
+}
+#palette[open] {
+  display: flex;
+  flex-direction: column;
 }
 #palette input {
   width: 100%;
@@ -321,8 +326,20 @@ dialog p {
 }
 #commands {
   margin-top: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#commands [aria-current] {
+  color: var(--accent);
+}
+#commands [aria-current]::after {
+  content: '✓';
+  position: absolute;
+  right: 14px;
+  top: 12px;
 }
 #commands button {
+  position: relative;
   display: grid;
   text-align: left;
   width: 100%;

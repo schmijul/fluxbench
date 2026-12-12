@@ -165,9 +165,10 @@ the report. Full setup details are in [HDL and I/Q](hdl-and-iq.md).
 Network sweep inputs use MHz and outputs use Hz, delay in ns, and S
 parameters in S11/S21/S12/S22 order as real and imaginary pairs. JSON
 represents undefined and infinite metrics as null. Circuit analysis
-accepts `op`, `step`, `ac`, `noise`, `dc`, `temp` and `mc`. Setting
-`ngspice=True` explicitly requests only a DC operating-point check using
-the local ngspice binary and a regenerated, bounded deck.
+accepts `op`, `step`, `transient`, `ac`, `noise`, `dc` and `temp` with
+either solver. Set `ngspice=True` for the native binary and a regenerated,
+bounded deck. The browser solver also supports `mc` and `gpio`. See the
+[SPICE guide](spice.md) for mode-specific options and vendor models.
 
 ## Optional NumPy experiments
 
@@ -229,3 +230,10 @@ The meter interface expects an open PyVISA-style session supporting *IDN?
 and the selected measurement query. Configure timeout and units externally.
 RF power units follow the meter. Driver tests use synthetic devices. Confirm
 driver compatibility, actual timing, units and calibration on the intended rig.
+
+## Receiver evaluation
+
+Use [capture profiles and calibration](measurement.md) for repeatable receiver
+measurements and [neural equalizers](receiver.md) to reproduce a trained
+Studio model in NumPy or ONNX Runtime. The model inputs are four real
+columns per data carrier, including its mirror carrier.
