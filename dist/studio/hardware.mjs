@@ -1,6 +1,8 @@
+import { bomCSV, hostPayload, lowestCost, summarizeEvidence } from './hardware-planning.mjs';
 import { compare, fields, profiles, units } from './hardware-model.mjs';
 import { zeroErrorBound } from './assessment.mjs';
 import { defaults } from './ofdm.mjs';
+import { create, encode } from './project.mjs';
 
 export const targets = {
   frequencyMHz: 2450,
@@ -13,6 +15,19 @@ export const targets = {
   budgetEUR: 1500,
 };
 const labels = { pass: 'Within limits', fail: 'Outside limits', unknown: 'Missing data' };
+const money = (v) => (v == null ? 'Quote missing' : '€' + v.toFixed(2));
+const compact = (v) => Number(v.toPrecision(5));
+function displayValue(check) {
+  if (check.key === 'budgetEUR' || typeof check.actual !== 'number') return show(check);
+  const x = check.actual;
+  return x > 0 && x < 0.001 ? x.toExponential(3) : String(compact(x));
+}
+function outcome(results) {
+  const best = lowestCost(results);
+  return best
+    ? 'Lowest complete quote within limits · ' + best.name + ' · ' + money(best.bom.totalEUR)
+    : 'No complete quote within the requested limits yet.';
+}
 const explanation =
   'Checks independent published limits and values you enter. Actual host throughput, valid clock combinations, EVM and BER depend on the exact setup. Clock limits above 56 MS/s are not recommended for USRPs.';
 function el(tag, text, cls) {
@@ -29,35 +44,57 @@ function control(label, action) {
 function number(key, value, change) {
   const label = el(
     'label',
-    units[key] || { minMHz: 'Minimum · MHz', maxMHz: 'Maximum · MHz', priceEUR: 'Price · €' }[key],
+    units[key] ||
+      {
+        minMHz: 'Minimum · MHz',
+        maxMHz: 'Maximum · MHz',
+        priceEUR: 'Radio · €',
+        unitEUR: 'Unit · €',
+        quantity: 'Quantity',
+      }[key],
     'field',
   );
   const input = el('input');
   input.type = 'number';
   input.name = key;
   input.placeholder = 'Unknown';
-  input.step = ['rx', 'tx'].includes(key) ? '1' : 'any';
-  input.min = '0';
+  input.step = ['rx', 'tx', 'quantity'].includes(key) ? '1' : 'any';
+  if (key === 'quantity') input.required = true;
+  input.min = key === 'quantity' ? '1' : '0';
   if (key === 'ber') input.max = '1';
   input.value = value ?? '';
   input.onchange = () => {
-    if (input.reportValidity()) change(input.value === '' ? null : input.valueAsNumber);
+    if (!input.reportValidity()) {
+      // Keep the displayed field and the last accepted comparison in sync.
+      input.value = value ?? '';
+      return;
+    }
+    value = input.value === '' ? null : input.valueAsNumber;
+    change(value);
   };
   label.append(input);
   return label;
 }
 function show(check) {
   if (check.status === 'unknown') return 'Unknown';
+  if (check.key === 'budgetEUR') return money(check.actual);
   return Array.isArray(check.actual) ? check.actual.join(' – ') : String(check.actual);
 }
 function report(requirements, devices, results) {
   const html = document.implementation.createHTMLDocument('Fluxbench · SDR comparison');
   const style = el(
     'style',
-    'body{max-width:900px;margin:5% auto;font:15px/1.6 system-ui;color:#222}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:6px;border-bottom:1px solid #ddd}section{break-inside:avoid}',
+    'body{max-width:900px;margin:5% auto;font:15px/1.6 system-ui;color:#222}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:6px;border-bottom:1px solid #ddd}section{break-inside:avoid}body{overflow-wrap:anywhere}pre{white-space:pre-wrap}',
   );
+  const meta = el('meta');
+  meta.setAttribute('charset', 'utf-8');
+  html.head.prepend(meta);
   html.head.append(style);
-  html.body.append(el('h1', 'SDR comparison'), el('p', explanation));
+  html.body.append(el('h1', 'SDR comparison'), el('p', outcome(results)), el('p', explanation));
+  if (requirements.sampleBytes)
+    html.body.append(
+      el('p', 'Shared transport · ' + requirements.sampleBytes + ' bytes per complex sample, payload only.'),
+    );
   results.forEach((result, i) => {
     const section = el('section'),
       table = el('table'),
@@ -66,7 +103,7 @@ function report(requirements, devices, results) {
     table.append(title);
     for (const c of result.checks) {
       const row = el('tr');
-      row.append(...[units[c.key], requirements[c.key], show(c), labels[c.status]].map((v) => el('td', v)));
+      row.append(...[units[c.key], c.required, show(c), labels[c.status]].map((v) => el('td', v)));
       table.append(row);
     }
     const source = profiles.find((p) => p.id === devices[i].id)?.source;
@@ -74,14 +111,85 @@ function report(requirements, devices, results) {
       el('h2', result.name + ' · ' + labels[result.status]),
       table,
       el('p', source || 'User profile'),
+      el('p', provenance(devices[i], result)),
       el('p', devices[i].notes || 'No measurement notes.'),
     );
+    section.append(el('h3', 'Selected bill of materials · ' + money(result.bom.totalEUR)));
+    for (const p of result.bom.lines)
+      section.append(
+        el(
+          'p',
+          (p.group ? p.group + ' · ' : '') +
+            p.quantity +
+            ' × ' +
+            p.name +
+            ' @ ' +
+            money(p.unitEUR) +
+            ' = ' +
+            money(p.totalEUR),
+        ),
+      );
+    if (devices[i].evidence) {
+      const details = el('details');
+      details.append(
+        el('summary', 'RX observations & calibration'),
+        el('pre', JSON.stringify(devices[i].evidence, null, 2)),
+      );
+      section.append(details);
+    }
     html.body.append(section);
   });
-  return '<!doctype html><meta charset="utf-8">' + html.documentElement.outerHTML;
+  return '<!doctype html>' + html.documentElement.outerHTML;
 }
+function provenance(device, result) {
+  const e = device.evidence,
+    values = result.evidence;
+  const source = profiles.some((p) => p.id === device.id) ? 'Manufacturer limits' : 'User limits';
+  const clock = device.clockMHz == null ? '' : ' · ' + device.clockMHz + ' MHz fixed clock';
+  const origin = source + clock + ' · Quotes and host capacity supplied by user.';
+  if (!e || !values) return origin + ' EVM and BER use entered point values, without uncertainty.';
+  const rx = e.receiver;
+  return [
+    origin,
+    'RX profile ' + e.serial,
+    new Date(e.recordedAt).toISOString().slice(0, 19).replace('T', ' ') + ' UTC',
+    e.setup,
+    rx.backend +
+      ' · ' +
+      rx.frequencyHz / 1e6 +
+      ' MHz · ' +
+      rx.sampleRate / 1e6 +
+      ' MS/s · ' +
+      rx.gainDb +
+      ' dB gain',
+    'OFDM ' +
+      e.waveform.fft +
+      ' FFT · ' +
+      e.waveform.modulation +
+      ' states · ' +
+      values.occupiedMHz +
+      ' MHz occupied',
+    e.frames.length +
+      ' observations · EVM ' +
+      compact(values.mean) +
+      ' ± ' +
+      compact(values.expanded) +
+      '% (k = 2) vs simulated ' +
+      compact(values.reference) +
+      '%',
+    values.errors +
+      ' errors in ' +
+      values.bits +
+      ' bits · 95% independent BER upper bound ' +
+      compact(values.ber),
+    values.compatible
+      ? 'RX quality only. Limits use upper values. Verify waveform, gain and setup.'
+      : 'Check center, sample rate, occupied bandwidth and channel counts. RX quality unavailable.',
+  ].join(' · ');
+}
+
 export function mount(root, api) {
-  let worker;
+  let worker, pending;
   const saved = api.read();
   let req = saved.requirements ?? { ...targets };
   const devices = structuredClone(profiles);
@@ -89,12 +197,20 @@ export function mount(root, api) {
     if (!Array.isArray(saved.devices) || saved.devices.length > 24)
       throw new Error('Expected up to 24 radio profiles.');
     for (const d of saved.devices) {
-      const stock = devices.find((p) => p.id === d.id);
+      if (
+        d.parts != null &&
+        (!Array.isArray(d.parts) || d.parts.length > 64 || d.parts.some((p) => !p || typeof p !== 'object'))
+      )
+        throw Error('Invalid bill of materials.');
+      const stock = profiles.some((p) => p.id === d.id) && devices.find((p) => p.id === d.id);
       if (stock) {
-        for (const k of ['ber', 'evmPct', 'priceEUR', 'notes']) stock[k] = d[k] ?? null;
+        for (const k of ['ber', 'evmPct', 'priceEUR', 'notes', 'hostMBps', 'clockMHz', 'parts', 'evidence'])
+          stock[k] = d[k] ?? null;
       } else {
         if (typeof d.name !== 'string' || !d.name.trim()) throw new Error('Missing device name.');
-        devices.push({ ...d, id: 'custom-' + devices.length });
+        const id = typeof d.id === 'string' && d.id.trim() ? d.id : 'custom-' + devices.length;
+        if (devices.some((p) => p.id === id)) throw Error('Duplicate radio ID.');
+        devices.push({ ...d, id });
       }
     }
   }
@@ -103,8 +219,8 @@ export function mount(root, api) {
       <section class="stack">
         <article class="card">
           <div class="row"><h2>Radio profiles</h2><button class="add">Add radio</button></div>
-          <p class="muted">Expand a radio for the limits and your own measurements.</p>
-          <div class="hw-list"></div>
+          <p class="muted">Expand a radio for its limits, measured performance and kit price.</p>
+          <p class="hw-best" role="status"></p><div class="hw-list"></div>
         </article>
         <div class="card stack">
           <h3>How to read this comparison</h3>
@@ -117,6 +233,18 @@ export function mount(root, api) {
         <div class="hw-targets"></div>
         <p class="muted">Clear a target to exclude it. OFDM uses the current sample rate and the span of occupied bins, without spectral skirts.</p>
         <button class="from">Use OFDM bandwidth</button>
+        <details class="hw-transport">
+          <summary>Host transport</summary>
+          <label class="field">Shared link format
+            <select name="sampleBytes">
+              <option value="">Skip check</option>
+              <option value="2">SC8 · 2 B per IQ</option>
+              <option value="4">SC16 · 4 B per IQ</option>
+              <option value="8">CF32 · 8 B per IQ</option>
+            </select>
+          </label>
+          <p class="hw-payload muted"></p>
+        </details>
         <p class="error" role="alert"></p>
       </aside>
     </div>`;
@@ -128,7 +256,16 @@ export function mount(root, api) {
     api.download('sdr-comparison.html', report(req, devices, results), 'text/html'),
   );
   html.className = 'primary';
-  api.actions.append(html);
+  const csv = control('Export BOM', () => api.download('radio-kits.csv', bomCSV(results), 'text/csv'));
+  api.actions.append(html, csv);
+  const format = $('.hw-transport select');
+  format.value = req.sampleBytes ?? '';
+  $('.hw-transport').open = !!req.sampleBytes;
+  format.onchange = () => {
+    if (format.value) req.sampleBytes = Number(format.value);
+    else delete req.sampleBytes;
+    render(true);
+  };
   function inputs() {
     $('.hw-targets').replaceChildren(
       ...fields.map((k) =>
@@ -139,7 +276,88 @@ export function mount(root, api) {
       ),
     );
   }
-  function editor(device, stock) {
+  function kitEditor(device, result) {
+    const group = el('details', undefined, 'hw-kit');
+    group.append(el('summary', 'Kit & clock · ' + money(result.bom?.totalEUR)));
+    const settings = el('div', undefined, 'hw-entry');
+    for (const k of ['hostMBps', 'clockMHz'])
+      settings.append(
+        number(k, device[k], (v) => {
+          device[k] = v;
+          render(true);
+        }),
+      );
+    group.append(
+      settings,
+      el(
+        'p',
+        'Enter measured sustained payload for the chosen link. Specify a fixed clock only when the rate must divide it exactly.',
+        'muted',
+      ),
+    );
+    const parts = device.parts ?? [];
+    const add = control('Add part', () => {
+      device.parts = [...parts, { name: 'Part ' + (parts.length + 1), quantity: 1, unitEUR: null }];
+      render(true);
+      [...list.children]
+        .find((d) => d.dataset.id === device.id)
+        ?.querySelector('.hw-part:last-of-type input')
+        ?.select();
+    });
+    add.disabled = parts.length >= 64;
+    const bar = el('div', undefined, 'row');
+    bar.append(el('h3', 'Bill of materials'), add);
+    group.append(bar);
+    if (parts.length)
+      group.append(
+        el(
+          'p',
+          'Each line is required. Give interchangeable lines the same group to select the lowest priced option. Compare complete line costs.',
+          'muted',
+        ),
+      );
+    for (const p of parts) {
+      const row = el('div', undefined, 'hw-part');
+      for (const k of ['name', 'group']) {
+        const label = el('label', k === 'name' ? 'Part or quote' : 'Group', 'field');
+        const input = el('input');
+        input.value = p[k] ?? '';
+        input.maxLength = k === 'name' ? 120 : 64;
+        input.placeholder = k === 'name' ? 'Part' : 'Optional';
+        input.onchange = () => {
+          p[k] = input.value.trim();
+          render(true);
+        };
+        label.append(input);
+        row.append(label);
+      }
+      for (const k of ['quantity', 'unitEUR'])
+        row.append(
+          number(k, p[k], (v) => {
+            p[k] = v;
+            render(true);
+          }),
+        );
+      const remove = control('×', () => {
+        parts.splice(parts.indexOf(p), 1);
+        render(true);
+      });
+      remove.setAttribute('aria-label', 'Remove ' + p.name);
+      row.append(remove);
+      group.append(row);
+    }
+    if (parts.length && result.bom)
+      group.append(
+        el(
+          'p',
+          'Selected · ' +
+            result.bom.lines.map((p) => p.quantity + ' × ' + p.name + ' · ' + money(p.totalEUR)).join(' / '),
+          'muted',
+        ),
+      );
+    return group;
+  }
+  function editor(device, stock, result) {
     const box = el('div', undefined, 'hw-entry');
     const editable = stock
       ? ['priceEUR', 'evmPct', 'ber']
@@ -156,13 +374,15 @@ export function mount(root, api) {
       label.append(input);
       box.append(label);
     }
-    for (const key of editable)
+    for (const key of editable) {
+      if (device.evidence && (key === 'evmPct' || key === 'ber')) continue;
       box.append(
         number(key, device[key], (value) => {
           device[key] = value;
           render(true);
         }),
       );
+    }
     const notes = el('label', 'Conditions & source', 'field'),
       text = el('input');
     text.maxLength = 500;
@@ -201,10 +421,17 @@ export function mount(root, api) {
     feedback.style.gridColumn = '1 / -1';
     const apply = control('Use observed values', () => {});
     apply.hidden = true;
+    function beginReading() {
+      if (pending) pending.textContent = 'Previous check canceled.';
+      worker?.terminate();
+      pending = feedback;
+      apply.hidden = true;
+    }
     input.onchange = () => {
       if (!input.files.length) return;
+      beginReading();
+      apply.textContent = 'Use observed values';
       const config = { ...defaults, ...api.get('signal') };
-      worker?.terminate();
       const task = (worker = new Worker(new URL('./assessment-worker.mjs', import.meta.url), {
         type: 'module',
       }));
@@ -213,11 +440,14 @@ export function mount(root, api) {
       apply.hidden = true;
       feedback.textContent = 'Checking RX…';
       task.onerror = () => {
+        if (worker !== task) return;
+        pending = null;
         feedback.textContent = 'Cannot run capture analysis.';
       };
       task.onmessage = ({ data }) => {
         task.terminate();
         if (task !== worker) return;
+        pending = null;
         if (data.error) {
           feedback.textContent = data.error;
           return;
@@ -241,6 +471,7 @@ export function mount(root, api) {
           '. This result only describes this frame. Applying replaces EVM, BER and notes.';
         apply.hidden = false;
         apply.onclick = () => {
+          delete device.evidence;
           device.evmPct = m.evm;
           device.ber = m.ber;
           device.notes = [
@@ -254,23 +485,116 @@ export function mount(root, api) {
         };
       };
     };
-    box.append(input, load, apply, feedback);
+    const profile = el('input');
+    profile.type = 'file';
+    profile.accept = '.json';
+    profile.hidden = true;
+    const importProfile = control('Import RX profile', () => profile.click());
+    importProfile.title = 'Python capture_profile · ' + device.id;
+    profile.onchange = async () => {
+      const file = profile.files[0];
+      if (!file) return;
+      profile.value = '';
+      beginReading();
+      worker = null;
+      importProfile.disabled = true;
+      try {
+        if (file.size > 65536) throw Error('RX profile exceeds 64 KiB.');
+        const content = await file.text();
+        if (pending !== feedback || worker !== null) return;
+        const e = JSON.parse(content);
+        // Apply the same structural checks now that a saved project must pass later.
+        encode({ ...create(), modules: { hardware: { evidence: e } } });
+        const values = summarizeEvidence(e, device.id, req);
+        feedback.textContent = provenance({ ...device, evidence: e }, { evidence: values });
+        apply.textContent = 'Use RX profile';
+        apply.hidden = false;
+        apply.onclick = () => {
+          device.evidence = e;
+          delete device.evmPct;
+          delete device.ber;
+          render(true);
+        };
+      } catch (error) {
+        if (pending === feedback && worker === null) feedback.textContent = error.message;
+      } finally {
+        if (pending === feedback && worker === null) pending = null;
+        importProfile.disabled = false;
+      }
+    };
+    box.append(input, profile);
+    if (!device.evidence) box.append(load);
+    box.append(importProfile, apply);
+    if (device.evidence) {
+      const values = result.evidence;
+      const removeProfile = control('Clear RX profile', () => {
+        delete device.evidence;
+        render(true);
+      });
+      box.append(removeProfile);
+      feedback.textContent = values
+        ? values.compatible
+          ? 'RX quality only. Limits use upper values across ' + device.evidence.frames.length + ' captures.'
+          : 'RX conditions differ. Check the center, sample rate, occupied bandwidth and channel counts.'
+        : 'Check profile and target settings.';
+      if (values) {
+        const details = el('details', undefined, 'hw-provenance');
+        details.append(
+          el('summary', 'Measurement details'),
+          el('p', provenance(device, result), 'muted'),
+          el(
+            'p',
+            'The BER bound assumes independent bit errors. Coding and bursts can invalidate this estimate.',
+            'muted',
+          ),
+        );
+        box.append(details);
+        if (!values.compatible) {
+          const rx = device.evidence.receiver;
+          const use = control('Use RX conditions', () => {
+            req.frequencyMHz = rx.frequencyHz / 1e6;
+            req.sampleRateMSps = rx.sampleRate / 1e6;
+            req.bandwidthMHz = values.occupiedMHz;
+            inputs();
+            render(true);
+          });
+          use.title = 'Set center, occupied bandwidth and sample rate. Keep channel counts.';
+          box.append(use);
+        }
+      }
+    } else {
+      feedback.textContent +=
+        ' Import repeated observations with radio ID ' + device.id + ' to include uncertainty.';
+    }
+    box.append(feedback);
     return box;
   }
   function render(save, expand) {
+    worker?.terminate();
+    pending = worker = null;
     const opened = new Set([...list.children].filter((d) => d.open).map((d) => d.dataset.id));
+    const kits = new Set(
+      [...list.children].filter((d) => d.querySelector('.hw-kit')?.open).map((d) => d.dataset.id),
+    );
     const focus = document.activeElement;
-    const restore = focus?.closest('.hw-list details');
+    const restore = focus?.closest('.hw-list > details');
     const tabIndex = restore ? [...restore.querySelectorAll('input')].indexOf(focus) : -1;
     $('.error').textContent = '';
+    $('.hw-payload').textContent =
+      'Use sustained aggregate payload for simultaneous TX and RX. Allow for protocol overhead in the measured capacity.';
     try {
       results = compare(req, devices);
+      if (req.sampleBytes)
+        $('.hw-payload').textContent =
+          compact(hostPayload(req)) + ' MB/s required. ' + $('.hw-payload').textContent;
       if (save) api.save({ requirements: req, devices });
     } catch (error) {
       $('.error').textContent = error.message;
       results = devices.map((d) => ({ name: d.name, status: 'unknown', checks: [] }));
     }
-    html.disabled = !!$('.error').textContent;
+    csv.disabled = html.disabled = !!$('.error').textContent;
+    $('.hw-best').textContent = html.disabled ? $('.error').textContent : outcome(results);
+    $('.hw-best').classList.toggle('hw-priced', !!lowestCost(results));
     list.replaceChildren();
     results.forEach((r, i) => {
       const device = devices[i],
@@ -284,15 +608,27 @@ export function mount(root, api) {
       const issues = r.checks.filter((c) => c.status === r.status && c.status !== 'pass');
       const info = issues.length
         ? issues.map((c) => units[c.key].split(' · ')[0]).join(' · ')
-        : 'Declared limits only';
+        : r.bom?.totalEUR != null
+          ? money(r.bom.totalEUR) + ' · Kit total'
+          : 'Declared limits only';
       title.append(el('strong', r.name), el('small', info, 'muted'));
       head.append(title, el('span', labels[r.status], r.status));
       for (const check of r.checks) {
         const cell = el('div');
-        cell.append(el('small', units[check.key], 'muted'), el('div', show(check), check.status));
+        const reading = el('div', displayValue(check), check.status);
+        reading.title = show(check) + ' · ' + labels[check.status];
+        cell.append(el('small', units[check.key], 'muted'), reading);
         grid.append(cell);
       }
-      detail.append(head, grid, el('h3', stock ? 'Your data' : 'Your profile'), editor(device, stock));
+      const kit = kitEditor(device, r);
+      kit.open = kits.has(device.id);
+      detail.append(
+        head,
+        grid,
+        el('h3', stock ? 'Your data' : 'Your profile'),
+        editor(device, stock, r),
+        kit,
+      );
       list.append(detail);
       if (restore?.dataset.id === device.id) detail.querySelectorAll('input')[tabIndex]?.focus();
     });

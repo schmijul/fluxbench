@@ -129,3 +129,54 @@ def read_meter(instrument, quantity="voltage"):
     if not math.isfinite(measured) or abs(measured) >= 9e36:
         raise ValueError("Meter returned overload or an invalid value")
     return {"instrument": name, "quantity": quantity, "reading": measured}
+
+
+def capture_profile(settings, acquire, *, radio_id, serial, setup, repeats,
+                    evm_standard_pct, calibration=None, meter=None, **runtime):
+    """Compare repeated independent RX frames with a fixed simulation.
+
+    acquire() must return a fresh Recording containing one complete known
+    frame. An optional open VISA meter is queried for power after each read.
+    The caller controls triggering, range, units and response timeout.
+    """
+    from dataclasses import asdict
+    from datetime import datetime, timezone
+    from .calibration import _finite, _identity, receiver_info
+    from .studio import _config
+
+    serial = _identity(serial, "serial")
+    radio_id = _identity(radio_id, "radio ID")
+    setup = _identity(setup, "setup description")
+    u = _finite(evm_standard_pct, "EVM standard uncertainty in percentage points")
+    if u < 0 or type(repeats) is not int or not 2 <= repeats <= 64:
+        raise ValueError("Need 2–64 observations and a non-negative uncertainty")
+    config = _config(settings)
+    evidence = dict(kind="fluxbench.rx.v1", radioId=radio_id, serial=serial, setup=setup,
+                    recordedAt=datetime.now(timezone.utc).isoformat(), evmStandardPct=u, frames=[])
+    if calibration is not None:
+        evidence["calibration"] = asdict(calibration)
+    hashes = set()
+    for _ in range(repeats):
+        recording = acquire()
+        if not isinstance(recording, Recording):
+            raise TypeError("acquire() must return a Recording")
+        receiver = receiver_info(recording)
+        if evidence.setdefault("receiver", receiver) != receiver:
+            raise ValueError("Receiver settings changed during profile acquisition")
+        frame = {}
+        if meter is not None:
+            frame["meter"] = read_meter(meter, "power")
+        if calibration is not None:
+            frame["power"] = calibration.apply(recording, serial=serial)
+        comparison = recording.evaluate(config, **runtime)
+        evidence.setdefault("waveform", comparison["config"])
+        m = comparison["measured"]
+        frame.update(sha256=comparison["cf32Sha256"], bits=m["bits"], errors=m["errors"],
+                     evmPct=_finite(m["evm"], "measured EVM"),
+                     referenceEvmPct=_finite(comparison["reference"]["evm"], "simulated EVM"),
+                     rmsResidualPct=comparison["rmsResidualPct"])
+        if frame["sha256"] in hashes:
+            raise ValueError("Repeated capture hash. Use a fresh recording per observation.")
+        hashes.add(frame["sha256"])
+        evidence["frames"].append(frame)
+    return evidence

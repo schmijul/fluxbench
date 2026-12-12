@@ -1,3 +1,4 @@
+import { billOfMaterials, hostPayload, summarizeEvidence } from './hardware-planning.mjs';
 // Necessary limits only. Neither RF quality nor host throughput follows from a
 // converter's maximum sample rate. Dual-channel clocks differ on the B210.
 const ettus = 'https://files.ettus.com/manual/page_usrp_b200.html';
@@ -35,16 +36,22 @@ export const units = {
   rx: 'RX channels',
   evmPct: 'EVM · %',
   ber: 'BER',
-  budgetEUR: 'Price · €',
+  budgetEUR: 'Kit budget · €',
 };
 export const fields = Object.keys(units);
+Object.assign(units, {
+  hostMBps: 'Payload · MB/s',
+  clockMHz: 'Clock · MHz',
+  clockRatio: 'Clock / rate',
+  sampleBytes: 'Bytes per IQ pair',
+});
 const present = (value) => value !== null && value !== undefined;
 function validate(key, value) {
   if (
     !Number.isFinite(value) ||
     value < 0 ||
     (key === 'ber' && value > 1) ||
-    (['tx', 'rx'].includes(key) && !Number.isInteger(value)) ||
+    (['tx', 'rx'].includes(key) && !Number.isSafeInteger(value)) ||
     (['frequencyMHz', 'sampleRateMSps', 'bandwidthMHz'].includes(key) && !value)
   ) {
     throw new RangeError('Check ' + (units[key] || key) + '.');
@@ -54,18 +61,49 @@ export function compare(requirements, devices = profiles) {
   if (!requirements || typeof requirements !== 'object' || Array.isArray(requirements))
     throw new TypeError('Expected requirements.');
   for (const key of Object.keys(requirements)) {
-    if (!fields.includes(key)) throw new Error('Unsupported requirement ' + key);
+    if (key !== 'sampleBytes' && !fields.includes(key)) throw new Error('Unsupported requirement ' + key);
     if (present(requirements[key])) validate(key, requirements[key]);
   }
   if (requirements.sampleRateMSps < requirements.bandwidthMHz && present(requirements.sampleRateMSps))
     throw new RangeError('Complex sample rate must cover the requested bandwidth.');
+  if (requirements.rx === 0 && requirements.tx === 0)
+    throw new RangeError('Choose at least one active channel.');
+  const host = hostPayload(requirements);
   return devices.map((device) => {
     const checks = [];
+    const bom = billOfMaterials(device);
+    const evidence =
+      device.evidence == null ? null : summarizeEvidence(device.evidence, device.id, requirements);
+    if (present(device.minMHz) && present(device.maxMHz) && device.minMHz > device.maxMHz)
+      throw Error('Minimum frequency exceeds maximum.');
+    if (host != null) {
+      const actual = device.hostMBps ?? null;
+      if (actual != null) validate('hostMBps', actual);
+      checks.push({
+        key: 'hostMBps',
+        required: host,
+        actual,
+        status: actual == null ? 'unknown' : actual >= host ? 'pass' : 'fail',
+      });
+    }
+    if (device.clockMHz != null && requirements.sampleRateMSps != null) {
+      validate('clockMHz', device.clockMHz);
+      const ratio = device.clockMHz / requirements.sampleRateMSps;
+      if (!(ratio > 0) || !Number.isFinite(ratio)) throw Error('Clock must be positive.');
+      const valid = Math.round(ratio) >= 1 && Math.abs(ratio - Math.round(ratio)) < 1e-9;
+      checks.push({
+        key: 'clockRatio',
+        required: 'Integer ≥ 1',
+        actual: ratio,
+        status: valid ? 'pass' : 'fail',
+      });
+    }
     for (const key of fields) {
       const required = requirements[key];
       if (!present(required)) continue;
-      let actual = device[key === 'budgetEUR' ? 'priceEUR' : key],
+      let actual = key === 'budgetEUR' ? bom.totalEUR : device[key],
         ok;
+      if (evidence && ['evmPct', 'ber'].includes(key)) actual = evidence.compatible ? evidence[key] : null;
       if (key === 'frequencyMHz') {
         actual = null;
         if (present(device.minMHz) && present(device.maxMHz)) {
@@ -98,6 +136,6 @@ export function compare(requirements, devices = profiles) {
       : !checks.length || checks.some((c) => c.status === 'unknown')
         ? 'unknown'
         : 'pass';
-    return { id: device.id, name: device.name, status, checks };
+    return { id: device.id, name: device.name, status, checks, bom, ...(evidence ? { evidence } : {}) };
   });
 }
