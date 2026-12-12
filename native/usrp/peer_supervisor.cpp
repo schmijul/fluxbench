@@ -20,7 +20,8 @@ pid_t launch(int here,int other,const char* path,const char* role) {
         if(dup2(here,wireFd)<0)_exit(126);
         close(here);
     }
-    if(setenv("FLUXBENCH_PAIR_ROLE",role,1)!=0)_exit(126);
+    if(setenv("FLUXBENCH_PAIR_ROLE",role,1)!=0 ||
+       setenv("FLUXBENCH_DIRECT_PAIR","1",1)!=0)_exit(126);
     execl(path,path,static_cast<char*>(nullptr));
     _exit(127);
 }
