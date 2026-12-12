@@ -1,7 +1,7 @@
 /**
  * Educational binary (32,16) LDPC and polar codes. No standard rate matching,
- * interleaver or CRC. Blocks never cross packet boundaries. Decoders consume
- * sliced bits as equal-confidence observations.
+ * interleaver or CRC. Blocks never cross packet boundaries. Decoders accept
+ * hard decisions or signed bit reliabilities (positive for zero).
  */
 const N = 32,
   K = 16;
@@ -51,15 +51,15 @@ function valid(word) {
   }
   return true;
 }
-function decodeLdpc(input, out) {
-  if (valid(input)) {
+function decodeLdpc(input, out, soft) {
+  if (!soft && valid(input)) {
     out.set(input.subarray(0, K));
     return;
   }
   const msg = new Float64Array(columns.length),
     belief = new Float64Array(N);
   const word = new Uint8Array(N);
-  for (let i = 0; i < N; i++) belief[i] = 1 - 2 * input[i];
+  for (let i = 0; i < N; i++) belief[i] = soft ? input[i] : 1 - 2 * input[i];
   // Layered normalized min-sum. Each check excludes a variable's own message.
   for (let iter = 0; iter < 10; iter++) {
     for (let j = 0; j < columns.length; j += 6) {
@@ -105,10 +105,10 @@ function encodePolar(bits, out) {
     for (let i = 0; i < N; i += 2 * step) for (let j = i; j < i + step; j++) out[j] ^= out[j + step];
   }
 }
-function decodePolar(input, out) {
-  const llr = new Int16Array(2 * N),
+function decodePolar(input, out, soft) {
+  const llr = new Float64Array(2 * N),
     partial = new Uint8Array(N);
-  for (let i = 0; i < N; i++) llr[i] = 1 - 2 * input[i];
+  for (let i = 0; i < N; i++) llr[i] = soft ? input[i] : 1 - 2 * input[i];
   let p = 0;
   // Successive cancellation, min-sum f and exact g. Children share workspace.
   function visit(start, width, offset) {
@@ -143,10 +143,10 @@ export function codeFor(code) {
         forward(bits.subarray(j, j + K), out.subarray(2 * j, 2 * j + N));
       return out;
     },
-    decode(bits) {
+    decode(bits, soft = false) {
       const out = new Uint8Array(informationBits(bits.length));
       for (let j = 0; j < out.length; j += K)
-        inverse(bits.subarray(2 * j, 2 * j + N), out.subarray(j, j + K));
+        inverse(bits.subarray(2 * j, 2 * j + N), out.subarray(j, j + K), soft);
       return out;
     },
   };

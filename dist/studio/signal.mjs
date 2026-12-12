@@ -15,6 +15,7 @@ const presets = {
 };
 const names = {
   code: 'FEC',
+  decoding: 'FEC decisions',
   jitter: 'Jitter · ps RMS',
   memory: 'PA memory',
   amPm: 'AM/PM · °',
@@ -65,6 +66,8 @@ const labels = {
   polar: 'Polar',
   lmmse: 'LMMSE',
   conv: 'Rate ½',
+  hard: 'Hard bits',
+  soft: 'Soft · max-log',
   true: 'On',
   false: 'Off',
 };
@@ -118,7 +121,7 @@ const stages = [
   },
   {
     name: 'Receiver',
-    fields: ['correctCfo', 'estimator', 'equalizer'],
+    fields: ['correctCfo', 'estimator', 'equalizer', 'decoding'],
     advanced: [],
     info: 'The frequency estimate is unambiguous within ±1 subcarrier. LMMSE assumes a uniform delay profile over up to 8 taps. One OFDM payload symbol counts as a packet.',
     flow: 'Timing & CFO → Remove CP → FFT → Channel estimate → Equalize → Slice',
@@ -127,6 +130,7 @@ const stages = [
   },
 ];
 const hiddenWhen = {
+  decoding: (c) => c.code === 'none',
   delay: (c) => c.channel !== 'multipath',
   echo: (c) => c.channel !== 'multipath',
   doppler: (c) => !['rayleigh', 'rician'].includes(c.channel),

@@ -27,8 +27,8 @@ export function encode(bits) {
   return coded;
 }
 
-/** Minimum Hamming distance, four-state hard Viterbi, full traceback. */
-export function decode(coded) {
+/** Four-state Viterbi. Positive soft metrics favour 0. */
+export function decode(coded, soft = false) {
   const count = informationBits(coded.length);
   const predecessor = new Uint8Array((count + 2) * 4);
   let cost = [0, Infinity, Infinity, Infinity],
@@ -38,9 +38,13 @@ export function decode(coded) {
       const earlier = state >> 1;
       // The next state fixes the input and the LSB of the old state.
       // Both generator taps include the old MSB so switching it flips both outputs.
-      const distance = (coded[2 * t] ^ parity(state)) + (coded[2 * t + 1] ^ parity(state & 5));
+      const x = coded[2 * t],
+        y = coded[2 * t + 1];
+      const distance = soft
+        ? (parity(state) ? x : -x) + (parity(state & 5) ? y : -y)
+        : (x ^ parity(state)) + (y ^ parity(state & 5));
       const a = cost[earlier] + distance,
-        b = cost[earlier + 2] + 2 - distance;
+        b = cost[earlier + 2] + (soft ? 0 : 2) - distance;
       next[state] = Math.min(a, b);
       predecessor[t * 4 + state] = a <= b ? earlier : earlier + 2;
     }

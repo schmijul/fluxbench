@@ -39,6 +39,7 @@ export const defaults = Object.freeze({
   equalizer: 'zf',
   estimator: 'preamble',
   code: 'none',
+  decoding: 'hard',
   jitter: 0,
   memory: 0,
   amPm: 0,
@@ -77,6 +78,7 @@ export const limits = {
   window: [0, 2048], // raised-cosine overlap in samples, ≤ cp
 };
 export const choices = {
+  decoding: ['hard', 'soft'],
   code: ['none', 'conv', 'ldpc', 'polar'],
   channel: ['ideal', 'awgn', 'multipath', 'rayleigh', 'rician'],
   equalizer: ['zf', 'mmse', 'none'],
@@ -166,7 +168,36 @@ function allocation(c) {
 }
 
 // Binary-reflected Gray labels on each PAM axis. Normalized to unit ensemble power.
-function constellationTable(m) {
+// Max-log bit metrics. Each Gray PAM axis is independent. When the channel
+// gain after equalization is u, the centroid is u*x and variance ∝ u²/|H|².
+// The common noise scale cancels in all three min-sum/path decoders.
+export function softDemapper(m) {
+  const size = m === 2 ? 2 : Math.sqrt(m),
+    width = Math.log2(size),
+    norm = m === 2 ? 1 : Math.sqrt((2 * (m - 1)) / 3);
+  const levels = Array.from({ length: size }, (_, i) => (2 * i - size + 1) / norm);
+  const distances = new Float64Array(size);
+  function axis(v, out, start, u, weight) {
+    for (let i = 0; i < size; i++) distances[i] = (v - u * levels[i]) ** 2;
+    for (let bit = 0; bit < width; bit++) {
+      let d0 = Infinity,
+        d1 = Infinity;
+      const mask = 1 << (width - bit - 1);
+      for (let i = 0; i < size; i++) {
+        if ((i ^ (i >> 1)) & mask) d1 = Math.min(d1, distances[i]);
+        else d0 = Math.min(d0, distances[i]);
+      }
+      out[start + bit] = (d1 - d0) * weight;
+    }
+  }
+  return (a, b, out, start, power = 1, regularizer = 0) => {
+    const u = power / Math.max(1e-18, power + regularizer);
+    const weight = u > 0 ? power / (u * u) : 0;
+    axis(a, out, start, u, weight);
+    if (m !== 2) axis(b, out, start + width, u, weight);
+  };
+}
+export function constellationTable(m) {
   if (m === 2)
     return {
       points: [
@@ -503,7 +534,9 @@ function decode(c, plan, frame, rx, table) {
   const txBits = frame.txBits,
     rxBits = new Uint8Array(txBits.length);
   const information = txBits.length / symbols;
-  const coded = new Uint8Array(plan.carriers.length * bitsPerSymbol);
+  const soft = !!frame.codec && c.decoding === 'soft';
+  const demap = soft ? softDemapper(c.modulation) : null;
+  const coded = new (soft ? Float64Array : Uint8Array)(plan.carriers.length * bitsPerSymbol);
   const h = vector(n),
     g = vector(n),
     re = vector(n),
@@ -570,13 +603,17 @@ function decode(c, plan, frame, rx, table) {
       energy += power;
       refC[j] += power;
       if (sent !== decision) symbolErrors++;
-      for (let bit = 0; bit < bitsPerSymbol; bit++)
-        coded[j * bitsPerSymbol + bit] = (decision >> (bitsPerSymbol - 1 - bit)) & 1;
+      if (soft) {
+        const equalized = c.equalizer !== 'none' && c.estimator !== 'none';
+        demap(a, b, coded, j * bitsPerSymbol, equalized ? h[k] ** 2 + g[k] ** 2 : 1, equalized ? invSnr : 0);
+      } else
+        for (let bit = 0; bit < bitsPerSymbol; bit++)
+          coded[j * bitsPerSymbol + bit] = (decision >> (bitsPerSymbol - 1 - bit)) & 1;
       if (p % Math.ceil(frame.labels.length / 8192) === 0) constellation.push([a, b]);
     }
     evmSymbol[s] = 100 * Math.sqrt(error / energy);
     const offset = s * information;
-    rxBits.set(frame.codec ? frame.codec.decode(coded) : coded, offset);
+    rxBits.set(frame.codec ? frame.codec.decode(coded, soft) : coded, offset);
     const before = errors;
     for (let i = offset; i < offset + information; i++) errors += txBits[i] ^ rxBits[i];
     if (errors !== before) packetErrors++;
