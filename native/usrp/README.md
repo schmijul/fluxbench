@@ -242,7 +242,12 @@ device mapping, sample file, or host-writable bind. The same combined log and
 wall-clock budget applies to the whole job. A build or process failure fails
 the command; the runner stops the surviving peer if necessary.
 
-This mode supports one channel at 1 MS/s, SC16, untimed TX and continuous RX.
+This mode supports one channel at 1 MS/s, untimed TX and continuous RX.
+The virtual wire and RX host buffers are SC16. For either isolated pair mode,
+the TX host buffer can also be UHD `fc32` (use `stream_args_t("fc32", "sc16")`).
+FluxBench scales each normalized I/Q value by 32768, rounds half away from zero,
+and saturates to the SC16 range. Non-finite samples fail the run. This does not
+change the wire format or enable scheduled bursts.
 RX timestamps advance by received sample count. It does not emulate transport
 timing, burst acknowledgments, stop/restart sessions, clock synchronization,
 RF propagation, or a connection to the Workbench. A successful process exit
