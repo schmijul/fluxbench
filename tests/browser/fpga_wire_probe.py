@@ -1,5 +1,7 @@
 """Prove actual Verilator I/Q output appears on the selected Workbench cable."""
 import argparse
+import json
+from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 from smoke import workbench_server, exact_button, SIM_TIMEOUT_MS
 
@@ -74,7 +76,21 @@ def exercise(page, url, touch):
     expect(page.locator(".fpga-wire-probe")).to_contain_text("I 1000 · Q -500")
     tap_wire(page, IN_COLOR, touch, "Captured HDL input")
     expect(page.locator(".fpga-wire-probe")).to_contain_text("I 16000 · Q -8000")
-    return "Bundled output 1802/0; imported input 16000/-8000 produced output 1000/-500."
+    # Disconnected stimulus may simulate idle cycles, but cannot verify the FIR.
+    fixture = json.loads((Path(__file__).resolve().parents[2] / "dist/examples/fir.fluxbench.json").read_text())
+    fixture["wires"] = [wire for wire in fixture["wires"] if wire["to"][1] != "IQ_IN"]
+    page.locator("#projectMenu").click()
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.locator("#projectFile").set_input_files({
+        "name": "disconnected.fluxbench.json", "mimeType": "application/json",
+        "buffer": json.dumps(fixture).encode(),
+    })
+    expect(page.locator("#projectDialog")).to_be_hidden()
+    exact_button(page, "FPGA Studio").click()
+    capture(page)
+    expect(page.locator(".fpga-comparison.pending strong")).to_have_text("FIR reference not checked")
+    expect(page.locator(".fpga-comparison")).to_contain_text("no input samples")
+    return "Bundled and imported live captures matched; no stimulus is explicitly not checked."
 
 
 def main():

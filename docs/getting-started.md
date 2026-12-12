@@ -65,6 +65,8 @@ Choose **Project → Load RF spectrum probe**, then **Start I/Q**. Tap a cable i
 
 The Workbench consumes a finite little-endian SC16 file (up to 8,192 I/Q pairs) in simulated time. Use **I/Q source** to load a different file and set its sample rate. The view advances slowly enough to inspect; it does not represent live physical RF or run UHD code. This sampled model supports a single unbranched path from the selected TX through supported cables, filters and amplifiers. It uses uniform cable attenuation and does not model cable delay, propagation, splitters, reflections, or measured hardware response. Sampled values are in dBFS, separate from the Workbench's carrier-power estimates in dBm.
 
+For a local SC16 source, **Save** and **Export project** record the selected transmitter, sample rate, and SHA-256 fingerprint, not the file bytes or name. Keep the original file. After reopening, select it again under **I/Q source**; the file can be renamed, but different contents cannot resume that replay. Then choose **Start I/Q**. If you no longer have the original, choose **Use bundled SC16** before attaching a replacement. Matching the fingerprint requires HTTPS or localhost. This does not affect the separate stock UHD run, which supplies its own I/Q.
+
 ## Run the RF control demo
 
 1. Choose **Project → Load RF Control**. An Arduino Uno is wired to an RF amplifier; a USRP source feeds the amplifier and a two-way splitter.
@@ -98,7 +100,7 @@ The browser-only server supports editing, wiring and previewing the existing GPI
 
 ## Share and reopen a project
 
-Open **Project → Export project** to download a `.fluxbench.json` file with the circuit, wiring, sketches, HDL, I/Q samples and run settings. Use **Project → Open project** in another browser to reload it. Confirm replacement when the open circuit has unsaved edits. A malformed file leaves the current workbench intact.
+Open **Project → Export project** to download a `.fluxbench.json` file with the circuit, wiring, sketches, HDL, FPGA I/Q component samples and run settings. Use **Project → Open project** in another browser to reload it. Confirm replacement when the open circuit has unsaved edits. A malformed file leaves the current workbench intact. The sampled RF Workbench stores a reference to a locally selected SC16 recording, not its samples. Older projects have no saved RF replay source; the Workbench labels the bundled fallback and records its transmitter and rate on the first successful run.
 
 You can also open the [portable FIR project](../dist/examples/fir.fluxbench.json) via **Project → Open project**. Reopening it in a fresh browser and selecting **FPGA Studio → Run HDL** reproduces the reference comparison.
 

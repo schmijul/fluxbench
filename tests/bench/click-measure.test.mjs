@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {solve} from '../../dist/data.js';
+import {connectionError,solve} from '../../dist/data.js';
 import {readMeasurement} from '../../dist/bench/measurement.js';
+import {readDigitalPin} from '../../dist/bench/logic.js';
 import {routeMetrics, projectRoutePoint, pointAlongRoute, quadraticPoints, cubicPoints} from '../../dist/bench/measure-route.js';
 
 const part = (id, type, props = {}) => ({id, type, props});
@@ -87,11 +88,46 @@ test('click position is normalized cumulative from → to arclength', () => {
 });
 
 test('opposing digital drives are ambiguous at the pin and its connected incoming wires', () => {
-  const a = coax('a','uno','D13','led','A');
-  const b = coax('b','uno','D12','led','A');
-  const state = bench([part('uno','arduino'),part('led','led')],[a,b]);
-  const outputs = {uno:{13:1,12:0}};
-  for (const target of [edge(a), edge(b), pin('led','A')]) assert.equal(probe(state,target,outputs).status,'conflict');
-  assert.equal(probe(state,edge(a),{uno:{13:1,12:1}}).status,'high');
-  assert.equal(probe(state,edge(b),{uno:{13:1}}).status,'undriven');
+  const a = coax('a','uno','D13','led','A'), b = coax('b','uno2','D13','led','A');
+  const aGround = coax('ag','uno','GND','led','K'), bGround = coax('bg','uno2','GND','led','K');
+  const parts = [part('uno','arduino'),part('uno2','arduino'),part('led','led')];
+  for (const order of [[a,b], [b,a]]) {
+    const state = bench(parts, []);
+    for (const wire of [...order,aGround,bGround]) {
+      assert.equal(connectionError(state,wire.from,wire.to),null);
+      state.wires.push(wire);
+    }
+    const outputs = {uno:{13:1},uno2:{13:0}};
+    for (const target of [edge(a), edge(b), pin('led','A')]) assert.equal(probe(state,target,outputs).status,'conflict');
+    assert.equal(readDigitalPin(state,outputs,'led','A').status,'conflict');
+    assert.equal(solve(state,outputs).active.led,false);
+    assert.match(solve(state,outputs).warnings.join(' '),/anode has conflicting drives/i);
+    assert.equal(probe(state,edge(a),{uno:{13:1},uno2:{13:1}}).status,'high');
+    assert.equal(probe(state,edge(b),{uno:{13:1}}).status,'undriven');
+    assert.equal(solve(state,{uno:{13:1}}).active.led,true);
+    assert.equal(solve(state,{}).active.led,false);
+  }
+});
+
+test('amplifier EN uses the same resolved GPIO signal and requires ground', () => {
+  const a = coax('a','uno','D13','amp','EN'), b = coax('b','uno2','D13','amp','EN');
+  const ground = coax('ground','uno','GND','amp','GND');
+  const inCable = coax('in','tx','TX','amp','IN');
+  const outCable = coax('out','amp','OUT','rx','RX');
+  const parts = [part('uno','arduino'),part('uno2','arduino'),part('amp','amp',{enabled:1}),part('tx','usrp'),part('rx','usrp')];
+  for (const order of [[a,b], [b,a]]) {
+    const state = bench(parts,[inCable,outCable,...order,ground]);
+    const outputs = {uno:{13:1},uno2:{13:0}};
+    assert.equal(readDigitalPin(state,outputs,'amp','EN').status,'conflict');
+    assert.equal(probe(state,pin('amp','EN'),outputs).status,'conflict');
+    assert.equal(solve(state,outputs).received.rx,null);
+    assert.match(solve(state,outputs).warnings.join(' '),/EN has conflicting drives/i);
+    assert.equal(solve(state,{uno:{13:1}}).received.rx,0);
+    assert.equal(solve(state,{uno:{13:0}}).received.rx,null);
+    assert.match(solve(state,{}).warnings.join(' '),/EN is undriven/i);
+    assert.equal(solve(state,{}).received.rx,null);
+    state.wires.pop();
+    assert.equal(solve(state,{uno:{13:1}}).received.rx,null);
+    assert.match(solve(state,{uno:{13:1}}).warnings.join(' '),/common ground is missing/i);
+  }
 });

@@ -239,6 +239,12 @@ export function compareFir(samples, cycles, resetCycles) {
   integer(resetCycles, "resetCycles");
   if (resetCycles < 1) throw new RangeError("resetCycles must be at least one.");
   if (!Array.isArray(cycles)) throw new TypeError("cycles must be an array.");
+  if (values.length === 0) return {
+    passed: false,
+    compared: 0,
+    message: "FIR reference not checked: no input samples.",
+    firstMismatch: null,
+  };
   const reference = firReference(values);
   const requiredCycles = resetCycles + values.length;
   let compared = 0;

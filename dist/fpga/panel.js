@@ -450,9 +450,9 @@ export function mountFpgaPanel(host, hooks = {}) {
       comparison.className = `fpga-comparison ${'pending'}`;
       try {
         const checked = compareFir(iqSamples, cycles, finiteInteger(partValue(part, 'resetCycles', DEFAULTS.resetCycles), DEFAULTS.resetCycles));
-        comparison.className = `fpga-comparison ${checked.passed ? 'passed' : 'failed'}`;
+        comparison.className = `fpga-comparison ${checked.passed ? 'passed' : checked.compared === 0 && !checked.firstMismatch ? 'pending' : 'failed'}`;
         comparison.innerHTML = `<strong></strong><span></span>`;
-        comparison.querySelector('strong').textContent = checked.passed ? 'FIR reference passed' : 'FIR reference mismatch';
+        comparison.querySelector('strong').textContent = checked.passed ? 'FIR reference passed' : checked.compared === 0 && !checked.firstMismatch ? 'FIR reference not checked' : 'FIR reference mismatch';
         const mismatch = checked.firstMismatch;
         comparison.querySelector('span').textContent = mismatch
           ? `${checked.message} Expected ${JSON.stringify(mismatch.expected)}, observed ${JSON.stringify(mismatch.actual)}.`

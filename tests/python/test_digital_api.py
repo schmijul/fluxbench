@@ -37,6 +37,35 @@ class DigitalApiTest(unittest.TestCase):
                     self.assertEqual([x["active"]["button-led-led"] for x in result["states"]],
                                      [False, True, False])
 
+    def test_conflict_and_mode_release_are_independent_of_wire_order(self):
+        project = {
+            "format": "fluxbench", "version": 1, "name": "GPIO contention",
+            "parts": [{"id": id, "type": kind, "x": i * 100, "y": 0, "props": {}}
+                      for i, (id, kind) in enumerate((("high", "arduino"), ("low", "arduino"), ("led", "led")))],
+            "scripts": {
+                "high": ("void setup() { pinMode(13, OUTPUT); digitalWrite(13, HIGH); delay(10); "
+                         "pinMode(13, INPUT); delay(5); pinMode(13, OUTPUT); } void loop() { delay(100); }"),
+                "low": ("void setup() { pinMode(13, OUTPUT); delay(5); pinMode(13, INPUT); } "
+                        "void loop() { delay(100); }"),
+            },
+        }
+        wires = [
+            {"id": f"{id}-{pin}", "from": [id, pin], "to": ["led", target]}
+            for id in ("high", "low") for pin, target in (("D13", "A"), ("GND", "K"))
+        ]
+        observations = []
+        for order in (wires, wires[::-1]):
+            states = run_digital_project(dict(project, wires=order),
+                                         [{"advanceMs": ms} for ms in (0, 5, 5, 5)])["states"]
+            self.assertEqual([x["timeMs"] for x in states], [0, 5, 10, 15])
+            self.assertEqual([x["active"]["led"] for x in states], [False, True, False, True])
+            self.assertEqual([x["outputs"]["high"].get("13") for x in states], [1, 1, None, 1])
+            self.assertEqual([x["outputs"]["low"].get("13") for x in states], [0, None, None, None])
+            self.assertRegex(" ".join(states[0]["warnings"]), "anode has conflicting drives")
+            self.assertTrue(all(not x["warnings"] for x in states[1:]))
+            observations.append(states)
+        self.assertEqual(*observations)
+
     def test_python_authored_round_trip_example(self):
         script = ROOT / "examples" / "python" / "arduino_round_trip.py"
         env = dict(os.environ, PYTHONPATH=str(ROOT / "python"))
