@@ -89,6 +89,42 @@ class RealProjectPair(unittest.TestCase):
         self.assertFalse(result['available'])
         self.assertIn('limited to 2,048', result['error'])
 
+    def test_immediate_finite_receiver_requires_the_whole_project_transfer(self):
+        project = json.loads(FIXTURE.read_text())
+        project['parts'][1]['props']['passbandMHz'] = .60
+        source = RX.read_text()
+        with tempfile.TemporaryDirectory() as d:
+            receiver = Path(d) / 'finite.cpp'
+            for count, error in (
+                (SAMPLES, None),
+                (SAMPLES - 3, 'receiver disagreed with the Workbench'),
+                (SAMPLES + 3, 'RX exited 7'),
+            ):
+                with self.subTest(count=count):
+                    finite = source.replace('STREAM_MODE_START_CONTINUOUS',
+                                            'STREAM_MODE_NUM_SAMPS_AND_DONE')
+                    finite = finite.replace('    rx->issue_stream_cmd(s);',
+                                            f'    s.num_samps = {count};\n    rx->issue_stream_cmd(s);')
+                    finite = finite.replace(
+                        'md.error_code == uhd::rx_metadata_t::ERROR_CODE_TIMEOUT) break;',
+                        'md.error_code == uhd::rx_metadata_t::ERROR_CODE_TIMEOUT) {\n'
+                        '            if (seen != s.num_samps) return 7;\n'
+                        '            break;\n'
+                        '        }')
+                    finite = finite.replace('        seen += count;',
+                                            '        seen += count;\n'
+                                            '        if (md.end_of_burst != (seen == s.num_samps)) return 8;')
+                    self.assertIn('s.num_samps = ', finite)
+                    receiver.write_text(finite)
+                    code, result = self.run_pair(project, rx=receiver)
+                    if error is None:
+                        self.assertEqual(code, 0, result)
+                        self.assertEqual((result['rxPairs'], result['rxSha256']), (SAMPLES, WIDE_HASH))
+                    else:
+                        self.assertEqual(code, 2, result)
+                        self.assertFalse(result['available'])
+                        self.assertIn(error, result['error'])
+
     def test_mismatched_independent_rx_is_not_a_success(self):
         project = json.loads(FIXTURE.read_text())
         with tempfile.TemporaryDirectory() as d:
