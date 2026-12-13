@@ -230,3 +230,25 @@
     flex-basis: auto;
   }
 }
+.net-ports {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+.net-ports > div {
+  padding: 14px;
+  margin-top: 10px;
+  border-radius: 12px;
+  background: var(--bg);
+}
+.net-devices {
+  display: grid;
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+.net-terminations {
+  display: grid;
+  gap: 12px;
+}
+.net-terminations:empty {
+  display: none;
+}

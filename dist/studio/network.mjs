@@ -1,5 +1,8 @@
 import {
   defaults,
+  deviceLabel,
+  portGroup,
+  deviceFiles,
   parseTouchstone,
   sweepNetwork,
   db,
@@ -142,7 +145,8 @@ export function mount(root, api) {
     rows = [],
     mark = 0,
     alive = true,
-    replace = false;
+    replace = false,
+    expanded = false;
   const $ = (q) => root.querySelector(q);
   const action = document.createElement('div');
   action.className = 'row';
@@ -150,7 +154,7 @@ export function mount(root, api) {
     '<button data-cmd="export">Export .s2p</button><button class="primary" data-cmd="import">Import Touchstone</button>';
   api.actions.append(action);
   root.innerHTML = `<div class="net-app stack">
-    <input type="file" hidden id="net-input">
+    <input type="file" hidden id="net-input"><input type="file" hidden id="net-attach">
     <div role="alert" class="net-error" hidden></div>
     <div class="net-plots">
       <section class="card">
@@ -180,7 +184,7 @@ export function mount(root, api) {
       <div id="net-edit" class="row"></div>
       <details><summary>Model &amp; limits</summary>
       <p>Linear small-signal model. Stages run left to right with a matched termination, unless the last device is a one-port load. The Smith chart displays S11 inside the unit circle. Group delay uses adjacent phase differences. Increase resolution to keep phase steps below 180°. Magnitude plots floor at −120 dB. The return loss display caps at 120 dB. Marker snaps to the nearest sweep point.</p>
-      <p>Import Touchstone replaces the path. To append, drop a .sNp file here or use Add stage. Match at marker inserts an ideal L-section at the input and optimizes only the selected frequency. Supports full S data, RI, MA and DB with a single real reference impedance in Touchstone v1 and v2. Complex values interpolate linearly within their data range. Unselected ports terminate in the file reference. All stages adapt to the sweep impedance. Invert a fixture to de-embed it in cascade. No fixture or measurement uncertainty is included.</p>
+      <p>Import Touchstone replaces the path. To append, drop a .sNp file here or use Add stage. Match at marker inserts an ideal L-section at the input and optimizes only the selected frequency. Supports full S data, RI, MA and DB with a single real reference impedance in Touchstone v1 and v2. Complex values interpolate linearly within their data range. Unselected ports default to the file reference. Port connections can override these loads or join ports across files. All stages adapt to the sweep impedance. Invert a fixture to de-embed it in cascade. No fixture or measurement uncertainty is included.</p>
       <button data-cmd="csv">Export sweep CSV</button> <button data-cmd="reset">Restore example</button></details>
     </section>
   </div>`;
@@ -224,6 +228,89 @@ export function mount(root, api) {
     config.marker = rows[mark].hz / 1e6;
     preview();
   }
+  function connections(s, devices, ports) {
+    const links = s.connections ?? [],
+      input = s.input ?? 1,
+      output = s.output ?? 2;
+    const available = ports
+      .map(({ label }, i) => [i + 1, label])
+      .filter(([id]) => id !== input && id !== output);
+    const devicesList =
+      devices.length === 1
+        ? ''
+        : deviceFiles(s)
+            .map(
+              (file, i) =>
+                '<span>' + deviceLabel(i) + ' · ' + esc(file.name) + ' · ' + devices[i].z0 + ' Ω</span>',
+            )
+            .join('');
+    const fields = available
+      .map(([port, label]) => {
+        const item = links.find((e) => e.port === port || (e.kind === 'link' && e.target === port));
+        const connection =
+          item?.kind === 'link'
+            ? 'to' + (item.port === port ? item.target : item.port)
+            : (item?.kind ?? 'matched');
+        const opts = [
+          ['matched', 'Matched · ' + ports[port - 1].z0 + ' Ω'],
+          ['open', 'Open'],
+          ['short', 'Short'],
+          ['load', 'Load · R + jX'],
+        ];
+        for (const [id, title] of available) {
+          if (
+            id === port ||
+            links.some((e) => e !== item && (e.port === id || (e.kind === 'link' && e.target === id)))
+          )
+            continue;
+          opts.push(['to' + id, 'Link to ' + title]);
+        }
+        return (
+          '<div class="row"><label class="field">Port ' +
+          label +
+          '<select data-port="' +
+          port +
+          '">' +
+          options(opts, connection) +
+          '</select></label>' +
+          (connection === 'load'
+            ? ['resistance', 'reactance']
+                .map(
+                  (key, i) =>
+                    '<label class="field">' +
+                    (i ? 'X' : 'R') +
+                    ' · Ω<input type="number" step="any" data-port="' +
+                    port +
+                    '" data-load="' +
+                    key +
+                    '" value="' +
+                    esc(item[key]) +
+                    '"></label>',
+                )
+                .join('')
+            : '') +
+          '</div>'
+        );
+      })
+      .join('');
+    return (
+      '<details class="net-ports" ' +
+      (expanded ? 'open' : '') +
+      '><summary>Port connections' +
+      (links.length ? ' · ' + links.length : '') +
+      '</summary><div class="stack">' +
+      (devicesList ? '<div class="net-devices">' + devicesList + '</div>' : '') +
+      '<div class="net-terminations">' +
+      fields +
+      '</div><div class="row">' +
+      (ports.length < 32 ? '<button data-cmd="attach">Add Touchstone to group</button>' : '') +
+      (devices.length > 1
+        ? '<button data-cmd="detach">Remove ' + deviceLabel(devices.length - 1) + '</button>'
+        : '') +
+      (links.length ? '<button data-cmd="clearLinks">Match spare ports</button>' : '') +
+      '</div><p>Each port accepts one connection. Links are ideal. Loads use constant complex impedance across the sweep. Newly added files start matched.</p></div></details>'
+    );
+  }
   function inspector() {
     const offset = $('#net-list').scrollLeft;
     $('#net-span').innerHTML =
@@ -249,13 +336,18 @@ export function mount(root, api) {
     edit.hidden = !s;
     if (!s) return;
     let fields = '',
+      extra = '',
       load = false;
     if (s.type === 'file') {
-      const file = parseTouchstone(s.name, s.data),
-        ports = Array.from({ length: file.n }, (_, i) => [i + 1, i + 1]);
-      load = file.n === 1;
+      const group = portGroup(s),
+        file = group.devices[0],
+        ports = group.ports.map(({ label }, i) => [i + 1, label]);
+      load = ports.length === 1;
+      extra = connections(s, group.devices, group.ports);
       fields = `<span class="muted">${fmt(file.rows[0].hz / 1e6, 6)}–${fmt(file.rows.at(-1).hz / 1e6, 6)} MHz · ${file.z0} Ω</span>`;
-      if (file.n > 1)
+      if (group.devices.length > 1)
+        fields = '<span class="muted">' + group.devices.length + ' files · ' + ports.length + ' ports</span>';
+      if (ports.length > 1)
         fields += ['input', 'output']
           .map(
             (key, i) =>
@@ -281,7 +373,14 @@ export function mount(root, api) {
     edit.innerHTML =
       fields +
       `<label class="row"><input type="checkbox" data-key="inverse" ${load ? 'disabled' : ''} ${s.inverse ? 'checked' : ''}> Invert</label>
-      <div class="row net-moves"><button aria-label="Move earlier" data-cmd="back" ${active ? '' : 'disabled'}>←</button><button aria-label="Move later" data-cmd="forward" ${active < config.stages.length - 1 ? '' : 'disabled'}>→</button><button data-cmd="remove">Remove</button></div>`;
+      <div class="row net-moves"><button aria-label="Move earlier" data-cmd="back" ${active ? '' : 'disabled'}>←</button><button aria-label="Move later" data-cmd="forward" ${active < config.stages.length - 1 ? '' : 'disabled'}>→</button><button data-cmd="remove">Remove</button></div>` +
+      extra;
+    if (extra) {
+      const details = edit.querySelector('.net-ports');
+      details.ontoggle = () => {
+        if (details.isConnected) expanded = details.open;
+      };
+    }
   }
   function render() {
     const ports = rows[0].s.length;
@@ -342,26 +441,39 @@ export function mount(root, api) {
     api.save(copy(config));
   }
   function fit() {
-    const files = config.stages.filter((s) => s.type === 'file').map((s) => parseTouchstone(s.name, s.data));
+    const files = config.stages
+      .filter((s) => s.type === 'file')
+      .flatMap(deviceFiles)
+      .map((s) => parseTouchstone(s.name, s.data));
     if (!files.length) throw Error('Import a Touchstone file to fit the sweep.');
     config.start = Math.max(...files.map((f) => f.rows[0].hz)) / 1e6;
     config.stop = Math.min(...files.map((f) => f.rows.at(-1).hz)) / 1e6;
     if (config.start > config.stop) throw Error('Files have no shared frequency range.');
     config.marker = (config.start + config.stop) / 2;
   }
-  async function load(file, replacePath = false) {
+  async function load(file, replacePath = false, attachTo = null) {
     if (!file) return;
     try {
       if (file.size > maxFile) throw Error('Choose a Touchstone file of at most 600 kB.');
       const data = await file.text();
       if (!alive) return;
       const parsed = parseTouchstone(file.name, data);
+      if (attachTo && path() !== attachTo) throw Error('Select the file stage again.');
       change(() => {
+        if (attachTo) {
+          (attachTo.devices ??= []).push({ name: file.name, data });
+          expanded = true;
+          fit();
+          return;
+        }
+        expanded = false;
         if (replacePath) config.stages = [];
-        if (config.stages.reduce((n, s) => n + (s.data?.length ?? 0), 0) + data.length > 1200000)
-          throw Error('Combined Touchstone limit is 1.2 MB.');
+        const terminated = !replacePath && rows[0].s.length === 1;
+        if (terminated && parsed.n === 1)
+          throw Error('The path already has a load. Remove it or link the new load to a spare port.');
         if (!config.stages.length) config.z0 = parsed.z0;
-        active = config.stages.push({ type: 'file', data, name: file.name }) - 1;
+        active = config.stages.length - Number(terminated);
+        config.stages.splice(active, 0, { type: 'file', data, name: file.name });
         fit();
       });
     } catch (e) {
@@ -373,6 +485,7 @@ export function mount(root, api) {
     if (!button) return;
     const { stage, cmd } = button.dataset;
     if (stage != null) {
+      expanded = false;
       active = Number(stage);
       inspector();
       $('#net-list [aria-pressed=true]').focus({ preventScroll: true });
@@ -408,6 +521,29 @@ export function mount(root, api) {
       replace = true;
       $('#net-input').click();
     }
+    if (cmd === 'attach') $('#net-attach').click();
+    if (cmd === 'clearLinks')
+      change(() => {
+        delete path().connections;
+      });
+    if (cmd === 'detach')
+      change(() => {
+        const s = path();
+        s.devices.pop();
+        const n = portGroup(s).ports.length;
+        s.connections = (s.connections ?? []).filter(
+          (entry) => entry.port <= n && (entry.kind !== 'link' || entry.target <= n),
+        );
+        if ((s.input ?? 1) > n || (s.output ?? 2) > n) {
+          delete s.input;
+          delete s.output;
+          s.connections = s.connections.filter(
+            (entry) => entry.port > 2 && (entry.kind !== 'link' || entry.target > 2),
+          );
+        }
+        if (n === 1) delete s.inverse;
+        fit();
+      });
     if (cmd === 'match')
       change(() => {
         const stages = matchInput(rows[mark], config.z0);
@@ -450,6 +586,31 @@ export function mount(root, api) {
       restoreMarker(+t.value);
       api.save(copy(config));
     }
+    if (t.id === 'net-attach') {
+      load(t.files[0], false, path());
+      t.value = '';
+    }
+    if (t.dataset.port) {
+      expanded = true;
+      change(() => {
+        const s = path(),
+          port = +t.dataset.port,
+          key = t.dataset.load;
+        if (key) {
+          if (!t.value) throw Error('Enter a load value.');
+          s.connections.find((e) => e.port === port)[key] = t.valueAsNumber;
+          return;
+        }
+        const links = (s.connections ?? []).filter(
+          (e) => e.port !== port && (e.kind !== 'link' || e.target !== port),
+        );
+        if (t.value.startsWith('to')) links.push({ port, kind: 'link', target: +t.value.slice(2) });
+        else if (t.value === 'load')
+          links.push({ port, kind: 'load', resistance: portGroup(s).ports[port - 1].z0, reactance: 0 });
+        else if (t.value !== 'matched') links.push({ port, kind: t.value });
+        s.connections = links;
+      });
+    }
     if (t.id === 'net-input') {
       load(t.files[0], replace);
       t.value = '';
@@ -468,6 +629,7 @@ export function mount(root, api) {
       t.value = '';
       if (type === 'file') {
         replace = false;
+        expanded = false;
         $('#net-input').click();
       } else if (type)
         change(() => {

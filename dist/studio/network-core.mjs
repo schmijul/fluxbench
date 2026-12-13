@@ -1,3 +1,4 @@
+import { reducePorts } from './network-ports.mjs';
 // Complex numbers are [real, imaginary]. Two-port matrices are in column order
 // S11, S21, S12, S22, normalized to real reference impedances.
 const zero = [0, 0],
@@ -7,9 +8,13 @@ const sub = ([a, b], [c, d]) => [a - c, b - d];
 const mul = ([a, b], [c, d]) => [a * c - b * d, a * d + b * c];
 const scale = ([a, b], k) => [a * k, b * k];
 const div = ([a, b], [c, d]) => {
-  const den = c * c + d * d;
-  if (!den) throw new RangeError('Singular network. Check fixture inversion or reflections.');
-  return [(a * c + b * d) / den, (b * c - a * d) / den];
+  // Normalize before squaring for deep stopbands and very high-Z terminations.
+  const norm = Math.max(Math.abs(c), Math.abs(d));
+  if (!norm) throw new RangeError('Singular network. Check fixture inversion or reflections.');
+  const x = c / norm,
+    y = d / norm,
+    den = x * x + y * y;
+  return [((a / norm) * x + (b / norm) * y) / den, ((b / norm) * x - (a / norm) * y) / den];
 };
 const polar = (r, t) => [r * Math.cos(t), r * Math.sin(t)];
 const mag = ([a, b]) => Math.hypot(a, b);
@@ -167,45 +172,120 @@ export function parseTouchstone(name, data) {
   return { n, z0, rows };
 }
 
+// Connected files share a global, one-based port index. The UI shows their
+// local port numbers alongside a device letter so identical filenames work.
+export function deviceFiles(stage) {
+  const extras = stage.devices ?? [];
+  requireValue(Array.isArray(extras) && extras.length < 32, 'Use up to 32 files per network group.');
+  return [stage, ...extras];
+}
+export const deviceLabel = (i) =>
+  i < 26 ? String.fromCharCode(65 + i) : 'A' + String.fromCharCode(65 + i - 26);
+export function portGroup(stage) {
+  const devices = deviceFiles(stage).map((f) => parseTouchstone(f.name, f.data));
+  const ports = devices.flatMap(({ n, z0 }, device) =>
+    Array.from({ length: n }, (_, i) => ({
+      device,
+      z0,
+      i,
+      label: (devices.length > 1 ? deviceLabel(device) + ' · ' : '') + (i + 1),
+    })),
+  );
+  requireValue(ports.length <= 32, 'Use up to 32 ports across all files in a group.');
+  return { devices, ports };
+}
+function interpolate({ rows }, hz) {
+  const tol = 1e-12 * Math.max(hz, 1);
+  requireValue(
+    hz >= rows[0].hz - tol && hz <= rows.at(-1).hz + tol,
+    'Frequency outside Touchstone data. Narrow the span or use the shared range.',
+  );
+  let lo = 0,
+    hi = rows.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (rows[mid].hz <= hz) lo = mid;
+    else hi = mid;
+  }
+  const l = rows[lo],
+    r = rows[hi];
+  const t = lo === hi ? 0 : Math.min(1, Math.max(0, (hz - l.hz) / (r.hz - l.hz)));
+  return (i) => add(scale(l.s[i], 1 - t), scale(r.s[i], t));
+}
 function sampled(stage) {
-  const { n, rows, z0 } = parseTouchstone(stage.name, stage.data);
+  const { devices, ports } = portGroup(stage);
   const a = stage.input ?? 1,
     b = stage.output ?? 2;
-  const valid = (k) => Number.isInteger(k) && k >= 1 && k <= n;
-  requireValue(valid(a) && (n === 1 || (valid(b) && a !== b)), 'Select distinct input and output ports.');
-  const indices =
-    n < 3
-      ? n === 1
-        ? [0]
-        : a === 1
-          ? [0, 1, 2, 3]
-          : [3, 2, 1, 0]
-      : [a - 1, b - 1].flatMap((col) => [a - 1, b - 1].map((row) => n * row + col));
-  return {
-    z0,
-    at(hz) {
-      const tol = 1e-12 * Math.max(hz, 1);
-      requireValue(
-        hz >= rows[0].hz - tol && hz <= rows.at(-1).hz + tol,
-        'Frequency outside Touchstone data. Narrow the span or use the shared range.',
-      );
-      let lo = 0,
-        hi = rows.length - 1;
-      while (hi - lo > 1) {
-        const mid = (lo + hi) >> 1;
-        if (rows[mid].hz <= hz) lo = mid;
-        else hi = mid;
+  const valid = (k) => Number.isInteger(k) && k >= 1 && k <= ports.length;
+  requireValue(
+    valid(a) && (ports.length === 1 || (valid(b) && a !== b)),
+    'Select distinct input and output ports.',
+  );
+  const external = ports.length === 1 ? [a] : [a, b];
+  const links = stage.connections ?? [];
+  requireValue(Array.isArray(links) && links.length <= ports.length, 'Check the list of port connections.');
+  const connections = new Map();
+  function available(p) {
+    requireValue(
+      valid(p) && !external.includes(p) && !connections.has(p),
+      'Use each port once. Set a connected port to Matched before reassigning it.',
+    );
+    return ports[p - 1].z0;
+  }
+  for (const entry of links) {
+    const { port, kind, target, resistance, reactance } = entry ?? {};
+    const z = available(port);
+    if (kind === 'link') {
+      const other = available(target);
+      requireValue(port !== target, 'Connect two different ports.');
+      const [r, t, u, s] = adapter(z, other);
+      connections.set(port, [
+        [port, r],
+        [target, t],
+      ]);
+      connections.set(target, [
+        [port, u],
+        [target, s],
+      ]);
+    } else {
+      let gamma;
+      if (kind === 'short') gamma = [-1, 0];
+      else if (kind === 'open') gamma = one;
+      else {
+        requireValue(
+          kind === 'load' && Number.isFinite(resistance) && resistance >= 0 && Number.isFinite(reactance),
+          'Use a nonnegative resistance and a finite reactance in ohms.',
+        );
+        const m = Math.max(z, resistance, Math.abs(reactance));
+        const r = resistance / m,
+          x = reactance / m,
+          ref = z / m;
+        gamma = div([r - ref, x], [r + ref, x]);
       }
-      const l = rows[lo],
-        r = rows[hi];
-      const t = lo === hi ? 0 : Math.min(1, Math.max(0, (hz - l.hz) / (r.hz - l.hz)));
-      return indices.map((i) => add(scale(l.s[i], 1 - t), scale(r.s[i], t)));
+      connections.set(port, [[port, gamma]]);
+    }
+  }
+  const internal = [...connections.keys()];
+  return {
+    inputZ: ports[a - 1].z0,
+    outputZ: ports[b - 1]?.z0,
+    at(hz) {
+      const data = devices.map((d) => interpolate(d, hz));
+      function sample(row, col) {
+        const left = ports[row - 1],
+          right = ports[col - 1];
+        if (left.device !== right.device) return zero;
+        const n = devices[left.device].n;
+        const index = n === 2 ? right.i * n + left.i : left.i * n + right.i;
+        return data[left.device](index);
+      }
+      if (!internal.length) return external.flatMap((col) => external.map((row) => sample(row, col)));
+      return reducePorts(external, internal, connections, sample);
     },
   };
 }
-
 // Redheffer star product avoids divisions by S21 in stopbands and allows
-// an arbitrary final one-port load. Higher ports terminate in their native Z0.
+// an arbitrary final one-port load. Unused ports default to their native Z0.
 export function cascade(a, b) {
   requireValue(a.length === 4, 'A one-port load must be last in the chain.');
   const factor = div(one, sub(one, mul(a[3], b[0])));
@@ -219,8 +299,11 @@ export function cascade(a, b) {
   ];
 }
 function adapter(from, to) {
-  const r = (to - from) / (from + to),
-    t = [(2 * Math.sqrt(from * to)) / (from + to), 0];
+  const scale = Math.max(from, to),
+    a = from / scale,
+    b = to / scale;
+  const r = (b - a) / (a + b),
+    t = [(2 * Math.sqrt(a * b)) / (a + b), 0];
   return [[r, 0], t, t, [-r, 0]];
 }
 function inverse(s) {
@@ -246,9 +329,8 @@ function compile(stage, z0) {
     const file = sampled(stage);
     compute = (hz) => {
       const s = file.at(hz);
-      if (z0 === file.z0) return s;
-      const a = cascade(adapter(z0, file.z0), s);
-      return a.length === 1 ? a : cascade(a, adapter(file.z0, z0));
+      const a = z0 === file.inputZ ? s : cascade(adapter(z0, file.inputZ), s);
+      return a.length === 1 || z0 === file.outputZ ? a : cascade(a, adapter(file.outputZ, z0));
     };
   } else if (type === 'line') {
     requireValue(
@@ -299,7 +381,9 @@ export function networkAt({ stages = defaults.stages, z0 = 50 } = {}) {
   requireValue(Number.isFinite(z0) && z0 > 0, 'Reference impedance must be positive.');
   requireValue(Array.isArray(stages) && stages.length <= 24, 'Use up to 24 stages.');
   requireValue(
-    stages.reduce((n, s) => n + (s?.type === 'file' ? s.data?.length : 0), 0) <= 1200000,
+    stages
+      .flatMap((s) => (s?.type === 'file' ? deviceFiles(s) : []))
+      .reduce((n, s) => n + s?.data?.length, 0) <= 1200000,
     'Combined Touchstone limit is 1.2 MB.',
   );
   const chain = stages.map((stage) => compile(stage, z0));
@@ -351,8 +435,11 @@ export function sweepNetwork(config = {}) {
   requireValue(Number.isInteger(count) && count >= 2 && count <= 4001, 'Use 2–4001 points.');
   const at = networkAt(config),
     size = start === stop ? 1 : count;
+  let previous = -1;
   const rows = Array.from({ length: size }, (_, i) => {
     const hz = (start + ((stop - start) * i) / Math.max(1, size - 1)) * 1e6;
+    requireValue(hz > previous, 'Sweep points coincide. Widen the span or reduce the point count.');
+    previous = hz;
     const s = at(hz);
     return { hz, s, ...measure(s, config.z0) };
   });
