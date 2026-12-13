@@ -213,6 +213,15 @@ class RealProjectPair(unittest.TestCase):
                                       '!= 226101 + static_cast<int64_t>(seen)')
         rx_source = rx_source.replace('        seen += count;',
             '        seen += count;\n        if (md.end_of_burst != (seen == 512)) return 8;')
+        # The local provider bounds each read to 100 ms. A temporary timeout
+        # while the graph processes a packet is not the end of a finite burst.
+        rx_source = rx_source.replace('    size_t seen = 0;',
+                                      '    size_t seen = 0;\n    unsigned timeouts = 0;')
+        rx_source = rx_source.replace(
+            'md.error_code == uhd::rx_metadata_t::ERROR_CODE_TIMEOUT) break;',
+            'md.error_code == uhd::rx_metadata_t::ERROR_CODE_TIMEOUT) {\n'
+            '            if (seen == 512 || ++timeouts == 12) break;\n'
+            '            continue;\n        }')
         rx_source = rx_source.replace('return capture ? 0 : 6;', 'return capture && seen == 512 ? 0 : 6;')
         tx_source = TX.read_text().replace('    auto tx =',
             '    u->set_time_now(uhd::time_spec_t(.040));\n    auto tx =').replace(
@@ -249,6 +258,33 @@ class RealProjectPair(unittest.TestCase):
                     code, rejected = self.run_pair(project, tx=tx, rx=rx, window=window)
                     self.assertEqual(code, 2, rejected)
                     self.assertIn(error, rejected['error'])
+
+            # A caller that catches the wrong-window error cannot arm again
+            # after the first packet has been consumed.
+            retry = rx_source.replace('    std::ofstream capture', r"""
+    std::array<Sample, 2> scratch{};
+    uhd::rx_metadata_t metadata{};
+    try {
+        for (unsigned attempt = 0; attempt < 12; ++attempt) {
+            if (rx->recv(scratch.data(), scratch.size(), metadata, 0.5, true) ||
+                metadata.error_code != uhd::rx_metadata_t::ERROR_CODE_TIMEOUT) return 21;
+        }
+        return 21;
+    } catch (const std::exception& error) {
+        if (std::string(error.what()).find("declared start sample") == std::string::npos) return 22;
+    }
+    s.time_spec = uhd::time_spec_t(.2261505);
+    try {
+        rx->issue_stream_cmd(s);
+        return 23;
+    } catch (const std::exception&) {
+        return 24;
+    }
+    std::ofstream capture""")
+            rx.write_text(retry)
+            code, rejected = self.run_pair(project, tx=tx, rx=rx, window='1151:512')
+            self.assertEqual(code, 2, rejected)
+            self.assertIn('RX exited 24', rejected['error'])
 
             project['wires'].pop(1)
             rx.write_text(rx_source.replace('capture && seen == 512', 'capture && seen == 0'))

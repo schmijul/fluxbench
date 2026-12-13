@@ -341,8 +341,12 @@ public:
     const auto skip=v.peerRxGate<=first?0:(v.peerRxGate-first+SAMPLE_NS-1)/SAMPLE_NS;
     // The Workbench graph is dense from its first sample. Verify the gate
     // against the independently declared offset before discarding any packet.
-    if(!v.peerStarted && rxWindow.count && skip!=static_cast<long long>(rxWindow.first))
+    if(!v.peerStarted && rxWindow.count && skip!=static_cast<long long>(rxWindow.first)){
+     // The first datagram was consumed; never let a retry treat a later one as sample zero.
+     v.active=false;
+     v.peerStarted=true;
      throw std::runtime_error("FluxBench Workbench RX window differs from the declared start sample");
+    }
     if(v.peerRxGate>first && !directPair && !rxWindow.count){
      v.active=false;
      v.peerStarted=true;
