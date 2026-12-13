@@ -201,6 +201,29 @@ class RealProjectPair(unittest.TestCase):
                 cursor += int(count)
             self.assertEqual(cursor, 100000 + SAMPLES, stock)
 
+    def test_scheduled_continuous_receive_captures_the_whole_workbench_waveform(self):
+        project = json.loads(FIXTURE.read_text())
+        rx = Path(__file__).with_name('fixtures') / 'peer_rx_scheduled_continuous.cpp'
+        with tempfile.TemporaryDirectory() as d:
+            tx = Path(d) / 'scheduled-tx.cpp'
+            tx.write_text(TX.read_text().replace(
+                '        md.end_of_burst',
+                '        md.has_time_spec = first == 0;\n'
+                '        md.time_spec = uhd::time_spec_t(.100);\n'
+                '        md.end_of_burst'))
+            code, scheduled = self.run_pair(project, tx=tx, rx=rx)
+            self.assertEqual(code, 0, scheduled)
+            self.assertEqual((scheduled['txPairs'], scheduled['rxPairs']), (SAMPLES, SAMPLES))
+            code, immediate = self.run_pair(project)
+            self.assertEqual(code, 0, immediate)
+            self.assertEqual(scheduled['rxSha256'], immediate['rxSha256'])
+            rx_inside = Path(d) / 'inside.cpp'
+            rx_inside.write_text(rx.read_text().replace('time_spec_t(.215)', 'time_spec_t(.226)'))
+            code, rejected = self.run_pair(project, tx=tx, rx=rx_inside)
+            self.assertEqual(code, 2, rejected)
+            self.assertIn('scheduled RX must arm no later than the first signal sample',
+                          rejected['error'])
+
     def test_timed_rx_checks_the_declared_workbench_sample_range(self):
         project = json.loads(FIXTURE.read_text())
         rx_source = RX.read_text().replace('STREAM_MODE_START_CONTINUOUS',
