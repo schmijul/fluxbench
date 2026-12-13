@@ -52,3 +52,25 @@ test('undo bounds and divergent editing', () => {
   assert.equal(log.canRedo, false);
   assert.equal(log.undo(), 10);
 });
+
+import { reconcile } from '../../dist/studio/sharing.mjs';
+test('Cross-tab merging preserves independent tools and resolves overlapping edits explicitly', () => {
+  const base = create();
+  const local = { ...base, modules: { signal: { fft: 64 }, circuit: { mode: 'ac' } } };
+  const remote = { ...base, modules: { network: { marker: 900 }, signal: { fft: 128 } } };
+  const review = reconcile(base, local, remote, 'network');
+  assert.deepEqual(review.conflicts, ['signal', 'network']);
+  const here = reconcile(base, local, remote, 'signal', 'here');
+  assert.equal(here.merged.modules.network.marker, 900);
+  assert.equal(here.merged.modules.signal.fft, 64);
+  const saved = reconcile(base, local, remote, 'signal', 'saved');
+  assert.equal(saved.merged.modules.signal.fft, 128);
+  assert.equal(saved.merged.modules.circuit.mode, 'ac');
+  const removed = reconcile(remote, remote, base, 'signal', 'saved');
+  assert.deepEqual(removed.merged, base);
+  const history = timeline(base);
+  history.push(local);
+  history.reset(remote);
+  assert.equal(history.canUndo, false);
+  assert.equal(history.undo(), remote);
+});

@@ -1,4 +1,7 @@
-import { persist, restore, timeline } from './project.mjs';
+import './lab-theme.mjs';
+import { create, restore, timeline } from './project.mjs';
+
+import { sharedWorkspace } from './sharing.mjs';
 
 // Lab uses mutable state (including transient selection). Take snapshots at
 // edit boundaries rather than on every frame of the renderer or simulator.
@@ -8,17 +11,33 @@ export function mountHistory({ snapshot, open, search, note }) {
     redo = document.getElementById('labRedo');
   let timer,
     dirty = false;
+  let base;
+  try {
+    base = restore(localStorage);
+  } catch {
+    base = create(JSON.parse(log.value));
+  }
+  const workspace = sharedWorkspace({
+    initial: base,
+    active: () => 'lab',
+    read: () => ({ ...base, lab: JSON.parse(log.value) }),
+    replace(next, reload) {
+      base = next;
+      if (reload) {
+        open(next.lab);
+        log.reset(snapshot());
+        undo.disabled = redo.disabled = true;
+      }
+    },
+    report(message) {
+      dirty = !!message;
+      if (message) note(message);
+    },
+  });
   function refresh() {
     undo.disabled = !log.canUndo;
     redo.disabled = !log.canRedo;
-    dirty = true;
-    try {
-      const project = restore(localStorage);
-      persist(localStorage, { ...project, lab: JSON.parse(log.value) });
-      dirty = false;
-    } catch {
-      note('Autosave unavailable. Export your lab before switching views.');
-    }
+    dirty = !workspace.save();
   }
   function checkpoint() {
     clearTimeout(timer);

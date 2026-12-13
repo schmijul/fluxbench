@@ -30,4 +30,14 @@ The NR chain implements the SS/PBCH subset of 3GPP TS 38.211 and TS 38.212. It u
 
 ## Reproducible checks
 
-Run `node --test tests/studio/radio.test.mjs` for waveform checks, a capture round trip and independent NR reference digests. With Python, NumPy, `importlib-resources` and `py3gpp==0.6.0` installed, `python tests/studio/radio_reference.py` compares eight complete transmitted sample vectors to a separate NR resource mapper and NumPy IFFT. The same script passes those reference samples to the browser receiver functions and checks decoded identities, frame numbers and CRCs.
+Run these commands from the repository root with Node.js 22+ and Python 3.9+ in a virtual environment.
+
+```sh
+node --test tests/studio/radio.test.mjs
+python -m pip install py3gpp==0.6.0
+python tests/studio/radio_reference.py
+```
+
+The Node suite checks the waveforms, a capture round trip and independent NR reference digests. The Python check uses py3gpp, NumPy and SciPy. A normal pip installation pulls in the dependencies. In an existing minimal environment without the `importlib-resources` backport, the script uses Python’s standard `importlib.resources` module while importing py3gpp.
+
+The script checks every SSB index from 0 to 7, with different physical cell IDs, frame numbers and half-frame flags. It compares all transmitted sample components to an independent NR resource mapper and NumPy IFFT with absolute tolerance 10⁻⁷. It also passes those reference samples to the Studio receiver in Node and checks the recovered metadata and CRC. A successful run prints `8 independent SS/PBCH waveforms matched and decoded`.

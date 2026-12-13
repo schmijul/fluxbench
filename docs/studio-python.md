@@ -160,7 +160,7 @@ samples. `cycles` records output-valid cycle indices. A pipeline's
 `latencyCycles` is measured from the first valid input to the first
 valid output. Check cadence and sample count before feeding the result
 back to the receiver. A failed HDL reference comparison is preserved in
-the report. Full setup details are in [HDL and I/Q](hdl-and-iq.md).
+the report. For a clocked process that retains state across calls, see [HDLStream](hdlstream.md). Full setup details are in [HDL and I/Q](hdl-and-iq.md).
 
 Network sweep inputs use MHz and outputs use Hz, delay in ns, and S
 parameters in S11/S21/S12/S22 order as real and imaginary pairs. JSON

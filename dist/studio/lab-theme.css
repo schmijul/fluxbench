@@ -1,0 +1,241 @@
+/* Only change chrome and controls. The canvas, library renderings, cable
+   swatches and air-path diagram keep their calibrated drawing colours. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #14161f;
+  --panel: #1c202c;
+  --raised: #252a39;
+  --ink: #f3f5ff;
+  --muted: #abb3c6;
+  --line: #363d51;
+  --bd: var(--line);
+  --accent: #b6abff;
+  --soft: #302c4a;
+  --purple: #6151c8;
+  --good: #6ed4b2;
+  --positive: #18332f;
+  --green-line: #2c6257;
+  --bad: #ff929d;
+  --negative: #45242f;
+  --red-line: #87414d;
+  color: var(--ink);
+  background: var(--bg);
+  accent-color: var(--accent);
+  scrollbar-color: var(--line) var(--bg);
+}
+:root[data-theme='dark']
+  :is(
+    body > header,
+    .utility-drawer,
+    .console,
+    .bench-live-inputs,
+    dialog,
+    .viewlabel,
+    .toolbox,
+    .zoom,
+    #inspector,
+    .measurement-panel,
+    .iq-controls,
+    .iq-probe,
+    .editorbar,
+    #library,
+    .part-library,
+    .part-library__header
+  ) {
+  background: var(--panel);
+  border-color: var(--bd);
+  color: var(--ink);
+}
+:root[data-theme='dark']
+  :is(
+    .secondary,
+    .bench-tools button,
+    .bench-live-inputs button,
+    .fpga-panel .secondary,
+    input,
+    select,
+    textarea,
+    .measurement-picker select,
+    .part-library__search input,
+    .fpga-fields input,
+    .fpga-devicebar select
+  ) {
+  color: var(--ink);
+  border-color: var(--bd);
+  background: var(--raised);
+}
+:root[data-theme='dark'] :is(input:not([type='range']), select, textarea):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+:root[data-theme='dark'] #perspective {
+  background: transparent;
+  color: var(--ink);
+}
+:root[data-theme='dark'] option {
+  background: var(--panel);
+  color: var(--ink);
+}
+:root[data-theme='dark']
+  :is(
+    .subtle,
+    .path,
+    .viewcount,
+    .tab,
+    .ctab,
+    .toolbox button,
+    .zoom button,
+    .zoom span,
+    .viewlabel i svg,
+    .delete,
+    dialog p,
+    .empty,
+    .measurement-picker,
+    .airpath-budget dt,
+    .airpath-pair legend,
+    .iq-axis,
+    .iq-probe small,
+    .iq-controls small,
+    #measurementDelta,
+    #inspector p,
+    #studioNav a,
+    .labHistory button,
+    .utility-drawer summary span,
+    .utility-drawer summary output
+  ) {
+  color: var(--muted);
+}
+:root[data-theme='dark'] :is(.tab, .ctab).current {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+:root[data-theme='dark'] :is(.utility-drawer summary, .fpga-fields label) {
+  color: var(--ink);
+}
+:root[data-theme='dark']
+  :is(
+    #studioNav a[aria-current],
+    #studioNav a:hover,
+    .toolbox button.on,
+    .bench-live-inputs button[aria-pressed='true'],
+    .iq-mode-row button[aria-pressed='true'],
+    .labHistory button:hover:enabled,
+    .part-library__icon,
+    .version,
+    .ctab span
+  ) {
+  background: var(--soft);
+  border-color: var(--bd);
+  color: var(--accent);
+}
+@media (max-width: 640px) {
+  :root[data-theme='dark'] #studioNav a:last-child {
+    color: var(--accent);
+    background: var(--soft);
+  }
+}
+:root[data-theme='dark'] :is(.blink-guide, .pin, .airpath-budget, #codeinfo) {
+  background: var(--soft);
+  border-color: var(--bd);
+}
+:root[data-theme='dark'] :is(.blink-guide a, .studioHint a, .fpga-eyebrow) {
+  color: var(--accent);
+}
+:root[data-theme='dark'] :is(.secondary, .bench-tools button, .toolbox button, .zoom button):enabled:hover {
+  background: var(--soft);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+:root[data-theme='dark'] :is(.remove, .fpga-inline-error) {
+  color: var(--bad);
+}
+:root[data-theme='dark'] :is(.status, .fpga-chip[data-state='ready'], .fpga-comparison.passed) {
+  background: var(--positive);
+  color: var(--good);
+  border-color: var(--green-line);
+}
+:root[data-theme='dark'] :is(.fpga-diagnostics, .fpga-chip[data-state='error'], .fpga-comparison.failed) {
+  background: var(--negative);
+  color: var(--bad);
+  border-color: var(--red-line);
+}
+:root[data-theme='dark']
+  :is(th, td, .airpath-pair fieldset, .airpath-budget div:last-child, .fpga-cycle-card) {
+  border-color: var(--bd);
+}
+:root[data-theme='dark'] :is(.pin, th, footer, .fpga-cycle-values, .fpga-chip) {
+  color: var(--muted);
+  background: var(--raised);
+}
+:root[data-theme='dark'] .measurement-pinned {
+  color: #ffd39c;
+  border-color: var(--bd);
+}
+:root[data-theme='dark'] dialog::backdrop {
+  background: #080913a6;
+}
+:root[data-theme='dark'] :is(#code, .fpga-source, .fpga-plots figure, #iqChart) {
+  background: var(--bg);
+  color: #e1dbff;
+  border-color: var(--bd);
+}
+:root[data-theme='dark'] #iqTraceA {
+  stroke: var(--accent);
+}
+:root[data-theme='dark'] #iqTraceB {
+  stroke: var(--good);
+}
+
+:root[data-theme='dark'] .part-library {
+  --library-ink: var(--ink);
+  --library-muted: var(--muted);
+  --library-line: var(--bd);
+  --library-lilac: var(--raised);
+  --library-accent: var(--accent);
+}
+:root[data-theme='dark']
+  :is(.part-group__toggle, .part-group__chevron, .part-library__empty, .part-library__search-icon) {
+  color: var(--muted);
+}
+:root[data-theme='dark'] .part-group__count {
+  color: var(--muted);
+  background: var(--bg);
+  border-color: var(--bd);
+}
+:root[data-theme='dark'] .part-card {
+  border-color: var(--bd);
+}
+:root[data-theme='dark'] .part-card::after {
+  box-shadow: none;
+}
+:root[data-theme='dark'] :is(.part-group__toggle, .part-card):hover {
+  color: var(--ink);
+  background: var(--soft);
+  border-color: var(--accent);
+}
+:root[data-theme='dark'] .part-library__content {
+  scrollbar-color: var(--line) transparent;
+}
+
+:root[data-theme='dark'] .fpga-panel {
+  --fpga-purple: var(--purple);
+  --fpga-ink: var(--ink);
+  --fpga-muted: var(--muted);
+  --fpga-border: var(--bd);
+  --fpga-soft: var(--soft);
+  background: var(--bg);
+}
+:root[data-theme='dark'] :is(.fpga-empty, .fpga-devicebar, .fpga-card, .fpga-results, .fpga-runbar) {
+  background: var(--panel);
+}
+:root[data-theme='dark'] .fpga-diagnostics[data-kind='info'] {
+  color: var(--ink);
+  border-color: var(--line);
+  background: var(--soft);
+}
+:root[data-theme='dark'] .fpga-grid {
+  stroke: var(--line);
+}
+:root[data-theme='dark'] :is(.fpga-axis-label, .fpga-axis-title, .fpga-legend) {
+  fill: var(--muted);
+}

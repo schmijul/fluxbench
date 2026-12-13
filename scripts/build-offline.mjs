@@ -2,6 +2,7 @@
 import fs from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { modules as tools } from '../dist/studio/project.mjs';
 import { createRequire } from 'node:module';
 const { build } = createRequire(import.meta.url)('esbuild');
 const dist = fileURLToPath(new URL('../dist', import.meta.url));
@@ -30,20 +31,7 @@ const plugin = {
       let contents = await fs.readFile(filename, 'utf8');
       // Keep an explicit allowlist to prevent dynamic imports from bundling workers.
       if (filename === path.join(dist, 'studio/main.mjs')) {
-        const modules = [
-          'network',
-          'hardware',
-          'signal',
-          'stream',
-          'circuit',
-          'ofdm',
-          'network-core',
-          'flow',
-          'instruments',
-          'radio',
-          'physics',
-          'receiver',
-        ];
+        const modules = [...tools,'ofdm','network-core'];
         const loader =
           '{' + modules.map((m) => JSON.stringify(m) + ":()=>import('./" + m + ".mjs')").join(',') + '}';
         contents = contents.replace(

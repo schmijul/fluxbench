@@ -1,11 +1,24 @@
 """Optional NR SS/PBCH grid and waveform reference check with py3gpp 0.6.0."""
 
-from pathlib import Path
+import importlib.resources
+import importlib.util
 import json
+from pathlib import Path
 import subprocess
+import sys
 
 import numpy as np
-import py3gpp as nr
+
+# py3gpp 0.6 imports files() and as_file() from the backport even on
+# Python 3.9+. Limit the stdlib alias to that import in minimal environments.
+if importlib.util.find_spec("importlib_resources") is None:
+    sys.modules["importlib_resources"] = importlib.resources
+    try:
+        import py3gpp as nr
+    finally:
+        del sys.modules["importlib_resources"]
+else:
+    import py3gpp as nr
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -48,9 +61,9 @@ def run():
         text=True, input=json.dumps(frames), capture_output=True,
     )
     results = json.loads(output.stdout)
-    assert len(results) == len(frames)
+    np.testing.assert_equal(len(results), len(frames))
     for result, frame in zip(results, frames):
-        assert result['metadata'] == {**frame['config'], 'valid': True}
+        np.testing.assert_equal(result['metadata'], {**frame['config'], 'valid': True})
         np.testing.assert_allclose(result['tx'], frame['samples'], rtol=0, atol=1e-7)
     print(f'{len(frames)} independent SS/PBCH waveforms matched and decoded')
 

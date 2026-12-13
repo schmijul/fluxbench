@@ -1,4 +1,5 @@
-import { restore, create, timeline, decode, encode, persist, maxBytes } from './project.mjs';
+import { restore, create, timeline, decode, encode, maxBytes } from './project.mjs';
+import { sharedWorkspace } from './sharing.mjs';
 const $ = (selector) => document.querySelector(selector);
 const pages = {
   signal: [
@@ -41,6 +42,11 @@ const pages = {
     'Check nonlinear response, trace impedance and board temperature.',
     'harmonic balance envelope fields thermal microstrip',
   ],
+  arrays: [
+    'MIMO & arrays',
+    'Separate two OFDM streams or steer an antenna array.',
+    'antenna angle ULA beamforming spatial multiplexing interference MMSE ZF',
+  ],
   receiver: [
     'Neural receiver',
     'Compare an adaptive equalizer with standard OFDM decoding.',
@@ -77,20 +83,24 @@ $('#theme').onchange = () => {
     localStorage.setItem('fluxbench.theme', $('#theme').value);
   } catch {}
 };
+const workspace = sharedWorkspace({
+  initial: project,
+  read: () => log.value,
+  active: () => current,
+  replace(next, reload) {
+    log.reset(next);
+    if (reload) render();
+  },
+  report(message) {
+    loadError = message;
+    sync(false);
+  },
+});
 function sync(write = true) {
+  if (write) return workspace.save();
   $('#undo').disabled = !log.canUndo;
   $('#redo').disabled = !log.canRedo;
-  if (write) {
-    try {
-      persist(localStorage, log.value);
-      loadError = null;
-    } catch (e) {
-      loadError = e.message;
-    }
-  }
-  $('#saveState').textContent = loadError
-    ? 'Local storage unavailable · Export your changes. ' + loadError
-    : log.value.lab.name + ' · Local workspace';
+  $('#saveState').textContent = loadError ? loadError : log.value.lab.name + ' · Local workspace';
   $('#saveState').classList.toggle('error', Boolean(loadError));
 }
 function download(name, data, type = 'text/plain') {
@@ -202,6 +212,7 @@ $('#export').onclick = async () => {
       radio: 'radio',
       physics: 'physics',
       receiver: 'receiver',
+      arrays: 'arrays',
     })) {
       const { defaults } = await import('./' + file + '.mjs');
       complete[key] = { ...defaults, ...modules[key] };

@@ -111,6 +111,16 @@ def exercise(page, url, viewport, screenshots):
     expect(loc('.ph-compare')).to_contain_text('BER')
     check('physics')
 
+    tool('MIMO & arrays')
+    expect(loc('.ar-metrics')).to_contain_text('BER')
+    check('mimo')
+    loc('.ar-lab [name=mode]').select_option('beam')
+    expect(loc('.ar-metrics')).to_contain_text('Array gain')
+    expect(loc('#status')).to_have_text('Array analysis ready')
+    loc('.ar-lab [name=elementCount]').fill('4')
+    loc('.ar-lab [name=elementCount]').press('Tab')
+    expect(loc('.ar-metrics')).to_contain_text('6.021 dB')
+    check('array')
     tool('Neural receiver')
     expect(loc('#status')).to_have_text('Comparison ready')
     score=loc('.rx-score').last.text_content()
@@ -149,7 +159,8 @@ def exercise(page, url, viewport, screenshots):
     data=downloaded.value.path().read_bytes()
     project=json.loads(data)
     assert project['lab']['name']=='RF Spectrum Probe'
-    assert set(project['modules'])=={'signal','stream','circuit','network','hardware', 'flow', 'instruments', 'radio', 'physics', 'receiver'}
+    assert project['modules']['arrays']['elements'] == 4
+    assert set(project['modules'])=={'signal','stream','circuit','network','hardware', 'flow', 'instruments', 'radio', 'physics', 'receiver', 'arrays'}
     loc('#project').click()
     loc('#reset').click()
     expect(loc('.hw-list summary').first).to_contain_text('Missing data')
@@ -170,6 +181,8 @@ def exercise(page, url, viewport, screenshots):
     expect(loc('#saveState')).to_contain_text('RF Spectrum Probe')
     loc('nav a[href="index.html"]').click()
     expect(loc('#projectTitle')).to_have_text('RF Spectrum Probe')
+    expect(loc('html')).to_have_attribute('data-theme','dark')
+    check('lab-dark')
     assert not errors,errors
 
 

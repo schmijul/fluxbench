@@ -13,6 +13,7 @@ export const modules = [
   'radio',
   'physics',
   'receiver',
+  'arrays',
 ];
 export const maxBytes = 12_000_000;
 export const create = (lab = { name: 'Untitled bench', parts: [], wires: [], scripts: {} }) => ({
@@ -85,6 +86,10 @@ export function timeline(initial) {
     },
     get canRedo() {
       return after.length > 0;
+    },
+    reset(next) {
+      before.length = after.length = 0;
+      current = next;
     },
     push(next) {
       append(before, current);
