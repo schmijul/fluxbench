@@ -70,6 +70,7 @@ bool transfer(int fd, void* data, size_t size, bool writing) {
 int main(int argc,char** argv) {
     const bool custom=argc==2 && std::strcmp(argv[1],"local-pair")==0;
     if(argc!=1 && !custom)return 2;
+    const bool window=custom && std::getenv("FLUXBENCH_RX_WINDOW");
     int fromTx[2], toRx[2];
     if(socketpair(AF_UNIX,SOCK_SEQPACKET|SOCK_CLOEXEC,0,fromTx)<0 ||
        socketpair(AF_UNIX,SOCK_SEQPACKET|SOCK_CLOEXEC,0,toRx)<0)return 2;
@@ -79,7 +80,7 @@ int main(int argc,char** argv) {
     const auto tx=launch(fromTx[1],fromTx[0],custom?"/run/tx-client":"/flux-runtime/sysroot/usr/libexec/uhd/examples/tx_samples_from_file","tx",custom);
     pid_t rx=-1;
     close(fromTx[1]);
-    bool ok=tx>0;
+    bool ok=tx>0, rxClosed=false;
     unsigned char b[9+8192];
     size_t pairs=0;
     while(ok){
@@ -104,9 +105,17 @@ int main(int argc,char** argv) {
             if(!transfer(1,h,sizeof(h),true) || !transfer(1,chunk,length,true) ||
                !transfer(0,h,sizeof(h),false)){ok=false;break;}
             const size_t result=h[0]+256u*h[1];
-            if(result && (result!=part || !transfer(0,chunk,length,false) ||
-               send(toRx[1],offset==0?b:chunk,length+(offset==0?prefix:0),MSG_NOSIGNAL)
-                   !=static_cast<ssize_t>(length+(offset==0?prefix:0)))){ok=false;break;}
+            if(result){
+                if(result!=part || !transfer(0,chunk,length,false)){ok=false;break;}
+                if(!rxClosed){
+                    const auto size=length+(offset==0?prefix:0);
+                    const auto sent=send(toRx[1],offset==0?b:chunk,size,MSG_NOSIGNAL);
+                    if(sent!=static_cast<ssize_t>(size)){
+                        if(window && sent<0 && (errno==EPIPE || errno==ECONNRESET))rxClosed=true;
+                        else{ok=false;break;}
+                    }
+                }
+            }
             if(rx<0){
                 rx=launch(toRx[0],toRx[1],custom?"/run/rx-client":"/flux-runtime/sysroot/usr/libexec/uhd/examples/rx_samples_to_file","rx",custom);
                 close(toRx[0]);

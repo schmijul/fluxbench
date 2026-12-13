@@ -1,6 +1,7 @@
 """Run independent C++ clients through the same graph as the Workbench."""
 import hashlib
 import json
+import math
 import os
 import re
 from pathlib import Path
@@ -24,6 +25,14 @@ WIDE_HASH = '2b44fdcc7629ddf45852933a801b2a1d25d8d9d2c92d126dd1c5fd251e27a22e'
 class ProjectOptions(unittest.TestCase):
     def test_project_and_transmitter_belong_only_to_project_pair(self):
         for args, message in (
+            (('run-pair', '--tx-source', TX, '--rx-source', RX, '--rx-window', '1:2'),
+             '--rx-window requires --project'),
+            (('run-pair', '--tx-source', TX, '--rx-source', RX, '--rx-window', '1:0',
+              '--project', FIXTURE, '--tx-id', 'tx'), '--rx-window must select'),
+            (('run-pair', '--tx-source', TX, '--rx-source', RX, '--rx-window', '2000:50',
+              '--project', FIXTURE, '--tx-id', 'tx'), '--rx-window must select'),
+            (('run-pair', '--tx-source', TX, '--rx-source', RX, '--rx-window', 'no:10',
+              '--project', FIXTURE, '--tx-id', 'tx'), '--rx-window must be START:COUNT'),
             (('run', '--project', FIXTURE), '--project is only for run-pair'),
             (('run-pair', '--tx-source', TX, '--rx-source', RX, '--project', FIXTURE),
              '--project and --tx-id must be used together'),
@@ -39,12 +48,13 @@ class ProjectOptions(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get('FLUXBENCH_UHD_RUNTIME'), 'no local pinned UHD runtime')
 class RealProjectPair(unittest.TestCase):
-    def run_pair(self, project, tx=TX, rx=RX, tx_id='tx'):
+    def run_pair(self, project, tx=TX, rx=RX, tx_id='tx', window=None):
         with tempfile.TemporaryDirectory() as d:
             saved = Path(d) / 'project.fluxbench.json'
             saved.write_text(json.dumps(project))
             return cli(Path(os.environ['FLUXBENCH_UHD_RUNTIME']), 'run-pair',
-                       '--tx-source', tx, '--rx-source', rx, '--project', saved, '--tx-id', tx_id)
+                       '--tx-source', tx, '--rx-source', rx, '--project', saved, '--tx-id', tx_id,
+                       *(() if window is None else ('--rx-window', window)))
 
     def test_invalid_transmitter_reports_a_project_error_before_compiling(self):
         project = json.loads(FIXTURE.read_text())
@@ -190,6 +200,97 @@ class RealProjectPair(unittest.TestCase):
                 self.assertEqual(round((int(seconds) + float(fraction)) * 1e6), cursor)
                 cursor += int(count)
             self.assertEqual(cursor, 100000 + SAMPLES, stock)
+
+    def test_timed_rx_checks_the_declared_workbench_sample_range(self):
+        project = json.loads(FIXTURE.read_text())
+        rx_source = RX.read_text().replace('STREAM_MODE_START_CONTINUOUS',
+                                           'STREAM_MODE_NUM_SAMPS_AND_DONE')
+        rx_source = rx_source.replace('    s.stream_now = true;',
+            '    u->set_time_now(uhd::time_spec_t(.125));\n'
+            '    s.stream_now = false;\n    s.num_samps = 512;\n'
+            '    s.time_spec = uhd::time_spec_t(.2261005);')
+        rx_source = rx_source.replace('!= static_cast<int64_t>(seen)',
+                                      '!= 226101 + static_cast<int64_t>(seen)')
+        rx_source = rx_source.replace('        seen += count;',
+            '        seen += count;\n        if (md.end_of_burst != (seen == 512)) return 8;')
+        # The local provider bounds each read to 100 ms. A temporary timeout
+        # while the graph processes a packet is not the end of a finite burst.
+        rx_source = rx_source.replace('    size_t seen = 0;',
+                                      '    size_t seen = 0;\n    unsigned timeouts = 0;')
+        rx_source = rx_source.replace(
+            'md.error_code == uhd::rx_metadata_t::ERROR_CODE_TIMEOUT) break;',
+            'md.error_code == uhd::rx_metadata_t::ERROR_CODE_TIMEOUT) {\n'
+            '            if (seen == 512 || ++timeouts == 12) break;\n'
+            '            continue;\n        }')
+        rx_source = rx_source.replace('return capture ? 0 : 6;', 'return capture && seen == 512 ? 0 : 6;')
+        tx_source = TX.read_text().replace('    auto tx =',
+            '    u->set_time_now(uhd::time_spec_t(.040));\n    auto tx =').replace(
+            '        md.end_of_burst',
+            '        md.has_time_spec = first == 0;\n'
+            '        md.time_spec = uhd::time_spec_t(.140);\n        md.end_of_burst')
+        with tempfile.TemporaryDirectory() as d:
+            tx, rx = Path(d) / 'timed-tx.cpp', Path(d) / 'window-rx.cpp'
+            tx.write_text(tx_source)
+            rx.write_text(rx_source)
+            code, filtered = self.run_pair(project, tx=tx, rx=rx, window='1101:512')
+            self.assertEqual(code, 0, filtered)
+            self.assertEqual((filtered['txPairs'], filtered['rxStartSample'], filtered['rxPairs']),
+                             (SAMPLES, 1101, 512))
+
+            project['parts'][1]['props'].update(passbandMHz=2, insertionLoss=0)
+            project['parts'][2]['props']['gain'] = 0
+            for wire in project['wires']:
+                wire['lossPerM'] = 0
+            code, bypass = self.run_pair(project, tx=tx, rx=rx, window='1101:512')
+            self.assertEqual(code, 0, bypass)
+            wave = bytearray()
+            for sample in range(1101, 1613):
+                phi = math.tau * (sample % 50) / 50
+                wave.extend(struct.pack('<hh', round(2400*math.cos(phi) + 1200*math.cos(11*phi)),
+                                        round(2400*math.sin(phi) + 1200*math.sin(11*phi))))
+            self.assertEqual(bypass['rxSha256'], hashlib.sha256(wave).hexdigest())
+            self.assertNotEqual(bypass['rxSha256'], filtered['rxSha256'])
+            # Fifty samples later is byte-identical in this periodic waveform;
+            # raw matching by itself would accept the wrong time.
+            for window, error in (('1151:512', 'differs from the declared start sample'),
+                                  ('1101:511', 'requires the declared timed sample count')):
+                with self.subTest(window=window):
+                    code, rejected = self.run_pair(project, tx=tx, rx=rx, window=window)
+                    self.assertEqual(code, 2, rejected)
+                    self.assertIn(error, rejected['error'])
+
+            # A caller that catches the wrong-window error cannot arm again
+            # after the first packet has been consumed.
+            retry = rx_source.replace('    std::ofstream capture', r"""
+    std::array<Sample, 2> scratch{};
+    uhd::rx_metadata_t metadata{};
+    try {
+        for (unsigned attempt = 0; attempt < 12; ++attempt) {
+            if (rx->recv(scratch.data(), scratch.size(), metadata, 0.5, true) ||
+                metadata.error_code != uhd::rx_metadata_t::ERROR_CODE_TIMEOUT) return 21;
+        }
+        return 21;
+    } catch (const std::exception& error) {
+        if (std::string(error.what()).find("declared start sample") == std::string::npos) return 22;
+    }
+    s.time_spec = uhd::time_spec_t(.2261505);
+    try {
+        rx->issue_stream_cmd(s);
+        return 23;
+    } catch (const std::exception&) {
+        return 24;
+    }
+    std::ofstream capture""")
+            rx.write_text(retry)
+            code, rejected = self.run_pair(project, tx=tx, rx=rx, window='1151:512')
+            self.assertEqual(code, 2, rejected)
+            self.assertIn('RX exited 24', rejected['error'])
+
+            project['wires'].pop(1)
+            rx.write_text(rx_source.replace('capture && seen == 512', 'capture && seen == 0'))
+            code, rejected = self.run_pair(project, tx=tx, rx=rx, window='1101:512')
+            self.assertEqual(code, 2, rejected)
+            self.assertIn('Expected RX window is outside', rejected['error'])
 
     def test_unchanged_ettus_waveforms_preserves_scheduled_first_tx(self):
         project = json.loads(FIXTURE.read_text())
