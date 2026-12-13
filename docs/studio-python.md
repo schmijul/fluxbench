@@ -237,3 +237,12 @@ Use [capture profiles and calibration](measurement.md) for repeatable receiver
 measurements and [neural equalizers](receiver.md) to reproduce a trained
 Studio model in NumPy or ONNX Runtime. The model inputs are four real
 columns per data carrier, including its mirror carrier.
+
+## RF signal power and timestamped streams
+
+- The [front-end guide](frontend.md) uses dBm reference levels, measured PA curves,
+  thermal noise, the Y-factor method, gain stages and in-band interferers.
+  The worked example compares the same OFDM frame with and without a blocker.
+- The [streaming guide](streaming.md) covers finite and continuous reception from
+  caller-configured UHD and SoapySDR handles. It explains how to synchronize
+  sample blocks on a shared hardware clock and reject gaps and timing mismatches.
