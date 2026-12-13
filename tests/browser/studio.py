@@ -23,6 +23,9 @@ def exercise(page, url, viewport, screenshots):
         loc('#commands button').filter(has_text=name).first.click()
 
     page.goto(url)
+    loc('#libraryToggle').click()
+    loc('.part-library__close').click()
+    expect(loc('#library')).to_be_hidden()
     loc('#projectMenu').click()
     loc('#loadIqProbeExample').click()
     expect(loc('#projectTitle')).to_have_text('RF Spectrum Probe')

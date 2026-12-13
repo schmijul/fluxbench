@@ -303,3 +303,18 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+.part-library__close {
+  margin: -8px -6px -8px auto;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  padding: 0;
+  color: var(--library-ink);
+  font-size: 22px;
+  border-radius: 8px;
+  justify-content: center;
+}
+.part-library__close:hover {
+  background: var(--library-lilac);
+}

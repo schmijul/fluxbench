@@ -39,13 +39,14 @@ export function mountHistory({ snapshot, open, search, note }) {
     redo.disabled = !log.canRedo;
     dirty = !workspace.save();
   }
-  function checkpoint() {
+  function checkpoint(force = false) {
     clearTimeout(timer);
     const data = snapshot();
     if (data !== log.value) {
       log.push(data);
       refresh();
-    }
+    } else if (force === true) refresh();
+    return !dirty;
   }
   function travel(action) {
     checkpoint();
@@ -90,5 +91,5 @@ export function mountHistory({ snapshot, open, search, note }) {
       search();
     }
   });
-  return schedule;
+  return { schedule, save: () => checkpoint(true) };
 }

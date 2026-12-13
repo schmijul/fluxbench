@@ -149,7 +149,7 @@ function makeCard(item, onAdd) {
  * Mount the searchable component library into a sidebar container.
  * Returns a function that removes the mounted library and its listeners.
  */
-export function mountLibrary(container, onAdd) {
+export function mountLibrary(container, onAdd, onClose) {
   if (!(container instanceof Element)) {
     throw new TypeError("mountLibrary requires a valid container element.");
   }
@@ -171,6 +171,15 @@ export function mountLibrary(container, onAdd) {
   const title = document.createElement("h2");
   title.textContent = "Component Library";
   heading.append(title);
+  if (onClose) {
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "part-library__close";
+    close.textContent = "×";
+    close.setAttribute("aria-label", "Close component library");
+    close.onclick = onClose;
+    heading.append(close);
+  }
 
   const searchWrap = document.createElement("label");
   searchWrap.className = "part-library__search";

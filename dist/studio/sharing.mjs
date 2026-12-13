@@ -46,7 +46,8 @@ export function sharedWorkspace({ initial, read, active, replace, report }) {
         report('Autosave paused');
         return false;
       }
-      if (write && !same(merged, latest)) persist(localStorage, merged);
+      if (write && (localStorage.getItem(key) === null || !same(merged, latest)))
+        persist(localStorage, merged);
       base = write ? restore(localStorage) : latest;
       bar.hidden = true;
       paused = false;

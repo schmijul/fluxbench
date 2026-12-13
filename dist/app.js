@@ -187,7 +187,7 @@ function paint(){
   scene.render({...state,active:result.active,measurements:measurements.points()});
 }
 function refresh(){
-  trackProject?.();
+  trackProject?.schedule();
   result = solve(effectiveState(), circuitOutputs());
   paint();
   $('projectTitle').textContent = state.name || 'Untitled bench';
@@ -543,7 +543,10 @@ benchControls = mountBenchControls($('benchTools'), {
     paint(); if (tab === 'signals') renderPanel(); updateControls();
   },
 });
-mountLibrary($('library'),add);
+mountLibrary($('library'),add,()=>{
+  setLibrary(false);
+  $('libraryToggle').focus();
+});
 $('viewFpga').onclick = () => setView('fpga');
 $('viewBreadboard').onclick = () => setView('breadboard');
 $('viewRfLink').onclick = () => setView('rf-link');
@@ -555,6 +558,12 @@ function setLibrary(open) {
 $('libraryToggle').onclick=()=>setLibrary(!$('library').classList.contains('open'));$('viewBench').onclick=()=>setView(false);$('viewCode').onclick=()=>setView(true);$('board').onchange=showCode;$('code').oninput=()=>{if(running)stop();scripts[$('board').value]=$('code').value;$('codeinfo').textContent='Sketch updated · Ready to run'};$('upload').onchange=async e=>{const f=e.target.files[0];if(!f||!$('board').value)return;$('code').value=await f.text();$('code').oninput();e.target.value=''};
 $('save').onclick=()=>{
   try {
+    // Flush the current edit before updating the legacy Lab fallback. Otherwise
+    // an early Save can look like a different tab changed an empty workspace.
+    if (!trackProject.save()) {
+      $('footstatus').textContent='Save paused. Resolve the workspace notice or export this Lab.';
+      return;
+    }
     localStorage.setItem(storageKey,JSON.stringify(state));
     savedSignature=projectSignature();
     $('footstatus').textContent=state.rfReplay?.source==='external-sc16'

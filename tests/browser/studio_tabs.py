@@ -5,6 +5,24 @@ from blink_bench import static_server
 from playwright.sync_api import expect, sync_playwright
 
 
+def immediate_save(context, url):
+    page = context.new_page()
+    page.goto(url)
+    # Use one task so the 120 ms history checkpoint cannot run first.
+    snapshot = page.evaluate("""() => {
+        document.querySelector('#projectMenu').click();
+        document.querySelector('#loadBlinkExample').click();
+        document.querySelector('#save').click();
+        return JSON.parse(localStorage.getItem('fluxbench.workspace.1'));
+    }""")
+    assert snapshot['lab']['name'] == page.locator('#projectTitle').text_content()
+    assert snapshot['lab']['parts']
+    expect(page.locator('#workspaceChanges')).to_be_hidden()
+    page.reload()
+    expect(page.locator('#projectTitle')).to_have_text(snapshot['lab']['name'])
+    page.close()
+
+
 def exercise(context, url):
     a, b = context.new_page(), context.new_page()
     errors = []
@@ -54,6 +72,8 @@ if __name__ == '__main__':
     args = parser.parse_args()
     with static_server() as base, sync_playwright() as pw:
         browser = getattr(pw, args.browser).launch(executable_path=args.executable)
+        with browser.new_context() as context:
+            immediate_save(context, base)
         with browser.new_context() as context:
             exercise(context, base)
         browser.close()
