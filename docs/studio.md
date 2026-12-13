@@ -37,6 +37,8 @@ These are deterministic model results. The 65-tap FIR includes finite transition
 
 Use **Ctrl/Cmd K** to find a tool. **Project** in Studio controls appearance, import, reset and export. The current workspace autosaves in browser storage when available. Export before closing a private session or moving the offline file. Storage quotas vary. Edits in different tools merge across tabs. When the same tool changes in a second tab, autosave pauses. Choose **Load saved changes** or **Keep this tab**. Export any edits you want to retain first. Applying external changes starts a new undo history. This local coordination uses browser storage and cannot serialize simultaneous writes across processes. Undo holds 40 edits in memory and restarts on a full page change. Lab exports preserve the old wiring format. Studio exports include all tool configurations and Lab wiring. External I/Q bytes remain separate. Studio v1 accepts up to 12 MB including a Workbench document of up to 5 MB.
 
+For a second opinion on one tool, use **Project → Live review**. You can compare a file or exchange changes through a direct connection. See the [review guide](review.md) for privacy, connectivity and the tests.
+
 ## Measurement conventions
 
 - **Signal** uses BPSK or Gray-coded square QAM through 1024-QAM, FFT sizes 64–4096, two training symbols and payload pilots. SNR refers to nominal energy per active bin relative to additive noise. Correctable carrier offset is ambiguous beyond ±1 bin. The training estimator can use LS or an LMMSE approximation with a uniform short-delay prior. The receiver can also interpolate pilots. Capture decoding uses the configured SNR as an estimator prior when applicable.
@@ -62,7 +64,11 @@ Use the [Python guide](studio-python.md) for batch experiments, instruments and 
 node --test
 python3 -m unittest discover -s tests/python -v
 python3 tests/browser/studio.py --browser chromium
+python3 tests/browser/studio_tabs.py --browser chromium
+python3 tests/browser/studio_offline.py Fluxbench.html --browser chromium
 python3 tests/studio/network_reference.py
+python3 tests/studio/network_ports_reference.py
+python3 tests/studio/radio_reference.py
 ```
 
-The browser test uses the project's Playwright environment. The independent RF check needs NumPy and scikit-rf. Set FLUXBENCH_NGSPICE to the absolute ngspice path for cross-solver checks. Use the existing [verification guide](verification.md) for native toolchain requirements.
+The browser test uses the project's Playwright environment. The independent RF checks need NumPy and scikit-rf. The NR check uses py3gpp 0.6.0 and NumPy. Set FLUXBENCH_NGSPICE to the absolute ngspice path for cross-solver checks. Use the existing [verification guide](verification.md) for native toolchain requirements.

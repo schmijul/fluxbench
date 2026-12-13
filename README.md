@@ -12,7 +12,7 @@ Your sketch is running, but the LED stays dark. Is it the code or the wiring? In
 
 Choose **Signal → Project → Load 915 MHz filter example**. Under **Experiments → Use Lab wiring**, run through the receiver. Pin the run, double the sample rate and repeat. The outer bins move beyond the filter passband. [Follow the experiment](docs/studio.md) or [use the Python SDK](docs/studio-python.md).
 
-**Schematic** opens the circuit editor. **Tools** includes the I/Q explorer, network analyzer and SDR comparison. Use **Project → Export studio project** in any of these views to save the complete experiment.
+**Schematic** opens the [circuit editor](docs/spice.md). Use **Tools** or **Ctrl/Cmd K** to search for [wireless frames](docs/radio.md), [MIMO](docs/arrays.md), [signal flow](docs/flow.md), [instruments](docs/instruments.md), [RF networks](docs/network.md) and [SDR comparison](docs/measurement.md). Use **Project → Export studio project** to keep the wiring and tool settings. **Live review** lets a colleague compare [one tool at a time](docs/review.md).
 
 ## Run your first experiment
 

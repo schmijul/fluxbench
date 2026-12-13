@@ -11,20 +11,20 @@ The workbench supports RF and GPIO previews, HDL simulation with local Verilator
 
 Use the CI and project portability checks for the next tagged release. The physical bench result stays pending until the commissioned rig is available. [Uno firmware guide](gpio-sil.md) · [Lab commissioning guide](fpga-lab.md)
 
-## Studio delivery and remaining work
+## Studio delivery and verification
 
-The current branch includes a runnable [Studio](studio.md), [Python SDK](studio-python.md) and a connected filter experiment. The phases below split available functionality from further engineering. A working example does not qualify a radio or certify an implementation.
+Use the [Studio field guide](studio.md) for a reproducible 915 MHz filter experiment and the [Python SDK](studio-python.md) for local automation. The table records the implemented scope and the remaining limits on each result.
 
-| Area | Available now | Next verification or expansion |
+| Area | Implemented and exercised | Limits and outstanding evidence |
 |---|---|---|
-| Workspaces | Shared Studio project, Lab imports, undo, local storage, tool search, Studio themes | Cross-tab conflict handling, theme parity in legacy panels, measured usability study |
-| Streaming | Block graph, coherent sums, sample-rate changes, calibrated level display, capture formats | Hardware-clock streaming, multiple independently clocked devices, a free-form DSP graph editor |
-| OFDM | SISO, synchronization, QAM, pilots, estimation, optional small codes, EVM, BER and back-off sweeps | Standard-specific framing, soft decoding and compliance vectors for WLAN and NR |
-| RF effects | Sampled impairments, partial nonlinear PA model, multiple channel models | Calibrated noise figure and blocker models, phase noise masks, measured PA tables |
-| Instruments | Interactive spectral, time, VNA, constellation and error plots, record import, marker controls | Dedicated protocol decoding, calibrated phase-noise analysis, complete instrument emulators |
-| RF networks | Touchstone, linear cascades, Smith chart, matching | Multiport circuit interconnection, nonlinear balance and envelope solvers |
-| Electronics | Small supported component set, one-way GPIO drive, ngspice DC checks | Hierarchy, vendor model support, full SPICE analyses, two-way mixed-signal scheduling, KiCad exchange |
-| Python and HDL | Scripting, sweeps, custom processors, Verilator on finite blocks | Continuous co-simulation and explicit board timing |
-| Hardware | Datasheet limits, capture comparison, receive-only UHD and Soapy adapters, SCPI readings | Bench testing, measured device profiles with uncertainty and physical closed-loop commissioning |
-| Selection | Constraint comparison, manual quotes, capture evidence and HTML reports | Validated host throughput models, component-level cost optimization and BOMs |
-| Advanced | NumPy MIMO, uniform array beamforming and memory polynomial predistortion | Neural inference backends, PCB parasitics, field solvers, thermal analysis and real-time collaboration |
+| Workspaces | Eleven Studio tools, Workbench wiring, search, undo, light/dark themes, cross-tab conflict handling, [two-person review](review.md) and offline files | Direct sessions depend on WebRTC connectivity. Usability across a representative engineering team still needs a study. |
+| Streaming | [Free-form DSP graph](flow.md), stateful replay, captures and [timestamped multichannel reception](streaming.md) | Driver fixtures cover shared-clock alignment. Independent clocks need drift estimation and correction. Hardware throughput needs a rig. |
+| OFDM | SISO, hard and soft decoding, sweeps, [legacy WLAN and 5G NR synchronization blocks](radio.md), [MIMO and beamforming](arrays.md) | WLAN payload and eight NR reference waveforms are checked. Full cellular data channels and formal conformance remain outside this scope. |
+| RF effects | [Noise budgets, Y-factor, blockers and measured PA curves](frontend.md), impairments and channel models | Customer hardware requires its own calibrated data, operating conditions and uncertainty budget. |
+| Instruments | [Scope, waveform generator, phase noise, ACLR, masks, UART, SPI and I²C](instruments.md), spectrum, VNA and constellation plots | These process generated and captured signals. Instrument accuracy and timing require external calibration. |
+| RF networks | [Connected multiport Touchstone groups](network.md), matching, cascades and Smith display, [harmonic balance and envelope](physics.md) | Independent scikit-rf and ngspice fixtures cover selected cases. Nonlinear analysis uses a defined shunt model. |
+| Electronics | [Subcircuits, two-way sampled GPIO, seven ngspice modes, two-pin KiCad exchange and trusted vendor CLI](spice.md) | The browser solver accepts up to 32 idealized parts. Full vendor decks run separately under local ngspice. |
+| Python and HDL | Scripting, sweeps, custom processors, [continuous Verilator state and cycle timing](hdlstream.md) | Simulated cycles do not establish FPGA placement, routing or physical timing closure. |
+| Hardware | [Calibrated profile import, uncertainty and RX evidence](measurement.md), receive-only UHD/Soapy adapters and SCPI readings | Physical commissioning, known-good and fault captures on the B206mini-i remain pending. |
+| Selection | [Clock ratios, host payload estimates, alternative quotes, kit optimization, BOM and HTML reports](measurement.md) | Quotes and sustainable host payload rates require current user measurements. |
+| Advanced | [Trainable equalizer and ONNX inference](receiver.md), predistortion, [PCB parasitics, field and thermal calculations](physics.md) | Field calculations cover quasi-static 2D cross sections. Thermal results use a homogeneous plate. Hardware validation is pending. |
