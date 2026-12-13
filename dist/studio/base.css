@@ -485,3 +485,25 @@ dialog p {
     grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
   }
 }
+
+#review pre {
+  padding: 12px;
+  max-height: 32vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  border-radius: 8px;
+  font: 12px/1.6 var(--mono);
+  margin: 0;
+}
+#review [role='status']:empty {
+  display: none;
+}
+#reviewOutput {
+  flex: 1;
+}
+#reviewBadge {
+  background: var(--soft);
+  color: var(--accent);
+}

@@ -56,7 +56,10 @@
           <h1></h1>
           <p class="muted" id="subtitle"></p>
         </div>
-        <div class="row" id="actions"></div>
+        <div class="row">
+          <button id="reviewBadge" aria-haspopup="dialog" hidden>Live review</button>
+          <div class="row" id="actions"></div>
+        </div>
       </div>
       <div id="workspace"></div>
       <footer class="row"><span id="saveState"></span><span id="status" role="status"></span></footer>
@@ -81,14 +84,61 @@
           replaces all views. Undo restores the previous project.
         </p>
         <label class="field"
-          >Studio appearance<select id="theme">
+          >Appearance<select id="theme">
             <option value="light">Light</option>
             <option value="dark">Dark</option>
             <option value="system">System</option>
           </select></label
         >
+        <button id="reviewOpen" aria-haspopup="dialog">Live review…</button>
         <button id="reset">Reset current tool</button>
         <p role="alert" id="problem" hidden></p>
+      </div>
+    </dialog>
+    <dialog id="review" aria-labelledby="reviewLabel">
+      <div class="stack">
+        <div class="row">
+          <h2 id="reviewLabel">Live review · <span id="reviewTitle"></span></h2>
+          <button class="dismiss" id="reviewClose" aria-label="Close review panel">×</button>
+        </div>
+        <p data-steps="start" class="muted">
+          Connect to one trusted person on your local network. Both sides share this tool’s stored settings
+          and future edits, including embedded data. Other tools and Lab wiring stay private. Switching tools
+          ends the session.
+        </p>
+        <p data-steps="start" class="muted">
+          Open the same tool on both devices. Exchange codes privately. They can include network addresses.
+        </p>
+        <button data-steps="start" class="primary" id="reviewInvite">Create invitation</button>
+        <p role="status" class="muted"></p>
+        <div data-steps="offer answer" hidden class="row">
+          <input readonly aria-label="Your connection code" id="reviewOutput" />
+          <button id="reviewCopy">Copy code</button>
+        </div>
+        <textarea
+          data-steps="start offer"
+          id="reviewInput"
+          aria-label="Peer code"
+          rows="2"
+          placeholder="Paste an invitation or reply…"
+        ></textarea>
+        <button data-steps="start" id="reviewJoin">Join with invitation</button>
+        <button data-steps="offer" class="primary" id="reviewConnect" hidden>Connect with reply</button>
+        <div class="row" data-steps="start">
+          <button id="reviewSave">Save tool file</button>
+          <button id="reviewLoad">Compare file…</button>
+          <input type="file" id="reviewFile" accept=".json" hidden />
+        </div>
+        <div data-steps="connected file" class="stack" hidden>
+          <p>Your settings → proposed settings</p>
+          <pre></pre>
+          <button disabled id="reviewApply" class="primary">Apply their settings</button>
+          <p class="muted">
+            Applying replaces all settings for this tool. The preview shortens long values. Undo restores your
+            previous settings.
+          </p>
+        </div>
+        <button id="reviewEnd" data-steps="offer answer connected busy" hidden>End session</button>
       </div>
     </dialog>
     <script type="module" src="studio/main.mjs"></script>

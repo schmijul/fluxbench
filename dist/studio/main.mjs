@@ -1,5 +1,6 @@
 import { restore, create, timeline, decode, encode, maxBytes } from './project.mjs';
 import { sharedWorkspace } from './sharing.mjs';
+import { mountReview } from './review.mjs';
 const $ = (selector) => document.querySelector(selector);
 const pages = {
   signal: [
@@ -88,6 +89,7 @@ const workspace = sharedWorkspace({
   read: () => log.value,
   active: () => current,
   replace(next, reload) {
+    review.stop();
     log.reset(next);
     if (reload) render();
   },
@@ -114,6 +116,16 @@ function download(name, data, type = 'text/plain') {
 let current,
   cleanup,
   revision = 0;
+const review = mountReview({
+  download,
+  active: () => current,
+  title: () => pages[current][0],
+  read: () => log.value.modules[current] ?? {},
+  apply: (settings) => {
+    update(current, settings);
+    render();
+  },
+});
 function change(next) {
   log.push(next);
   sync();
@@ -121,6 +133,7 @@ function change(next) {
 function update(module, settings) {
   if (JSON.stringify(settings) === JSON.stringify(log.value.modules[module] ?? {})) return;
   change({ ...log.value, modules: { ...log.value.modules, [module]: structuredClone(settings) } });
+  review.changed();
 }
 async function render() {
   const turn = ++revision;
@@ -163,6 +176,7 @@ async function render() {
   }
 }
 function travel(direction) {
+  review.stop();
   log[direction]();
   sync();
   render();
@@ -170,6 +184,7 @@ function travel(direction) {
 $('#undo').onclick = () => travel('undo');
 $('#redo').onclick = () => travel('redo');
 window.onhashchange = () => {
+  review.stop();
   window.scrollTo(0, 0);
   render();
 };
@@ -232,6 +247,7 @@ $('#example').onclick = async () => {
     if (!response.ok) throw Error('Could not read the bundled filter experiment.');
     const doc = decode(await response.text());
     if (!files.open) return;
+    review.stop();
     change(doc);
     files.close();
     if (current === 'signal') render();
@@ -247,7 +263,9 @@ $('#pick').onchange = async (e) => {
   if (!file) return;
   try {
     if (file.size > maxBytes) throw new Error('File exceeds 12 MB.');
-    change(decode(await file.text()));
+    const opened = decode(await file.text());
+    review.stop();
+    change(opened);
     files.close();
     render();
   } catch (e) {
