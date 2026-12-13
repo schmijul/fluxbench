@@ -351,7 +351,7 @@ Ettus `tx_waveforms` starts with a 100 ms delay; an RX clock initialized to
 not cause wall-clock waiting. Graph probes index the samples of the waveform
 from its first sample. A late first transmit or a later timed block is rejected.
 
-A first finite receive can be scheduled with `stream_now=false` and a start
+A first finite or continuous receive can be scheduled with `stream_now=false` and a start
 time on the RX clock, at or before the first signal sample. The receiver
 reports the signal's actual first sample time, not the requested arm time.
 For example, arming at 215 ms still reports 225 ms if that's when the signal
@@ -368,8 +368,11 @@ The option verifies the request; it does not set the receiver clock or
 change its command. The first actual sample index, count and independent
 receive bytes must agree with the declared window. The successful result
 includes `rxStartSample`. Open paths and incomplete windows fail.
-Scheduled continuous RX, repeated timed bursts, real-time pacing and
-physical synchronization are not supported.
+Scheduled continuous RX still runs within one bounded TX experiment. Arm it at
+or before signal onset, read the complete capture and stop it explicitly with
+`STREAM_MODE_STOP_CONTINUOUS`. It does not emit idle samples or finite end-of-burst
+metadata and does not support starting inside the waveform. Repeated timed bursts,
+real-time pacing and physical synchronization are not supported.
 The project and source files are explicit local inputs; this is not available
 to the browser or a service for untrusted code. With no project, `run-pair`
 continues to use the direct virtual wire.

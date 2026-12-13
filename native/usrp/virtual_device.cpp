@@ -188,7 +188,7 @@ public:
   auto& v=S(s);
   if(live || peer){
    const bool timed=flags&SOAPY_SDR_HAS_TIME;
-   if((timed && (live || v.dir!=SOAPY_SDR_RX || !n || v.active || v.peerStarted)) ||
+   if((timed && (live || v.dir!=SOAPY_SDR_RX || v.active || v.peerStarted)) ||
       (n!=0 && (live || v.dir!=SOAPY_SDR_RX || n>MAX_PAIRS)))return SOAPY_SDR_NOT_SUPPORTED;
    if(peer && v.dir==SOAPY_SDR_RX && rxWindow.count && (!timed || n!=rxWindow.count))
     throw std::runtime_error("FluxBench Workbench RX window requires the declared timed sample count");
@@ -347,7 +347,8 @@ public:
      v.peerStarted=true;
      throw std::runtime_error("FluxBench Workbench RX window differs from the declared start sample");
     }
-    if(v.peerRxGate>first && !directPair && !rxWindow.count){
+    // Only finite direct receives or declared finite Workbench windows may skip actual samples.
+    if(v.peerRxGate>first && (!v.finiteRx || (!directPair && !rxWindow.count))){
      v.active=false;
      v.peerStarted=true;
      // This UHD bridge treats NOT_SUPPORTED on read as a zero-sample timeout.
