@@ -229,6 +229,8 @@ public:
   std::unique_lock<std::mutex> guard(mutex);
   auto&v=S(s);if(v.dir!=SOAPY_SDR_TX||!v.active)return SOAPY_SDR_STREAM_ERROR;
   if(n==0)return 0;
+  // The UHD bridge repeats EOB on each partial write of the same host buffer.
+  const bool lastFragment=(flags&SOAPY_SDR_END_BURST) && n<=STREAM_MTU;
   n=std::min(n,STREAM_MTU);
   if(v.peer>=0){
    const bool timed=flags&SOAPY_SDR_HAS_TIME;
@@ -270,6 +272,9 @@ public:
    if(bytes!=static_cast<ssize_t>(length))return SOAPY_SDR_STREAM_ERROR;
    v.peerStarted=true;
    now=start+duration;
+   // This is an acknowledgment from the virtual TX endpoint, not the RX
+   // endpoint: the last nonempty fragment was accepted by the local wire.
+   if(lastFragment)status(v,0,SOAPY_SDR_END_BURST|SOAPY_SDR_HAS_TIME,now);
    return int(n);
   }
   if(live){

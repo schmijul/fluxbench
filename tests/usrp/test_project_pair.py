@@ -201,6 +201,22 @@ class RealProjectPair(unittest.TestCase):
                 cursor += int(count)
             self.assertEqual(cursor, 100000 + SAMPLES, stock)
 
+    def test_tx_burst_ack_is_local_and_tracks_the_entire_accepted_buffer(self):
+        project = json.loads(FIXTURE.read_text())
+        tx = Path(__file__).with_name('fixtures') / 'peer_tx_local_ack.cpp'
+        with tempfile.TemporaryDirectory() as d:
+            rx = Path(d) / 'rx-time-check.cpp'
+            rx.write_text(RX.read_text().replace('!= static_cast<int64_t>(seen)',
+                                                '!= 100000 + static_cast<int64_t>(seen)'))
+            code, result = self.run_pair(project, tx=tx, rx=rx)
+            self.assertEqual(code, 0, result)
+            self.assertEqual((result['txPairs'], result['rxPairs']), (SAMPLES, SAMPLES))
+            # The same client must see send completion even with no RF path to RX.
+            project['wires'].pop(1)
+            code, result = self.run_pair(project, tx=tx, rx=rx)
+            self.assertEqual(code, 0, result)
+            self.assertEqual((result['txPairs'], result['rxPairs']), (SAMPLES, 0))
+
     def test_scheduled_continuous_receive_captures_the_whole_workbench_waveform(self):
         project = json.loads(FIXTURE.read_text())
         rx = Path(__file__).with_name('fixtures') / 'peer_rx_scheduled_continuous.cpp'
