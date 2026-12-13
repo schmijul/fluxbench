@@ -20,11 +20,13 @@ HERE=Path(__file__).resolve().parent
 PROJECT_LIMIT=65536
 MAX_FRAME=96*1024
 
-def command(runtime, fixture, sources):
+def command(runtime, fixture, sources, rx_window):
     # The sandbox compiler can see one fixed source; vendor binaries and input
     # are read-only and the vendor's output stays in bounded disposable tmpfs.
     argv=uhd.client_jail(runtime,HERE/'stock_supervisor.cpp')
     mount_at=argv.index('--chdir')
+    if rx_window is not None:
+        argv[mount_at:mount_at]=['--setenv','FLUXBENCH_RX_WINDOW','%d:%d' % rx_window]
     if sources:
         tx,rx=sources
         argv[mount_at:mount_at]=['--ro-bind',str(tx),'/input/tx.cpp','--ro-bind',str(rx),'/input/rx.cpp']
@@ -69,7 +71,7 @@ def take(stream, n, deadline):
 def publish(value):
     print(json.dumps(value,separators=(',',':')),flush=True)
 
-def execute(runtime, project_bytes, tx_id, *, clients=None, observe=None):
+def execute(runtime, project_bytes, tx_id, *, clients=None, observe=None, rx_window=None):
     uhd.verify_manifest(runtime)
     node=uhd.find_node()
     with tempfile.TemporaryDirectory(prefix='fluxbench-uhd-workbench-') as name:
@@ -102,7 +104,7 @@ def execute(runtime, project_bytes, tx_id, *, clients=None, observe=None):
             graph_args.append('local-pair')
         ceiling=4*uhd.MAX_CAPTURE_SAMPLES
         wall=uhd.CLIENT_WALL_SECONDS if sources else 12
-        with tempfile.TemporaryFile() as logs, subprocess.Popen(command(runtime,fixture,sources),stdin=subprocess.PIPE,
+        with tempfile.TemporaryFile() as logs, subprocess.Popen(command(runtime,fixture,sources,rx_window),stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,stderr=logs,bufsize=0,start_new_session=True) as peers, subprocess.Popen(
             graph_args,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,bufsize=0,
             start_new_session=True) as graph:
@@ -159,11 +161,19 @@ def execute(runtime, project_bytes, tx_id, *, clients=None, observe=None):
                     raise RuntimeError('Unexpected native receive length.')
                 received=take(peers.stdout,pairs*4,deadline)
                 graph.stdin.close()
+                expected=forwarded
+                if rx_window is not None:
+                    start,count=rx_window
+                    if len(forwarded)!=len(incoming) or 4*(start+count)>len(forwarded):
+                        raise RuntimeError('Expected RX window is outside a complete Workbench waveform.')
+                    expected=forwarded[4*start:4*(start+count)]
                 if (peers.wait(timeout=2)!=0 or graph.wait(timeout=2)!=0 or not incoming or
-                    (reference is not None and incoming!=reference) or received!=forwarded):
+                    (reference is not None and incoming!=reference) or received!=expected):
                     raise RuntimeError('Independent Ettus receiver disagreed with the Workbench.')
                 result={'kind':'done','txPairs':len(incoming)//4,'rxPairs':pairs,
                         'rxSha256':hashlib.sha256(received).hexdigest()}
+                if rx_window is not None:
+                    result['rxStartSample']=rx_window[0]
                 if sources:
                     result['txSha256']=hashlib.sha256(incoming).hexdigest()
                 return result
@@ -178,7 +188,7 @@ def execute(runtime, project_bytes, tx_id, *, clients=None, observe=None):
                 cancel()
                 signal.signal(signal.SIGTERM,old)
 
-def run_project_pair(runtime, project, tx_id, clients):
+def run_project_pair(runtime, project, tx_id, clients, *, rx_window=None):
     if not 1<=len(tx_id)<=100:
         raise uhd.Unavailable('Select one transmitter id.')
     fd=os.open(project,os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
@@ -189,7 +199,7 @@ def run_project_pair(runtime, project, tx_id, clients):
         payload=f.read(PROJECT_LIMIT+1)
     if not payload or len(payload)!=info.st_size:
         raise uhd.Unavailable('Workbench project size changed while reading.')
-    return execute(runtime,payload,tx_id,clients=clients)
+    return execute(runtime,payload,tx_id,clients=clients,rx_window=rx_window)
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)

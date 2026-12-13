@@ -455,7 +455,21 @@ def main():
     parser.add_argument("--rx-source", type=Path, help="Local trusted receiver .cpp (run-pair only).")
     parser.add_argument("--project", type=Path, help="Local saved Workbench project (run-pair only).")
     parser.add_argument("--tx-id", help="Transmitter id in --project.")
+    parser.add_argument("--rx-window", metavar="START:COUNT",
+                        help="Expected zero-based timed RX slice of the graph (with --project).")
     args = parser.parse_args()
+    rx_window = None
+    if args.rx_window is not None:
+        if args.project is None:
+            parser.error("--rx-window requires --project")
+        fields = args.rx_window.split(":")
+        if len(fields) != 2 or not all(1 <= len(field) <= 4 and field.isascii()
+                                       and field.isdecimal() for field in fields):
+            parser.error("--rx-window must be START:COUNT")
+        start, count = map(int, fields)
+        if count == 0 or start + count > MAX_CAPTURE_SAMPLES:
+            parser.error("--rx-window must select 1–2048 pairs within the graph")
+        rx_window = start, count
     if args.action == "run-pair":
         if args.tx_source is None or args.rx_source is None:
             parser.error("run-pair requires --tx-source and --rx-source")
@@ -510,7 +524,7 @@ def main():
             else:
                 from stock_workbench import run_project_pair
                 try:
-                    capture = run_project_pair(runtime, args.project.expanduser(), args.tx_id, clients)
+                    capture = run_project_pair(runtime, args.project.expanduser(), args.tx_id, clients, rx_window=rx_window)
                 except RuntimeError as error:
                     raise Unavailable(str(error)) from error
                 capture.pop("kind")

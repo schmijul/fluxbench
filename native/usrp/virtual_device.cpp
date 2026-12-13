@@ -18,6 +18,7 @@
 #include <cstring>
 #include <algorithm>
 #include <chrono>
+#include <charconv>
 #include <thread>
 #include <memory>
 #include <mutex>
@@ -45,6 +46,23 @@ struct State {
  long long peerRxGate=-1;
  ~State(){if(f)std::fclose(f);}
 };
+struct Window {
+ size_t first=0, count=0;
+};
+Window expectedWindow(){
+ const char* text=std::getenv("FLUXBENCH_RX_WINDOW");
+ if(!text)return {};
+ const char* end=text+std::strlen(text);
+ const char* colon=std::find(text,end,':');
+ Window w;
+ if(colon!=end){
+  const auto a=std::from_chars(text,colon,w.first);
+  const auto b=std::from_chars(colon+1,end,w.count);
+  if(a.ec==std::errc{} && a.ptr==colon && b.ec==std::errc{} && b.ptr==end &&
+     w.first<MAX_PAIRS && w.count>0 && w.count<=MAX_PAIRS-w.first)return w;
+ }
+ throw std::runtime_error("Invalid FluxBench Workbench RX window");
+}
 bool validTime(long long t) { return t>=0 && t<=MAX_TIME_NS; }
 int waitPeer(int fd,short events,long timeout){
  const auto us=std::clamp<long>(timeout,0,100'000);
@@ -60,6 +78,7 @@ class Bench final:public Device{
  mutable std::mutex mutex;
  const bool peer=std::getenv("FLUXBENCH_PAIR_ROLE")!=nullptr;
  const bool directPair=std::getenv("FLUXBENCH_DIRECT_PAIR")!=nullptr;
+ const Window rxWindow=expectedWindow();
  long long now=0;
  const bool live=[] {
   const char* mode=std::getenv("FLUXBENCH_LIVE_LOOPBACK");
@@ -171,6 +190,8 @@ public:
    const bool timed=flags&SOAPY_SDR_HAS_TIME;
    if((timed && (live || v.dir!=SOAPY_SDR_RX || !n || v.active || v.peerStarted)) ||
       (n!=0 && (live || v.dir!=SOAPY_SDR_RX || n>MAX_PAIRS)))return SOAPY_SDR_NOT_SUPPORTED;
+   if(peer && v.dir==SOAPY_SDR_RX && rxWindow.count && (!timed || n!=rxWindow.count))
+    throw std::runtime_error("FluxBench Workbench RX window requires the declared timed sample count");
    if(timed && !validTime(t))return SOAPY_SDR_TIME_ERROR;
    v.active=true;
    if(peer && v.dir==SOAPY_SDR_RX){
@@ -317,16 +338,19 @@ public:
     const auto span=SAMPLE_NS*(bytes/4);
     if(v.next>MAX_TIME_NS-span || gap>static_cast<uint64_t>(MAX_TIME_NS-span-v.next))return SOAPY_SDR_TIME_ERROR;
     const auto first=v.next+static_cast<long long>(gap);
-    // Workbench still verifies the entire graph, never an inferred slice.
-    if(v.peerRxGate>first && !directPair){
+    const auto skip=v.peerRxGate<=first?0:(v.peerRxGate-first+SAMPLE_NS-1)/SAMPLE_NS;
+    // The Workbench graph is dense from its first sample. Verify the gate
+    // against the independently declared offset before discarding any packet.
+    if(!v.peerStarted && rxWindow.count && skip!=static_cast<long long>(rxWindow.first))
+     throw std::runtime_error("FluxBench Workbench RX window differs from the declared start sample");
+    if(v.peerRxGate>first && !directPair && !rxWindow.count){
      v.active=false;
      v.peerStarted=true;
      // This UHD bridge treats NOT_SUPPORTED on read as a zero-sample timeout.
      throw std::runtime_error("FluxBench scheduled RX must arm no later than the first signal sample");
     }
     v.peerSize=static_cast<size_t>(bytes)/4;
-    v.peerOffset=v.peerRxGate<=first?0:std::min(v.peerSize,
-        static_cast<size_t>((v.peerRxGate-first+SAMPLE_NS-1)/SAMPLE_NS));
+    v.peerOffset=std::min(v.peerSize,static_cast<size_t>(skip));
     v.peerStarted=true;
     v.next=first+static_cast<long long>(v.peerOffset)*SAMPLE_NS;
     if(v.peerOffset<v.peerSize){
