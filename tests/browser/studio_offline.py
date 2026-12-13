@@ -32,7 +32,7 @@ def check_build(browser, html, viewport, screenshots, url):
             unexpected.append(f"{request.method} {request.url}")
             route.abort()
 
-    with browser.new_context(viewport=viewport, offline=True, service_workers="block") as context:
+    with browser.new_context(viewport=viewport, locale="de-DE", offline=True, service_workers="block") as context:
         context.route(re.compile(r"^https?://"), offline_route)
         page = context.new_page()
         page.on("pageerror", lambda error: errors.append(str(error)))

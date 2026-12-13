@@ -82,6 +82,7 @@ function show(check) {
 }
 function report(requirements, devices, results) {
   const html = document.implementation.createHTMLDocument('Fluxbench · SDR comparison');
+  html.documentElement.lang = 'en';
   const style = el(
     'style',
     'body{max-width:900px;margin:5% auto;font:15px/1.6 system-ui;color:#222}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:6px;border-bottom:1px solid #ddd}section{break-inside:avoid}body{overflow-wrap:anywhere}pre{white-space:pre-wrap}',

@@ -366,7 +366,7 @@ export function mountFpgaPanel(host, hooks = {}) {
       return;
     }
     const rows = [
-      ['IQ input', iqSource ? `${iqSource.id} · ${sampleCount.toLocaleString()} samples` : 'Not connected · GPIO-only run'],
+      ['IQ input', iqSource ? `${iqSource.id} · ${sampleCount.toLocaleString('en-US')} samples` : 'Not connected · GPIO-only run'],
       ['IQ monitors', wiring.monitorIds.length ? wiring.monitorIds.join(', ') : 'None connected'],
       ['Effective GPIO', hexByte(wiring.gpioMask)],
     ];
@@ -431,7 +431,7 @@ export function mountFpgaPanel(host, hooks = {}) {
     const title = document.createElement('div');
     title.innerHTML = '<p class="fpga-eyebrow">Completed run</p><h3>Waveforms and spectra</h3>';
     const meta = document.createElement('p');
-    meta.textContent = `${cycles.length.toLocaleString()} captured cycles · ${result.backend || 'simulator'}${result.toolVersion ? ` ${result.toolVersion}` : ''}`;
+    meta.textContent = `${cycles.length.toLocaleString('en-US')} captured cycles · ${result.backend || 'simulator'}${result.toolVersion ? ` ${result.toolVersion}` : ''}`;
     heading.append(title, meta);
     if (wireCapture?.outputWire && openWorkbenchProbe) {
       const probe = document.createElement('button');
@@ -608,7 +608,7 @@ export function mountFpgaPanel(host, hooks = {}) {
       // Commit only after the complete file has parsed, preserving the previous vector on failure.
       info.iqSource.samples = parsed;
       updateApp();
-      invalidate(`Imported ${parsed.length.toLocaleString()} IQ samples into ${info.iqSource.id}.`);
+      invalidate(`Imported ${parsed.length.toLocaleString('en-US')} IQ samples into ${info.iqSource.id}.`);
       updateSummary();
     } catch (error) {
       showDiagnostics([`IQ samples were not changed: ${error instanceof Error ? error.message : error}`]);
@@ -663,7 +663,7 @@ export function mountFpgaPanel(host, hooks = {}) {
         throw unavailable;
       }
 
-      setRunState('Compiling and simulating…', `${samples.length.toLocaleString()} input samples · effective GPIO ${hexByte(wiring.gpioMask)}`);
+      setRunState('Compiling and simulating…', `${samples.length.toLocaleString('en-US')} input samples · effective GPIO ${hexByte(wiring.gpioMask)}`);
       const request = {
         source: partValue(part, 'source', ''),
         top: partValue(part, 'top', DEFAULTS.top),
@@ -698,7 +698,7 @@ export function mountFpgaPanel(host, hooks = {}) {
       statusInfo = { ...statusInfo, available: true, toolVersion: payload.toolVersion || statusInfo?.toolVersion };
       showDiagnostics(payload.diagnostics, 'info');
       renderResults(part, samples, wiring.monitorIds.length);
-      setRunState('Simulation complete', `${validResultCycles(payload).length.toLocaleString()} cycles captured.`);
+      setRunState('Simulation complete', `${validResultCycles(payload).length.toLocaleString('en-US')} cycles captured.`);
       refresh();
     } catch (error) {
       if (runGeneration !== generation) return;

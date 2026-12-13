@@ -106,6 +106,7 @@ test("the characterized GPIO handoff includes level-shifter sides and all three 
   const svg = wiringSvg(project);
   for (const part of project.parts) assert.match(svg, new RegExp(`data-component="${part.id}"`));
   for (const wire of project.wires) assert.match(svg, new RegExp(`data-wire="${wire.id}"`));
+  assert.match(svg, /<svg [^>]*xml:lang="en"/);
   assert.match(svg, /@page \{ size: A3 landscape/);
   assert.doesNotMatch(svg, /(?:href|src)=["']https?:\/\//);
 });

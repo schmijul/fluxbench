@@ -106,7 +106,7 @@ export function mountFpgaWireProbe(panel) {
       plot.hidden = !view.first;
       iPath.setAttribute('d',tracePath(view.points,'i'));
       qPath.setAttribute('d',tracePath(view.points,'q'));
-      range.textContent = `${view.validCount.toLocaleString()} valid pairs · ${view.clockHz.toLocaleString()} Hz modeled clock · cycles ${view.points[0].cycle}–${view.points.at(-1).cycle} of ${view.totalCycles} · I purple, Q teal`;
+      range.textContent = `${view.validCount.toLocaleString('en-US')} valid pairs · ${view.clockHz.toLocaleString('en-US')} Hz modeled clock · cycles ${view.points[0].cycle}–${view.points.at(-1).cycle} of ${view.totalCycles} · I purple, Q teal`;
     },
   };
 }

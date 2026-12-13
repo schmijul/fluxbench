@@ -9,6 +9,7 @@ import {
 } from './instruments-logic.mjs';
 import { phaseReport, spectrumCsv, nextEdge } from './instruments-rf.mjs';
 import { compact, createPlot, units } from './instruments-plot.mjs';
+import { fileButton } from './file-button.mjs';
 import { encodeCapture } from './stream-files.mjs';
 
 export const defaults = {
@@ -146,6 +147,7 @@ export function mount(root, api) {
   root.innerHTML = layout();
   const $ = (s) => root.querySelector(s),
     field = (key) => $('[name="' + key + '"]');
+  fileButton($('[data-recording] input'));
   const chart = createPlot($('canvas'), $('output'));
   const state = { ...defaults },
     saved = api.read();

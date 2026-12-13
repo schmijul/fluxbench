@@ -7,7 +7,7 @@
       <p class="uhd-options">Example parameters: <code>--file example.sc16</code> · <code>--type short</code> · <code>--rate 1000000</code> · <code>--freq 915000000</code></p>
       <p class="uhd-note">The displayed center frequency is context only for this baseband replay; it does not tune a radio. I and Q are interleaved little-endian signed 16-bit integers. Maximum 8,192 samples.</p>
       <div class="uhd-controls">
-        <label>Input SC16 file <input id="uhdFile" type="file" accept=".sc16,.dat,.bin,application/octet-stream"></label>
+        <label class="uhd-file uhd-secondary">Choose SC16 file<input id="uhdFile" type="file" accept=".sc16,.dat,.bin,application/octet-stream"></label>
         <label>Sample rate (samples/s) <input id="uhdRate" type="number" value="1000000" min="2001" max="100000000" step="1"></label>
         <label>FIR cutoff (Hz) <input id="uhdCutoff" type="number" value="80000" min="1000" max="499999" step="1000"></label>
         <label>Linear gain (dB) <input id="uhdGain" type="number" value="0" min="-30" max="12" step="1"></label>

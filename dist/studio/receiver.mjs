@@ -1,5 +1,6 @@
 import { defaults, checkModel } from './receiver-core.mjs';
 import { defaults as ofdm } from './ofdm.mjs';
+import { fileButton } from './file-button.mjs';
 import { readCapture } from './stream-files.mjs';
 export { defaults };
 
@@ -67,6 +68,8 @@ export function mount(root, api) {
     form = $('form'),
     note = $('.rx-note'),
     error = $('[role=alert]');
+  fileButton($('.rx-load'));
+  fileButton($('.rx-iq'));
   let job,
     model,
     result,

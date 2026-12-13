@@ -96,6 +96,7 @@ def exercise(browser, url, viewport):
         open_project(page, json.dumps(bundled).encode())
         expect(page.locator('#iqSourceTx')).to_have_value('decoy-tx')
         page.locator('#iqSourceSettings summary').click()
+        expect(page.locator('#iqSourceFile')).to_have_accessible_name('Choose local SC16 file')
         page.locator('#iqSourceTx').select_option('tx')
         page.locator('#iqSourceRate').fill(RATE)
         page.locator('#iqSourceRate').press('Tab')

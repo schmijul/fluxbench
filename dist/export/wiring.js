@@ -552,7 +552,7 @@ export function wiringSvg(project) {
   ].map(([x, label]) => `<text x="${x}" y="${scheduleTop + 31}">${label}</text>`).join("");
 
   return `<?xml version="1.0" encoding="UTF-8"?>\n`
-    + `<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title description" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">\n`
+    + `<svg xmlns="http://www.w3.org/2000/svg" xml:lang="en" role="img" aria-labelledby="title description" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">\n`
     + `<title id="title">${xml(projectName)} wiring schematic</title>`
     + `<desc id="description">Deterministic Fluxbench component wiring and cable schedule. Uncharacterized physical pins are visibly marked.</desc>`
     + `<style>

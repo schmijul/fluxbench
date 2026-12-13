@@ -95,9 +95,9 @@
 .fpga-card-head { justify-content: space-between; padding: 14px 15px 11px; }
 .fpga-card h3,
 .fpga-results h3 { font-size: 15px; margin: 3px 0 0; }
-.fpga-file-label { cursor: pointer; position: relative; }
-.fpga-file-label:focus-within { outline: 2px solid #8762e0; outline-offset: 2px; }
-.fpga-file-label input {
+.file-button, .fpga-file-label { cursor: pointer; position: relative; }
+.file-button:focus-within, .fpga-file-label:focus-within { outline: 2px solid #8762e0; outline-offset: 2px; }
+.file-button input, .fpga-file-label input {
   position: absolute;
   inset: 0;
   width: 100%;

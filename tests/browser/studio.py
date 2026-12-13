@@ -23,6 +23,7 @@ def exercise(page, url, viewport, screenshots):
         loc('#commands button').filter(has_text=name).first.click()
 
     page.goto(url)
+    expect(loc('html')).to_have_attribute('lang', 'en')
     loc('#libraryToggle').click()
     loc('.part-library__close').click()
     expect(loc('#library')).to_be_hidden()
@@ -38,6 +39,7 @@ def exercise(page, url, viewport, screenshots):
     loc('#studioNav a[href$="#tools"]').click()
     loc('#commands button').filter(has_text='OFDM lab').click()
     expect(loc('.sg-metrics')).to_contain_text('EVM')
+    expect(loc('html')).to_have_attribute('lang', 'en')
     check('signal')
     loc('.sg-actions select').select_option('Two paths')
     expect(loc('.signal-lab')).to_have_attribute('aria-busy','false')
@@ -131,7 +133,12 @@ def exercise(page, url, viewport, screenshots):
     with page.expect_download() as downloaded:
         loc('#actions button').click()
     loc('.rx-lab summary').click()
-    loc('.rx-load').set_input_files({'name':'weights.json','mimeType':'application/json','buffer':downloaded.value.path().read_bytes()})
+    picker = loc('.rx-lab .file-button').first
+    expect(picker).to_have_text('Choose file')
+    with page.expect_file_chooser() as chooser:
+        picker.click()
+    chooser.value.set_files({'name':'weights.json','mimeType':'application/json','buffer':downloaded.value.path().read_bytes()})
+    expect(picker).to_have_text('weights.json')
     loc('.rx-test').click()
     expect(loc('.rx-lab')).to_have_attribute('aria-busy','false')
     expect(loc('.rx-score').last).to_have_text(score)
@@ -154,7 +161,8 @@ def exercise(page, url, viewport, screenshots):
     check('hardware')
     with page.expect_download() as downloaded:
         loc('#actions button').first.click()
-    assert 'Within limits' in downloaded.value.path().read_text()
+    report = downloaded.value.path().read_text()
+    assert '<html lang="en">' in report and 'Within limits' in report
     loc('#project').click()
     loc('#theme').select_option('dark')
     with page.expect_download() as downloaded:
@@ -180,6 +188,7 @@ def exercise(page, url, viewport, screenshots):
     loc('.sg-path').click()
     expect(loc('.sg-note')).to_contain_text('Receiver')
     expect(loc('.sg-metrics')).to_contain_text('1.427%')
+    expect(loc('.sg-details')).to_contain_text('0 errors in 2,688 bits')
     loc('#undo').click()
     expect(loc('#saveState')).to_contain_text('RF Spectrum Probe')
     loc('nav a[href="index.html"]').click()

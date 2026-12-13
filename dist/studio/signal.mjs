@@ -339,7 +339,7 @@ export function mount(root, api) {
       offset.max = Math.max(0, result[source.value].length / 2 - Number(length.value));
       const marker = draw(canvas, key, result, pinned, options());
       const text = {
-        constellation: result.constellation.length.toLocaleString() + ' equalized points',
+        constellation: result.constellation.length.toLocaleString('en-US') + ' equalized points',
         spectrum: 'Hann · dBFS/bin · RBW ' + num((1.5 * spacing) / 1e3) + ' kHz',
         ccdf: 'Sample power above frame mean · % exceeding',
         time: source.value.toUpperCase() + ' · sample ' + offset.value,
@@ -417,7 +417,7 @@ export function mount(root, api) {
           .join(' · ')) +
       (pinned ? ' · pinned #' + pinned.number : '');
     $('.sg-details').textContent = [
-      m.errors + ' errors in ' + m.bits.toLocaleString() + ' bits',
+      m.errors + ' errors in ' + m.bits.toLocaleString('en-US') + ' bits',
       ...(m.errors === 0
         ? ['95% upper BER bound under independent errors ' + zeroErrorBound(m.bits).toExponential(2)]
         : []),
