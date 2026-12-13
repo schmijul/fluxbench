@@ -351,6 +351,15 @@ Ettus `tx_waveforms` starts with a 100 ms delay; an RX clock initialized to
 not cause wall-clock waiting. Graph probes index the samples of the waveform
 from its first sample. A late first transmit or a later timed block is rejected.
 
+An isolated pair reports one local UHD burst-completion event when the last
+nonempty buffer marked `end_of_burst` is fully accepted by virtual TX. The event
+timestamp is the end of that accepted buffer on the TX sample clock. An open
+circuit can still produce this event: it does not mean that RX received samples
+or returned an acknowledgment. A zero-length end marker is not reported by the
+pinned bridge as a device write and does not produce this event. Read the status
+before another burst; this is not a queue of events or a repeated timed-burst
+model.
+
 A first finite or continuous receive can be scheduled with `stream_now=false` and a start
 time on the RX clock, at or before the first signal sample. The receiver
 reports the signal's actual first sample time, not the requested arm time.
