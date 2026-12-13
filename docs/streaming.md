@@ -40,3 +40,32 @@ Entering each context arms its RX command before the first iteration. The synchr
 Each stream also checks timestamp progression against cumulative sample count. Two timestamps rounded to nanoseconds can differ from their nominal spacing by up to one nanosecond. The adapters require sample rates below 500 MS/s so a single lost sample remains detectable at this resolution. Driver errors, missing timestamps, unexpected burst termination, non-finite I/Q or discontinuities interrupt acquisition. Preserve the fault record before retrying. When timestamp support is unavailable, the separate finite [instrument adapters](studio-python.md#local-instrument-adapters) can collect unaligned individual RX bursts.
 
 Run `python -m unittest discover -s tests/python -p test_streaming.py -v` from the repository root. Tests use synthetic driver contracts covering partial reads, hardware timing, a fractional sample period, channel order, matched and mismatched sources, failures and cleanup. Actual throughput, driver support, timing and phase coherence still need physical validation.
+
+## Correct independent sample clocks
+
+Use `align_independent` for two receivers with equal nominal rates and a common continuous broadband pilot. The pilot can occupy a dedicated channel on each receiver. To align recordings of the same signal, select those channels as the pilots. Give each device its own clock identity. Independent hardware epochs may differ. Arrange overlapping starts within the requested delay search radius. Verify that the pilot spans enough bandwidth and has no repeated peaks inside the search range.
+
+```python
+from fluxbench.streaming import align_independent, stream_uhd, stream_soapy
+
+with stream_uhd(usrp, clock_id="local-A", channels=(0, 1)) as a, \
+     stream_soapy(sdr, clock_id="local-B", channels=(0, 1)) as b:
+    for block in align_independent(a, b, pilot_channels=(0, 0)):
+        print(block.reference.time_ns, block.drift_ppm, block.residual_rms)
+        primary = block.reference.samples[1]
+        corrected = block.samples[1]
+        # Process both on the reference sample grid before the next iteration.
+```
+
+The two items in `pilot_channels` are physical channel IDs, one per receiver. Each defaults to the first channel. All rows on receiver B are resampled with the same timing correction. The result retains channel order and separate hardware metadata.
+
+- `reference` is a slice of the first receiver's RxBlock. Its timestamp and offset describe the common output grid. `samples` is a complex64 channel matrix with the same length.
+- `receiver` and `source_origin_ns` identify the second receiver and the hardware time of its first sample. `source_index` is its fractional sample index for the start of this output block. `lag_samples` subtracts the reference offset from that index. Positive `drift_ppm` means the second clock takes more samples per second.
+- `residual_rms` measures pilot timing deviations from the fitted line in samples. `min_correlation` and `pilot_count` describe the observations in each window. These are diagnostics. Independent validation needs known timing or a separate reference.
+- Default settings are `window=65536`, `max_lag=256` samples, `max_ppm=100` and `min_correlation=0.65`. Use at least 8,192 overlapping samples, with extra guard space for large delay searches. Windows span 16,384 to 131,072 samples. Up to 16 channels per device are supported. Each iteration reads a bounded window, 8,192 samples of lookahead, delay guards and the current driver packets.
+
+The tracker uses normalized cross-correlation with fractional peak interpolation, a robust linear fit over up to three windows and a 33-tap windowed sinc resampler. The interpolation phase stays continuous between windows. Unmatched endpoints and filter edges are discarded. Keep guard samples around the desired interval and avoid spectral content near Nyquist. The tracker stops on a timestamp gap, insufficient overlap, ambiguous or weak pilots, excessive drift, or a timing residual above 0.1 sample RMS. Restart with fresh blocks after a loss of lock.
+
+The observed delay includes path delay. Aligning one shared pilot cannot separate motion from clock drift, establish carrier-phase coherence or calibrate group delay differences between RF paths. Compensate large carrier offsets separately. Real-time throughput depends on pilot bandwidth, driver buffering, host CPU and channel count. Monitor overruns and retain raw data for offline validation.
+
+Run `python -m unittest discover -s tests/python -p test_independent_clocks.py -v` with NumPy installed. Each synthetic accuracy case samples a continuous multitone pilot at two rates with independent 25 dB noise, unequal driver packet sizes and a fractional delay. At ±1, ±10 and ±50 ppm over one million samples, each block must recover drift within 0.1 ppm and the corrected index must stay within 0.1 sample RMS overall. A separate noise-free channel checks the resampled values. Physical clock validation requires two receivers supplied with a common test signal.

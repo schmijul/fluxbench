@@ -237,3 +237,225 @@ def synchronized(*streams):
         for i, block in enumerate(current):
             current[i] = None if block.samples.shape[1] == n else replace(
                 block, samples=block.samples[:, n:], offset=offset, time_ns=_timestamp(origin, offset, rate))
+
+
+@dataclass(frozen=True)
+class AlignedBlock:
+    """Resampled channels on reference.time_ns. Source metadata stays independent."""
+    reference: RxBlock
+    receiver: Receiver
+    samples: object
+    source_origin_ns: int
+    source_index: float
+    drift_ppm: float
+    residual_rms: float
+    min_correlation: float
+    pilot_count: int
+
+    @property
+    def lag_samples(self):
+        return self.source_index - self.reference.offset
+
+
+class _PilotBuffer:
+    """Hold only a tracking window, its margins and the current driver packet."""
+    def __init__(self, blocks, np):
+        self.blocks = iter(blocks)
+        self.np = np
+        self.origin = self.receiver = self.data = None
+        self.start = self.stop = 0
+
+    def fill(self, end):
+        parts = [] if self.data is None else [self.data]
+        while self.stop < end:
+            b = next(self.blocks, None)
+            if b is None:
+                break
+            if (not isinstance(b.time_ns, Integral) or b.time_ns < 0
+                    or not isinstance(b.offset, Integral)):
+                raise OSError("Invalid RX timestamp or sample offset")
+            if self.receiver is None:
+                self.origin, self.receiver = b.time_ns, b.receiver
+                if not 0 < b.receiver.rate < 500e6:
+                    raise ValueError("Invalid pilot sample rate")
+                if not b.receiver.channels or len(b.receiver.channels) > 16:
+                    raise ValueError("Use 1–16 RX channels per pilot stream")
+            if b.receiver != self.receiver:
+                raise ValueError("Receiver configuration changed while tracking")
+            if b.offset != self.stop or not _aligned(b.time_ns, self.origin, self.stop, b.receiver.rate):
+                raise OSError(f"RX discontinuity at sample {self.stop}")
+            z = self.np.asarray(b.samples)
+            if (z.ndim != 2 or z.shape[0] != len(b.receiver.channels)
+                    or not 1 <= z.shape[1] or z.size > 4_200_000
+                    or not self.np.iscomplexobj(z) or not self.np.isfinite(z).all()):
+                raise ValueError("Invalid pilot block. Use a finite complex channel matrix.")
+            # Some drivers reuse read buffers on the next iteration.
+            with self.np.errstate(over='ignore'):
+                part = z.astype(self.np.complex64, copy=True)
+            if not self.np.isfinite(part).all():
+                raise ValueError("Pilot input exceeds complex64 range")
+            parts.append(part)
+            self.stop += z.shape[1]
+        if parts:
+            self.data = self.np.concatenate(parts, axis=1) if len(parts) > 1 else parts[0]
+
+    def trim(self, offset):
+        index = min(self.stop, max(self.start, offset))
+        self.data = self.data[:, index - self.start:]
+        self.start = index
+
+
+def _pilot_lag(np, a, b, search, kernel, minimum):
+    """Match a reference pilot against an extended search region, ignoring gain/phase."""
+    a = a.astype(np.complex128)
+    b = b.astype(np.complex128)
+    a -= a.mean()
+    b -= b.mean()
+    n = len(a)
+    size = 1 << (len(b) - 1).bit_length()
+    # Only use valid lags. Circular wrap-around cannot touch those taps.
+    cross = np.fft.ifft(np.fft.fft(b, size) * np.fft.fft(a, size).conj())[:len(b) - n + 1]
+    energy = np.r_[0., np.cumsum(abs(b)**2)]
+    den = np.sqrt(np.maximum(0., (energy[n:] - energy[:-n]) * np.sum(abs(a)**2)))
+    score = np.divide(abs(cross), den, out=np.zeros_like(den), where=den > 0)
+    pad = kernel.shape[1] // 2
+    valid = score[pad:-pad]
+    i = int(valid.argmax())
+    center = i + pad
+    # Interpolate the complex correlation itself. Interpolating its magnitude
+    # biases sub-sample delays near a half-sample shift.
+    trace = np.sum(kernel * cross[i:i + 2 * pad + 1], axis=1)
+    peak = int(abs(trace).argmax())
+    fraction = peak / (len(kernel) - 1) * 2 - 1
+    if not den[center]:
+        raise OSError("Pilot lock lost. No common broadband signal.")
+    quality = min(1., abs(trace[peak]) / den[center])
+    if quality < minimum or abs(i - search + fraction) > search:
+        raise OSError("Pilot lock lost. Check pilot level, carrier offset and delay range.")
+    valid[max(0, i - 3):i + 4] = 0
+    if valid.max() >= 0.8 * quality:
+        raise OSError("Ambiguous pilot lock. Use a broadband signal without repeated peaks.")
+    return float(i - search + fraction), float(quality)
+
+
+def _delay_kernel(np, phases, radius):
+    distances = np.linspace(-1, 1, phases + 1)[:, None] - np.arange(-radius, radius + 1)
+    h = np.sinc(distances) * np.kaiser(2 * radius + 1, 8)
+    return h / h.sum(axis=1, keepdims=True)
+
+
+def _resample(np, data, indices, kernel):
+    """Phase-indexed windowed sinc. Keep temporary allocations packet-sized."""
+    radius = kernel.shape[1] // 2
+    output = np.empty((len(data), len(indices)), dtype=np.complex64)
+    taps = np.arange(-radius, radius + 1)
+    for begin in range(0, len(indices), 4096):
+        part = indices[begin:begin + 4096]
+        base = np.rint(part).astype(int)
+        phase = np.rint((part - base + 1) * ((len(kernel) - 1) / 2)).astype(int)
+        weights = kernel[phase]
+        points = base[:, None] + taps
+        for row, samples in enumerate(data):
+            output[row, begin:begin + len(part)] = np.einsum('ij,ij->i', samples[points], weights)
+    return output
+
+
+def align_independent(reference, other, *, pilot_channels=None, window=65536,
+                      max_lag=256, max_ppm=100., min_correlation=0.65):
+    """Track independent clocks using a common continuous broadband pilot.
+
+    Supply two iterables of RxBlocks with equal nominal rates. pilot_channels
+    selects one physical channel on each receiver, defaulting to the first.
+    Positive drift means the second clock takes more samples per second.
+    Yield AlignedBlock objects on the reference grid. No zero padding, carrier
+    rotation, RF calibration or change to the original hardware timestamps.
+    """
+    import numpy as np
+    if type(window) is not int or not 16384 <= window <= 131072:
+        raise ValueError("Use a tracking window of 16,384–131,072 samples")
+    if type(max_lag) is not int or not 8 <= max_lag <= min(window // 8, 8192):
+        raise ValueError("Use a search radius of 8–8,192 samples up to one eighth of the window")
+    if not 0 < max_ppm <= 200 or not 0.5 <= min_correlation <= 1:
+        raise ValueError("Use a drift limit up to 200 ppm and a correlation limit from 0.5 to 1")
+    if pilot_channels is not None and len(pilot_channels) != 2:
+        raise ValueError("Select one pilot channel on each receiver")
+    left, right = _PilotBuffer(reference, np), _PilotBuffer(other, np)
+    radius = 16
+    kernel = _delay_kernel(np, 1024, radius)
+    probe_length = 2048
+    offset = 0
+    last_lag = None
+    history = []
+    while True:
+        # Keep a lookahead so a short final packet joins its preceding window.
+        left.fill(offset + window + 8192)
+        remaining = left.stop - offset
+        if not remaining and offset:
+            break
+        if remaining < 8192:
+            raise ValueError("At least 8,192 reference samples are required for pilot lock")
+        count = window if remaining >= window + 8192 else remaining
+        center = round(last_lag or 0)
+        search = max_lag + math.ceil(count * max_ppm * 1e-6)
+        margin = search + radius
+        right.fill(offset + count + center + margin)
+        if right.receiver is None or right.stop < offset + count + center - search:
+            raise OSError("Other RX stream ended before the pilot window")
+        if left.receiver.rate != right.receiver.rate:
+            raise ValueError("Use the same nominal sample rate for pilot alignment")
+        if not offset:
+            channels = pilot_channels or (left.receiver.channels[0], right.receiver.channels[0])
+            rows = left.receiver.channels.index(channels[0]), right.receiver.channels.index(channels[1])
+        edge = max(0, right.start - offset - center + margin)
+        end = min(count, right.stop - offset - center - margin) - probe_length
+        if end - edge < probe_length:
+            raise OSError("Insufficient overlapping pilot samples. Reduce max_lag or extend the capture.")
+        # Sample fairly across the block. Reject a missing or ambiguous lock
+        # rather than silently extending a previous fit into an unknown signal.
+        starts = np.linspace(edge, end, min(16, 1 + (end - edge) // 1024), dtype=int)
+        current = []
+        for pos in starts:
+            j = offset + pos + center - margin - right.start
+            a = left.data[rows[0], pos:pos + probe_length]
+            b = right.data[rows[1], j:j + probe_length + 2 * margin]
+            lag, score = _pilot_lag(np, a, b, search, kernel, min_correlation)
+            current.append((offset + pos + (probe_length - 1) / 2, lag + center, score))
+        history = (history + [current])[-3:]
+        t, lags, _ = np.array([point for group in history for point in group]).T
+        x = t - offset
+        # Median pairwise slopes remove isolated bad delay estimates before
+        # least squares. Centering time avoids large epoch precision loss.
+        i, j = np.triu_indices(len(t), 1)
+        slope = np.median((lags[j] - lags[i]) / (x[j] - x[i]))
+        centered = lags - slope * x
+        keep = abs(centered - np.median(centered)) <= 0.15
+        if keep[-len(current):].mean() < 0.8:
+            raise OSError("Pilot lock lost. Inconsistent path delay.")
+        x0 = x[keep].mean()
+        slope = np.sum((x[keep] - x0) * (lags[keep] - lags[keep].mean())) / np.sum((x[keep] - x0)**2)
+        first = lags[keep].mean() - slope * x0
+        # Keep the interpolation phase continuous at every block boundary.
+        final = first + count * slope
+        if last_lag is not None:
+            first = last_lag
+        slope = (final - first) / count
+        residual = float(np.sqrt(np.mean((lags[-len(current):] - first - slope * x[-len(current):])**2)))
+        if abs(slope * 1e6) > max_ppm or (not offset and abs(first) > max_lag):
+            raise OSError("Estimated pilot drift or initial offset exceeds the configured range")
+        if residual > .1:
+            raise OSError("Pilot timing residual exceeds 0.1 sample RMS")
+        position = offset - right.start + first + np.arange(count) * (1 + slope)
+        low = position.searchsorted(radius)
+        high = position.searchsorted(right.stop - right.start - radius - 1, side='right')
+        if high <= low or (offset and low) or (high < count and remaining > count):
+            raise OSError("Insufficient continuous RX samples for clock correction")
+        begin = int(offset + low)
+        block = RxBlock(left.receiver, begin, _timestamp(left.origin, begin, left.receiver.rate),
+                        left.data[:, low:high])
+        yield AlignedBlock(block, right.receiver, _resample(np, right.data, position[low:high], kernel),
+                           right.origin, float(position[low] + right.start), float(slope * 1e6),
+                           residual, min(p[2] for p in current), len(current))
+        offset += count
+        last_lag = final
+        left.trim(offset)
+        right.trim(offset + round(final) - max_lag - radius - math.ceil((window + 8192) * max_ppm * 1e-6))
