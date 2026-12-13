@@ -69,3 +69,9 @@ print(cal.apply(check, serial="RX-001"))
 The model estimates an additive offset from RMS dBFS to input dBm. The reference for 0 dBFS is a unit complex sinusoid. Readings with full-scale components, zero energy, a mismatched setup or levels outside the calibration range are rejected. Inspect clipping and linearity separately. Expanded uncertainty for a new reading uses twice the root sum of squares of reference uncertainty and offset scatter multiplied by √(1 + 1/n).
 
 Supply `calibration=cal` to `capture_profile` with the same serial to include per-frame input power and the calibration record in the HTML report. Power calibration and EVM uncertainty are separate. The supplied tests use synthetic samples and a scripted meter. Physical rig commissioning remains a separate [lab procedure](fpga-lab.md).
+
+## Source and confidence
+
+**Receiver limits** adds a maximum noise figure and minimum dynamic range, both in dB. Enter values for the same bandwidth, gain and signal conditions. They are never inferred from the model name. **Within limits** describes the supplied numbers. The **Source** column in the HTML report distinguishes published specifications, quotes and user input from observations.
+
+Supply `origin="measured"` to `capture_profile` only for independent physical recordings, or `origin="simulated"` for model data. Unmarked profiles and manually entered EVM or BER remain **Missing evidence**. Synthetic backends always report **Simulated**. A compatible measured profile can mark its **input power** as **Calibrated** only when every reading agrees with its level calibration, serial number, range, receiver settings and expanded uncertainty. This does not calibrate BER or EVM. Operator declarations must be verified against original records.

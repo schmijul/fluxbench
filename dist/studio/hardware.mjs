@@ -25,11 +25,11 @@ function displayValue(check) {
 function outcome(results) {
   const best = lowestCost(results);
   return best
-    ? 'Lowest complete quote within limits · ' + best.name + ' · ' + money(best.bom.totalEUR)
+    ? 'Lowest cost by entered limits · ' + best.name + ' · ' + money(best.bom.totalEUR)
     : 'No complete quote within the requested limits yet.';
 }
 const explanation =
-  'Checks independent published limits and values you enter. Actual host throughput, valid clock combinations, EVM and BER depend on the exact setup. Clock limits above 56 MS/s are not recommended for USRPs.';
+  'Price ranking uses entered limits. Verify measurement sources and uncertainty before purchase. Actual host throughput, valid clock combinations, EVM and BER depend on the exact setup. Clock limits above 56 MS/s are not recommended for USRPs.';
 function el(tag, text, cls) {
   const n = document.createElement(tag);
   if (text !== undefined) n.textContent = text;
@@ -100,11 +100,11 @@ function report(requirements, devices, results) {
     const section = el('section'),
       table = el('table'),
       title = el('tr');
-    title.append(...['Requirement', 'Target', 'Device', 'Result'].map((t) => el('th', t)));
+    title.append(...['Requirement', 'Target', 'Device', 'Result', 'Source'].map((t) => el('th', t)));
     table.append(title);
     for (const c of result.checks) {
       const row = el('tr');
-      row.append(...[units[c.key], c.required, show(c), labels[c.status]].map((v) => el('td', v)));
+      row.append(...[units[c.key], c.required, show(c), labels[c.status], c.source].map((v) => el('td', v)));
       table.append(row);
     }
     const source = profiles.find((p) => p.id === devices[i].id)?.source;
@@ -152,7 +152,20 @@ function provenance(device, result) {
   const rx = e.receiver;
   return [
     origin,
-    'RX profile ' + e.serial,
+    'RX profile ' + e.serial + ' · ' + values.origin,
+    ...(values.power
+      ? [
+          values.powerSource +
+            ' input power ' +
+            compact(values.power.minDbm) +
+            ' to ' +
+            compact(values.power.maxDbm) +
+            ' dBm ± ' +
+            compact(values.power.expandedDb) +
+            ' dB (k = 2) · ' +
+            values.power.reference,
+        ]
+      : []),
     new Date(e.recordedAt).toISOString().slice(0, 19).replace('T', ' ') + ' UTC',
     e.setup,
     rx.backend +
@@ -205,7 +218,18 @@ export function mount(root, api) {
         throw Error('Invalid bill of materials.');
       const stock = profiles.some((p) => p.id === d.id) && devices.find((p) => p.id === d.id);
       if (stock) {
-        for (const k of ['ber', 'evmPct', 'priceEUR', 'notes', 'hostMBps', 'clockMHz', 'parts', 'evidence'])
+        for (const k of [
+          'ber',
+          'evmPct',
+          'noiseFigureDb',
+          'dynamicRangeDb',
+          'priceEUR',
+          'notes',
+          'hostMBps',
+          'clockMHz',
+          'parts',
+          'evidence',
+        ])
           stock[k] = d[k] ?? null;
       } else {
         if (typeof d.name !== 'string' || !d.name.trim()) throw new Error('Missing device name.');
@@ -268,14 +292,15 @@ export function mount(root, api) {
     render(true);
   };
   function inputs() {
-    $('.hw-targets').replaceChildren(
-      ...fields.map((k) =>
-        number(k, req[k], (v) => {
-          req[k] = v;
-          render(true);
-        }),
-      ),
-    );
+    const optional = ['noiseFigureDb', 'dynamicRangeDb'];
+    const target = (k) =>
+      number(k, req[k], (v) => {
+        req[k] = v;
+        render(true);
+      });
+    $('.hw-targets').replaceChildren(...fields.filter((k) => !optional.includes(k)).map(target));
+    $('.hw-quality').replaceChildren(...optional.map(target));
+    if (optional.some((k) => req[k] != null)) $('.hw-quality').parentElement.open = true;
   }
   function kitEditor(device, result) {
     const group = el('details', undefined, 'hw-kit');
@@ -361,8 +386,20 @@ export function mount(root, api) {
   function editor(device, stock, result) {
     const box = el('div', undefined, 'hw-entry');
     const editable = stock
-      ? ['priceEUR', 'evmPct', 'ber']
-      : ['minMHz', 'maxMHz', 'bandwidthMHz', 'sampleRateMSps', 'tx', 'rx', 'priceEUR', 'evmPct', 'ber'];
+      ? ['priceEUR', 'evmPct', 'ber', 'noiseFigureDb', 'dynamicRangeDb']
+      : [
+          'minMHz',
+          'maxMHz',
+          'bandwidthMHz',
+          'sampleRateMSps',
+          'tx',
+          'rx',
+          'priceEUR',
+          'evmPct',
+          'ber',
+          'noiseFigureDb',
+          'dynamicRangeDb',
+        ];
     if (!stock) {
       const label = el('label', 'Radio name', 'field'),
         input = el('input');
@@ -612,12 +649,15 @@ export function mount(root, api) {
         : r.bom?.totalEUR != null
           ? money(r.bom.totalEUR) + ' · Kit total'
           : 'Declared limits only';
-      title.append(el('strong', r.name), el('small', info, 'muted'));
+      title.append(
+        el('strong', r.name),
+        el('small', info + ' · RX: ' + (r.origin || 'Missing evidence'), 'muted'),
+      );
       head.append(title, el('span', labels[r.status], r.status));
       for (const check of r.checks) {
         const cell = el('div');
         const reading = el('div', displayValue(check), check.status);
-        reading.title = show(check) + ' · ' + labels[check.status];
+        reading.title = show(check) + ' · ' + labels[check.status] + ' · ' + check.source;
         cell.append(el('small', units[check.key], 'muted'), reading);
         grid.append(cell);
       }

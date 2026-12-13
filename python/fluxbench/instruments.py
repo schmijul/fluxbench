@@ -132,7 +132,7 @@ def read_meter(instrument, quantity="voltage"):
 
 
 def capture_profile(settings, acquire, *, radio_id, serial, setup, repeats,
-                    evm_standard_pct, calibration=None, meter=None, **runtime):
+                    evm_standard_pct, calibration=None, meter=None, origin="unspecified", **runtime):
     """Compare repeated independent RX frames with a fixed simulation.
 
     acquire() must return a fresh Recording containing one complete known
@@ -150,8 +150,10 @@ def capture_profile(settings, acquire, *, radio_id, serial, setup, repeats,
     u = _finite(evm_standard_pct, "EVM standard uncertainty in percentage points")
     if u < 0 or type(repeats) is not int or not 2 <= repeats <= 64:
         raise ValueError("Need 2–64 observations and a non-negative uncertainty")
+    if origin not in ("simulated", "measured", "unspecified"):
+        raise ValueError("Use simulated, measured or unspecified for the RX origin")
     config = _config(settings)
-    evidence = dict(kind="fluxbench.rx.v1", radioId=radio_id, serial=serial, setup=setup,
+    evidence = dict(kind="fluxbench.rx.v1", origin=origin, radioId=radio_id, serial=serial, setup=setup,
                     recordedAt=datetime.now(timezone.utc).isoformat(), evmStandardPct=u, frames=[])
     if calibration is not None:
         evidence["calibration"] = asdict(calibration)

@@ -102,6 +102,44 @@ function identified(s) {
   return typeof s === 'string' && s.trim() && s.length <= 500;
 }
 
+// Only level measurements are calibrated. EVM and BER retain their own uncertainties.
+function levelRecord(e, rx) {
+  const cal = e.calibration;
+  if (cal == null && !e.frames.some((f) => f.power != null)) return null;
+  if (
+    !cal ||
+    cal.serial !== e.serial ||
+    !identified(cal.reference) ||
+    !['sampleRate', 'frequencyHz', 'gainDb', 'backend'].every((k) => cal.receiver?.[k] === rx[k]) ||
+    !Number.isSafeInteger(cal.count) ||
+    cal.count < 3 ||
+    !Number.isFinite(cal.offset_db) ||
+    !Number.isFinite(cal.min_dbfs) ||
+    !Number.isFinite(cal.max_dbfs) ||
+    cal.max_dbfs <= cal.min_dbfs ||
+    ![cal.reference_standard_db, cal.scatter_db, cal.worst_residual_db].every(nonnegative)
+  )
+    throw Error('Power calibration does not match the receiver or setup.');
+  const expandedDb = 2 * Math.hypot(cal.reference_standard_db, cal.scatter_db * Math.sqrt(1 + 1 / cal.count));
+  const levels = e.frames.map(({ power: p }) => {
+    if (
+      !p ||
+      p.reference !== cal.reference ||
+      !Number.isFinite(p.levelDbfs) ||
+      p.levelDbfs < cal.min_dbfs ||
+      p.levelDbfs > cal.max_dbfs ||
+      p.coverageFactor !== 2 ||
+      !Number.isFinite(p.inputDbm) ||
+      Math.abs(p.inputDbm - (p.levelDbfs + cal.offset_db)) > 1e-8 ||
+      !nonnegative(p.expandedDb) ||
+      Math.abs(p.expandedDb - expandedDb) > 1e-8
+    )
+      throw Error('Power reading outside calibration or inconsistent with the reference.');
+    return p.inputDbm;
+  });
+  return { minDbm: Math.min(...levels), maxDbm: Math.max(...levels), expandedDb, reference: cal.reference };
+}
+
 // Recompute from the individual observations on every import and comparison.
 // A sample hash identifies bytes. It does not attest the origin of the file.
 export function summarizeEvidence(e, radioId, req = {}) {
@@ -170,6 +208,14 @@ export function summarizeEvidence(e, radioId, req = {}) {
     m2 += d * (f.evmPct - mean);
     reference += (f.referenceEvmPct - reference) / (i + 1);
   }
+  const power = levelRecord(e, rx);
+  const synthetic = /synthetic|simulat|fixture|virtual|mock/i.test(rx.backend);
+  const origin =
+    synthetic || e.origin === 'simulated'
+      ? 'Simulated'
+      : e.origin === 'measured'
+        ? 'Measured'
+        : 'Missing evidence';
   const n = e.frames.length;
   const expanded = 2 * Math.hypot(e.evmStandardPct, Math.sqrt(m2 / (n * (n - 1))));
   if (!Number.isFinite(expanded + mean)) throw Error('Invalid EVM uncertainty.');
@@ -182,6 +228,9 @@ export function summarizeEvidence(e, radioId, req = {}) {
     !(req.rx > 1 || req.tx > 1 || req.rx === 0);
   return {
     compatible,
+    origin,
+    power,
+    powerSource: power && origin === 'Measured' ? 'Calibrated' : origin,
     occupiedMHz,
     mean,
     reference,

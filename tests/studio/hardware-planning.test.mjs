@@ -145,3 +145,44 @@ test('do not qualify malformed profiles, mismatched identities or duplicate capt
     assert.throws(() => summarizeEvidence(sample, 'demo'));
   }
 });
+
+test('RF receiver targets have opposite bounds and do not invent hardware evidence', () => {
+  const target = { noiseFigureDb: 5, dynamicRangeDb: 70 };
+  const good = { noiseFigureDb: 4, dynamicRangeDb: 72 };
+  const results = compare(target, [good, { ...good, noiseFigureDb: 6 }, { ...good, dynamicRangeDb: 69 }, {}]);
+  assert.deepEqual(
+    results.map((r) => r.status),
+    ['pass', 'fail', 'fail', 'unknown'],
+  );
+  assert.ok(results.every((r) => r.origin === 'Missing evidence'));
+  assert.equal(results[0].checks[0].source, 'User input');
+  assert.equal(results[3].checks[0].source, 'Missing evidence');
+});
+
+test('operator origin and level calibration never turn simulated BER into a measured value', () => {
+  const e = evidence();
+  e.origin = 'measured';
+  assert.equal(summarizeEvidence(e, 'demo').origin, 'Simulated');
+  e.receiver.backend = 'UHD';
+  assert.equal(summarizeEvidence(e, 'demo').origin, 'Measured');
+  e.calibration = {
+    serial: e.serial,
+    reference: 'Meter A',
+    receiver: { ...e.receiver },
+    min_dbfs: -20,
+    max_dbfs: -10,
+    offset_db: -15,
+    reference_standard_db: 0.1,
+    scatter_db: 0,
+    count: 3,
+    worst_residual_db: 0,
+  };
+  for (const f of e.frames)
+    f.power = { reference: 'Meter A', coverageFactor: 2, levelDbfs: -16, inputDbm: -31, expandedDb: 0.2 };
+  const r = compare({ evmPct: 5 }, [{ id: 'demo', evidence: e }])[0];
+  assert.equal(r.evidence.powerSource, 'Calibrated');
+  assert.equal(r.checks[0].source, 'Measured');
+  assert.equal(compare({ frequencyMHz: 300 }, [{ id: 'demo', evidence: e }])[0].origin, 'Missing evidence');
+  e.frames[0].power.inputDbm += 2;
+  assert.throws(() => summarizeEvidence(e, 'demo'), /inconsistent/);
+});

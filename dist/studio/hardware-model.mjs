@@ -34,6 +34,8 @@ export const units = {
   sampleRateMSps: 'Sample rate · MS/s',
   tx: 'TX channels',
   rx: 'RX channels',
+  noiseFigureDb: 'Noise figure · dB',
+  dynamicRangeDb: 'Dynamic range · dB',
   evmPct: 'EVM · %',
   ber: 'BER',
   budgetEUR: 'Kit budget · €',
@@ -121,7 +123,9 @@ export function compare(requirements, devices = profiles) {
           actual = device.dualRate;
         if (present(actual)) {
           validate(key, actual);
-          ok = ['evmPct', 'ber', 'budgetEUR'].includes(key) ? actual <= required : actual >= required;
+          ok = ['evmPct', 'ber', 'budgetEUR', 'noiseFigureDb'].includes(key)
+            ? actual <= required
+            : actual >= required;
         }
       }
       checks.push({
@@ -136,6 +140,28 @@ export function compare(requirements, devices = profiles) {
       : !checks.length || checks.some((c) => c.status === 'unknown')
         ? 'unknown'
         : 'pass';
-    return { id: device.id, name: device.name, status, checks, bom, ...(evidence ? { evidence } : {}) };
+    const origin = evidence?.compatible ? evidence.origin : 'Missing evidence';
+    for (const check of checks) {
+      if (check.status === 'unknown') check.source = 'Missing evidence';
+      else if (['evmPct', 'ber'].includes(check.key)) check.source = origin;
+      else if (check.key === 'budgetEUR') check.source = 'Quote';
+      else if (check.key === 'clockRatio') check.source = 'Calculated';
+      else if (
+        profiles.some(
+          (p) => p.id === device.id && p[check.key === 'frequencyMHz' ? 'minMHz' : check.key] != null,
+        )
+      )
+        check.source = 'Published limit';
+      else check.source = 'User input';
+    }
+    return {
+      id: device.id,
+      name: device.name,
+      status,
+      origin,
+      checks,
+      bom,
+      ...(evidence ? { evidence } : {}),
+    };
   });
 }
