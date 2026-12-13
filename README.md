@@ -4,7 +4,7 @@
 
 Your sketch is running, but the LED stays dark. Is it the code or the wiring? In FluxBench, check D13, fix the missing ground, and see the LED follow the signal. The browser workbench gives you the same loop for other experiments: **wire it, run it, probe the point you care about.**
 
-[Run your first experiment](#run-your-first-experiment) · [Explore RF and FPGA](#choose-an-experiment) · [Python API](docs/python-api.md)
+[Run your first experiment](#run-your-first-experiment) · [Explore RF and FPGA](#choose-an-experiment) · [Run UHD without a radio](native/usrp/README.md#use-real-uhd-in-the-local-workbench) · [Python API](docs/python-api.md)
 
 <img src="docs/screenshots/workbench-blink-diagnosis.gif" alt="FluxBench Workbench: D13 is HIGH while the LED is off, then reconnecting ground makes the LED follow D13." width="800">
 
@@ -37,6 +37,7 @@ No account, cloud service, or physical board is required. [Build your own button
 | **Is it my sketch or my wiring?** | [Arduino Blink](docs/getting-started.md#run-the-arduino-blink-bench). Probe a digital pin, make one change, and rerun. |
 | **Where am I losing RF power?** | [Directional free-space link](docs/free-space-link.md). Rotate the receive antenna or adjust a cable's loss and see the modeled RX reading change. |
 | **Why did the packet or ACK fail?** | [RF Link](docs/getting-started.md#send-a-packet-in-rf-link). Try a weak signal, carrier offset, or a failure on the return path. |
+| **Can I test a UHD program without a USRP?** | [Local UHD Workbench](native/usrp/README.md#use-real-uhd-in-the-local-workbench). Run unchanged Ettus TX/RX examples through your virtual filter, or [test your own trusted C++ clients](native/usrp/README.md#run-trusted-local-uhd-source-through-a-saved-circuit) against the exported circuit. Requires the local Linux runtime. |
 | **Does my HDL produce the samples I expect?** | [FPGA FIR demo](docs/hdl-and-iq.md). Use the local Verilator runner to compare the HDL output against the numerical reference. |
 
 <img src="docs/screenshots/workbench-directional-link.png" alt="FluxBench Workbench showing TX and RX radios, two cables, a direct air path, and the simulated receiver power." width="800">
@@ -55,6 +56,7 @@ The local [Python API](docs/python-api.md) can rerun supported digital projects 
 
 - **Arduino and GPIO:** the browser runs a supported sketch subset. Probes report digital logic, not voltage, current, or resistor sizing.
 - **Workbench RF:** estimates carrier power in dBm using the configured cables, components, and direct free-space paths. **RF Link** is a separate sampled experiment; its UHD file option replays SC16 I/Q, without running UHD or transmitting.
+- **Local UHD:** runs real host programs against bounded virtual TX/RX streams. It does not emulate USRP firmware, USB or over-the-air behavior, and is not included in the static browser demo.
 - **FPGA:** the [local HDL runner](docs/hdl-and-iq.md) needs Node.js, Verilator, and a C++ toolchain. It verifies HDL at the modeled ports, not a physical board's timing or vendor IP.
 
 [Documentation](docs/README.md) · [UHD file workflow](docs/getting-started.md#replay-a-uhd-style-iq-file) · [Verification and CI](docs/verification.md) · [Roadmap](docs/roadmap.md)
