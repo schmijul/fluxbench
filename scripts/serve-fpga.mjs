@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { createUnoWorkbenchHandler } from '../native/sil/uno-workbench-routes.mjs';
+import { createJobs, capabilities } from './jobs.mjs';
 import { ngspice } from './circuit-ngspice.mjs';
 import { createServer } from 'node:http';
 import { readFile, realpath } from 'node:fs/promises';
@@ -40,13 +41,13 @@ function problem(res, code, message) {
   return json(res, code, { status: 'error', backend: 'verilator', diagnostics: [message] });
 }
 
-async function parseBody(req) {
-  if (Number(req.headers['content-length']) > maxRequest) return undefined;
+async function parseBody(req, limit = maxRequest) {
+  if (Number(req.headers['content-length']) > limit) return undefined;
   let total = 0;
   const chunks = [];
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     total += chunk.length;
-    if (total > maxRequest) return undefined;
+    if (total > limit) return undefined;
     chunks.push(chunk);
   }
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -72,6 +73,7 @@ export async function startFpgaServer({
   usrpRuntime,
   unoFirmware = false,
 } = {}) {
+  const jobs = createJobs();
   let activeRun;
   const usrpHandler = usrpRuntime ? createUsrpWorkbenchHandler(usrpRuntime) : null;
   const uno = unoFirmware ? createUnoWorkbenchHandler() : null;
@@ -88,6 +90,28 @@ export async function startFpgaServer({
       }
       if (uno && await uno(req, res)) return;
       const pathname = decodeURIComponent(new URL(req.url, origin).pathname);
+      if (pathname === '/api/v1/capabilities' && req.method === 'GET') return json(res, 200, await capabilities());
+      if (pathname === '/api/v1/jobs' && req.method === 'POST') {
+        if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || ''))
+          return json(res, 415, { error: 'Send application/json.' });
+        let request;
+        try { request = await parseBody(req, 4 * 1024 * 1024); }
+        catch { return json(res, 400, { error: 'Expected valid JSON.' }); }
+        if (request === undefined) {
+          res.setHeader('Connection', 'close');
+          return json(res, 413, { error: 'Job request exceeds 4 MiB.' });
+        }
+        const state = jobs.add(request);
+        return json(res, state.id ? 202 : state.status, state);
+      }
+      const job = pathname.match(/^\/api\/v1\/jobs\/([0-9a-f-]{36})(\/result)?$/);
+      if (job) {
+        const cancel = req.method === 'DELETE' && !job[2];
+        if (!cancel && req.method !== 'GET') return json(res, 405, { error: 'Unsupported job method.' });
+        const state = job[2] ? jobs.artifact(job[1]) : jobs.get(job[1], cancel);
+        if (!state) return json(res, 404, { error: 'Job or result unavailable.' });
+        return job[2] ? reply(res, 200, state) : json(res, 200, state);
+      }
       if (usrpHandler && await usrpHandler(req,res,pathname,origin)) return;
       if (req.method === 'GET' && pathname === '/api/fpga/status') {
         return json(res, 200, await status({ verilatorPath }));
@@ -136,7 +160,7 @@ export async function startFpgaServer({
     url: 'http://127.0.0.1:' + server.address().port,
     async close() {
       activeRun?.abort(new Error('The local FPGA runner is closing.'));
-      await new Promise(resolve => server.close(resolve));
+      await Promise.all([jobs.close(), new Promise(resolve => server.close(resolve))]);
     },
   };
 }

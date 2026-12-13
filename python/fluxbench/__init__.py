@@ -437,3 +437,7 @@ from .calibration import fit_level
 from .receiver import evaluate_equalizer, export_onnx
 
 __all__ += ["capture_profile", "fit_level", "evaluate_equalizer", "export_onnx"]
+
+from .jobs import capabilities, run_job
+
+__all__ += ["capabilities", "run_job"]
