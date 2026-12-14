@@ -25,9 +25,24 @@
     <summary>I/Q source</summary>
     <label>Virtual transmitter <select id="iqSourceTx"></select></label>
     <label>Sample rate (samples/s) <input id="iqSourceRate" type="number" min="2001" max="100000000" value="1000000"></label>
-    <label class="secondary file-button">Choose local SC16 file<input id="iqSourceFile" type="file" accept=".sc16,.iq,.bin,application/octet-stream"></label>
+    <label class="secondary file-button">Choose local I/Q file(s)<input id="iqSourceFile" type="file" multiple accept=".sc16,.iq,.bin,.cf32,.ci16,.npy,.csv,.sigmf-data,.sigmf-meta,application/octet-stream"></label>
     <button id="iqUseBundled" type="button" class="secondary" hidden>Use bundled SC16</button>
-    <small>Projects remember the transmitter, sample rate and file fingerprint, not the SC16 file. The bundled replay uses 20 and 220 kHz tones at its default 1 MS/s.</small>
+    <fieldset id="iqPairsBox">
+      <legend>Type or paste I,Q pairs</legend>
+      <label>One pair per line, normalized −1…1 (comma, semicolon or space)<textarea id="iqPairsText" rows="6" spellcheck="false" placeholder="0.5,0&#10;0,0.5&#10;-0.5;0&#10;0 -0.5"></textarea></label>
+      <button id="iqPairsApply" type="button" class="secondary">Use typed pairs</button>
+    </fieldset>
+    <fieldset id="iqTonesBox">
+      <legend>Generate tones</legend>
+      <div class="iq-tone-head" aria-hidden="true"><span>Frequency · Hz</span><span>Level · dBFS</span><span>Phase · °</span></div>
+      <div id="iqToneRows"></div>
+      <label>Length (pairs) <input id="iqToneLength" type="number" min="1" max="8192" value="2048"></label>
+      <button id="iqToneAdd" type="button" class="secondary">Add tone</button>
+      <button id="iqToneDemo" type="button" class="secondary">Demo tones (20 and 220 kHz)</button>
+      <button id="iqTonesApply" type="button" class="secondary">Use generated tones</button>
+    </fieldset>
+    <output id="iqSourceNote" role="status"></output>
+    <small>Files: SC16, CI16, CF32, NumPy, I,Q CSV or SigMF (select both files), up to 8,192 pairs; float data beyond ±1 is clipped and reported. Projects remember the transmitter, sample rate and file fingerprint, not file contents. Typed pairs (up to 4,096) and generated tones are saved in the project. The bundled replay uses 20 and 220 kHz tones at its default 1 MS/s.</small>
     <div id="iqStockUhdControls" hidden>
       <button id="iqStockUhdRun" type="button" class="secondary">Run stock UHD TX/RX</button>
       <pre id="iqStockUhdCommand"></pre>

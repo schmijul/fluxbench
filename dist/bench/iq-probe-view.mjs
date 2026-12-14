@@ -3,6 +3,8 @@ import {makeStockUhdObservation,readStockUhdFrames} from './stock-uhd-observatio
 import {componentLabel} from '../component-names.js';
 import {catalog,pinInfo,rfCableModel} from '../data.js';
 import {exampleSc16,MAX_BYTES,SAMPLE_RATE} from '../rf-link/uhd-replay.mjs';
+import {MAX_PAIRS,MAX_TONES,clipNotice,generateTones,pairsToSc16,pairsToText,parsePairs,samplesToSc16} from '../rf-link/iq-source.mjs';
+import {readCapture} from '../studio/stream-files.mjs';
 import {createWorkbenchIqSession,encodeWorkbenchProbeSc16,workbenchIqDbfs,workbenchIqSpectrum} from './workbench-iq.mjs';
 
 const setText = (node,value) => {if(node.textContent!==value)node.textContent=value;};
@@ -10,8 +12,10 @@ const setAttr = (node,key,value) => {if(node.getAttribute(key)!==value)node.setA
 const finite = n => Number.isFinite(n);
 const validRate = n => Number.isInteger(n) && n>=2001 && n<=100000000;
 
+const DEMO_TONES=[{frequencyHz:20000,amplitudeDbfs:-11.224,phaseDeg:0},{frequencyHz:220000,amplitudeDbfs:-11.224,phaseDeg:0}];
+
 async function sc16Fingerprint(input) {
-  if(!globalThis.crypto?.subtle)throw new Error('Checking the SC16 file requires HTTPS or localhost.');
+  if(!globalThis.crypto?.subtle)throw new Error('Checking the I/Q file requires HTTPS or localhost.');
   const hash=await globalThis.crypto.subtle.digest('SHA-256',input);
   return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
 }
@@ -19,7 +23,8 @@ async function sc16Fingerprint(input) {
 export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpen,onEditCable}) {
   const ui=id=>document.getElementById(id);
   const controls=ui('iqControls'), source=ui('iqSourceTx'), file=ui('iqSourceFile'), rate=ui('iqSourceRate');
-  const useBundled=ui('iqUseBundled');
+  const useBundled=ui('iqUseBundled'), sourceNote=ui('iqSourceNote');
+  const pairsText=ui('iqPairsText'), toneRows=ui('iqToneRows'), toneLength=ui('iqToneLength');
   const start=ui('iqStart'), pause=ui('iqPause'), stop=ui('iqStop'), status=ui('iqStatus');
   const content=ui('iqProbe'), time=ui('iqTime'), spectrum=ui('iqSpectrum'), size=ui('iqFftSize'), windowType=ui('iqWindow');
   const chart=ui('iqChart'), axis=ui('iqAxis'), panel=ui('measurementPanel');
@@ -28,12 +33,57 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
   const uhdUrl = action => new URL('/__usrp_virtual/'+action, location.href);
   const uhdButton=ui('iqStockUhdRun'), uhdStatus=ui('iqStockUhdStatus');
   let uhdReady=false, uhdBusy=false, liveRun;
-  let session, timer, error='', mode='time', bytes=null, fileName='', pending=false, loadVersion=0, sourceSignature, signature, last, lastRead;
+  let session, timer, error='', mode='time', bytes=null, fileName='', note='', pending=false, loadVersion=0, sourceSignature, signature, last, lastRead;
   const snapshot = () => session?.snapshot();
   const active = s => ['running','paused'].includes(s?.state);
   const replay = () => getState().rfReplay;
   const needsFile = () => replay()?.source==='external-sc16' && !bytes;
   const savedRate = () => replay()?.sampleRate??SAMPLE_RATE;
+  // Typed pairs and tones are regenerated from the project; only files are held as bytes.
+  function sourceBytes() {
+    const r=replay();
+    if(r?.source==='pairs')return pairsToSc16(r.pairs).bytes;
+    if(r?.source==='tones')return samplesToSc16(generateTones({tones:r.tones,sampleRate:r.sampleRate,length:r.length})).bytes;
+    return bytes??exampleSc16();
+  }
+  function sourceLabel() {
+    const r=replay();
+    if(r?.source==='pairs')return `Typed pairs (${r.pairs.length})`;
+    if(r?.source==='tones')return `Generated tones (${r.tones.length} × ${r.length} pairs)`;
+    return bytes?fileName:r?'Bundled SC16':'Bundled SC16 (no saved source)';
+  }
+  const fail = e => {invalidate(e?.message||'Cannot use this I/Q source.');note=error;};
+  function chooseSource(next,message) {
+    const txId=replay()?.txId??source.value;
+    if(!txId)throw new Error('Select a virtual transmitter first.');
+    ++loadVersion;invalidate();pending=false;
+    bytes=null;fileName='';file.value='';
+    getState().rfReplay={txId,sampleRate:savedRate(),...next};
+    note=message;
+  }
+  function addToneRow(tone={frequencyHz:1000,amplitudeDbfs:-6,phaseDeg:0}) {
+    const row=document.createElement('div'), remove=document.createElement('button');
+    for(const [key,label,step] of [['frequencyHz','frequency (Hz)','any'],['amplitudeDbfs','amplitude (dBFS)','any'],['phaseDeg','phase (deg)','any']]) {
+      const input=document.createElement('input');
+      input.type='number';input.step=step;input.dataset.key=key;input.value=String(tone[key]);
+      row.append(input);
+    }
+    remove.type='button';remove.className='secondary';remove.textContent='Remove';
+    remove.addEventListener('click',()=>{row.remove();labelToneRows();});
+    row.append(remove);toneRows.append(row);labelToneRows();
+  }
+  function labelToneRows() {
+    [...toneRows.children].forEach((row,k)=>{
+      for(const input of row.querySelectorAll('input')) {
+        const label={frequencyHz:'frequency (Hz)',amplitudeDbfs:'amplitude (dBFS)',phaseDeg:'phase (deg)'}[input.dataset.key];
+        input.setAttribute('aria-label',`Tone ${k+1} ${label}`);
+      }
+      row.querySelector('button').setAttribute('aria-label',`Remove tone ${k+1}`);
+    });
+  }
+  function setToneRows(tones) {toneRows.replaceChildren();tones.forEach(addToneRow);}
+  const readTones = () => [...toneRows.children].map(row=>Object.fromEntries([...row.querySelectorAll('input')]
+    .map(i=>[i.dataset.key,i.value.trim()===''?NaN:Number(i.value)])));
   const candidates = () => {
     const {parts,wires}=getState();
     const connected=new Set(wires.filter(w=>w.from[1]==='TX').map(w=>w.from[0]));
@@ -143,7 +193,8 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
     const readyTx=sources.some(p=>p.id===source.value);
     start.disabled=pending||needsFile()||!readyTx||active(s);pause.disabled=!active(s)||!!s?.native;stop.disabled=!active(s);
     uhdButton.disabled=!uhdReady||uhdBusy||!readyTx;
-    useBundled.hidden=replay()?.source!=='external-sc16';
+    useBundled.hidden=!replay()||replay().source==='bundled';
+    setText(sourceNote,note);
     setText(pause,s?.state==='paused'?'Resume':'Pause');
     setText(status,error||(s?.native
       ? (s.state==='ended'
@@ -153,7 +204,7 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
         ? `${({running:'Running',paused:'Paused',ended:'End of file',stopped:'Stopped'})[s.state]??s.state} · ${s.cursor}/${s.total} pairs · ${(s.simulationSeconds*1000).toFixed(3)} ms simulated`
         : needsFile()?'SC16 source missing. Reselect the original file under I/Q source.'
           : !readyTx?'Connect or select a virtual transmitter.'
-            : `${bytes?fileName:replay()?'Bundled SC16':'Bundled SC16 (no saved source)'} · slowed for inspection`));
+            : `${sourceLabel()} · slowed for inspection`));
     const sampled=isWorkbench()&&!!session&&!!point;
     const opened=sampled&&content.hidden;
     content.hidden=!sampled;
@@ -209,7 +260,7 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
     try {
       signature=graphSignature();
       const txId=source.value, sampleRate=savedRate();
-      session=createWorkbenchIqSession(getState(),getResult(),{txId,bytes:bytes??exampleSc16(),sampleRate});
+      session=createWorkbenchIqSession(getState(),getResult(),{txId,bytes:sourceBytes(),sampleRate});
       session.start();tick();
       // The first successful bundled run binds legacy projects to the TX
       // actually used instead of the next render's implicit first option.
@@ -248,30 +299,67 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
   useBundled.addEventListener('click',()=>{
     if(useBundled.hidden)return;
     ++loadVersion;invalidate();
-    file.value='';rate.value=String(SAMPLE_RATE);bytes=null;fileName='';pending=false;
+    file.value='';rate.value=String(SAMPLE_RATE);bytes=null;fileName='';note='';pending=false;
     getState().rfReplay={source:'bundled',txId:replay().txId,sampleRate:SAMPLE_RATE};
     render();
   });
   file.addEventListener('change',async()=>{
-    const selected=file.files?.[0];
-    if(!selected)return;
+    const selected=Array.from(file.files??[]);
+    if(!selected.length)return;
     const version=++loadVersion;
-    invalidate();pending=true;
+    invalidate();pending=true;note='';
     // Reset the picker so the same file can be selected again after an error.
     file.value='';
     render();
     try {
-      if(!selected.size || selected.size%4 || selected.size>MAX_BYTES)throw new Error('Choose a bounded little-endian SC16 file with complete I/Q pairs.');
-      const input=await selected.arrayBuffer();
+      let input, data, rateHz=null, clipped=0;
+      if(selected.length===1&&/\.(sc16|iq|bin)$/i.test(selected[0].name)) {
+        if(!selected[0].size || selected[0].size%4 || selected[0].size>MAX_BYTES)throw new Error('Choose a bounded little-endian SC16 file with complete I/Q pairs.');
+        input=await selected[0].arrayBuffer();
+        data=new Uint8Array(input);
+      } else {
+        // CF32, CI16, NumPy, I,Q CSV or SigMF: convert to the SC16 the replay consumes.
+        const capture=await readCapture(selected,MAX_PAIRS);
+        ({bytes:data,clippedPairs:clipped}=samplesToSc16(capture.samples));
+        rateHz=capture.sampleRate;
+        input=await selected.find(f=>!f.name.endsWith('.sigmf-meta')).arrayBuffer();
+      }
       const sha256=await sc16Fingerprint(input);
       if(version!==loadVersion)return;
-      if(needsFile()&&sha256!==replay().sha256)throw new Error('This SC16 file does not match. Reselect the original file.');
+      const reattach=needsFile();
+      if(reattach&&sha256!==replay().sha256)throw new Error('This I/Q file does not match. Reselect the original file.');
       const txId=replay()?.txId??source.value;
-      if(!txId)throw new Error('Select a virtual transmitter before attaching an SC16 file.');
-      getState().rfReplay={source:'external-sc16',txId,sampleRate:savedRate(),sha256};
-      bytes=new Uint8Array(input);fileName=selected.name;
-    } catch(e) {if(version===loadVersion)error=e.message;}
+      if(!txId)throw new Error('Select a virtual transmitter before attaching an I/Q file.');
+      let rateNote='';
+      if(!reattach&&rateHz!==null) {
+        if(validRate(rateHz)) {rate.value=String(rateHz);rateNote=` Sample rate ${rateHz.toLocaleString('en-US')} samples/s from the file.`;}
+        else rateNote=' The file sample rate is outside 2,001 to 100,000,000 samples/s or not an integer; kept the current rate.';
+      }
+      getState().rfReplay={source:'external-sc16',txId,sampleRate:reattach?savedRate():Number(rate.value),sha256};
+      bytes=data;fileName=selected.map(f=>f.name).join(' + ');
+      note=[`Loaded ${data.length/4} pairs.`,clipNotice(clipped),rateNote.trim()].filter(Boolean).join(' ');
+    } catch(e) {if(version===loadVersion){error=e.message;note=e.message;}}
     finally {if(version===loadVersion){pending=false;render();}}
+  });
+  ui('iqPairsApply').addEventListener('click',()=>{
+    try {
+      const pairs=parsePairs(pairsText.value), {clippedPairs}=pairsToSc16(pairs);
+      chooseSource({source:'pairs',pairs},[`${pairs.length} typed pairs ready.`,clipNotice(clippedPairs)].filter(Boolean).join(' '));
+    } catch(e) {fail(e);}
+    render();
+  });
+  ui('iqToneAdd').addEventListener('click',()=>{
+    if(toneRows.children.length>=MAX_TONES){note=`At most ${MAX_TONES} tones.`;render();return;}
+    addToneRow();
+  });
+  ui('iqToneDemo').addEventListener('click',()=>{setToneRows(DEMO_TONES);toneLength.value='2048';});
+  ui('iqTonesApply').addEventListener('click',()=>{
+    try {
+      const tones=readTones(), length=Number(toneLength.value), sampleRate=savedRate();
+      const {clippedPairs}=samplesToSc16(generateTones({tones,sampleRate,length}));
+      chooseSource({source:'tones',length,tones},[`${tones.length} tone${tones.length===1?'':'s'} × ${length} pairs ready.`,clipNotice(clippedPairs)].filter(Boolean).join(' '));
+    } catch(e) {fail(e);}
+    render();
   });
   uhdButton.addEventListener('click',async()=>{
     if(uhdButton.disabled)return;
@@ -314,7 +402,10 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
     }).catch(()=>{});
   }
   function reset() {
-    ++loadVersion;file.value='';rate.value=String(savedRate());bytes=null;fileName='';pending=false;uhdStatus.textContent='';
+    ++loadVersion;file.value='';rate.value=String(savedRate());bytes=null;fileName='';note='';pending=false;uhdStatus.textContent='';
+    const r=replay();
+    pairsText.value=r?.source==='pairs'?pairsToText(r.pairs):'';
+    setToneRows(r?.source==='tones'?r.tones:DEMO_TONES);toneLength.value=String(r?.source==='tones'?r.length:2048);
     sourceSignature=undefined;
     source.value='';
     invalidate();
