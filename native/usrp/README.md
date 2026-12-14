@@ -253,9 +253,11 @@ remains SC16. RX timestamps advance by received sample count
 plus any initial TX delay. On the direct wire, a finite scheduled receive can
 start inside the signal. Earlier samples are skipped; the first returned
 sample is the first one on the sample grid at or after the requested instant.
-The receiver must check its own byte/time expectations. This does not emulate transport
-timing, burst acknowledgments, stop/restart sessions, clock synchronization,
-RF propagation, or a connection to the Workbench. A successful process exit
+The receiver must check its own byte/time expectations. A fully accepted final
+nonempty TX buffer marked `end_of_burst` can emit one local `EVENT_CODE_BURST_ACK`.
+This reports TX completion, not receipt by RX. The direct wire does not emulate
+transport timing, stop/restart sessions, clock synchronization, RF propagation,
+or a connection to the Workbench. A successful process exit
 means only that both selected programs exited successfully; the included RX
 example independently checks 14,983 I/Q pairs, timestamps, and end-of-input
 timeout. Like `run-source`, this is not a public runner for untrusted inputs.
