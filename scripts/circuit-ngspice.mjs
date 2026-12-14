@@ -1,3 +1,5 @@
+import { study, studies } from '../dist/studio/circuit-study.mjs';
+import { inspect } from '../dist/studio/circuit-models.mjs';
 import { stimulus } from '../dist/studio/circuit-drive.mjs';
 import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile, stat } from 'node:fs/promises';
@@ -35,6 +37,8 @@ function prepare({
   const names = nets(parts);
   check(parts.length && names.length, 'Connect a source and a measurement net.');
   check(mode === 'op' || names.includes(probe), 'Select a measurement net.');
+  const { errors } = inspect(parts, mode);
+  if (errors.length) throw Error(errors.slice(0, 3).join(' '));
   let circuit = deck(parts);
   const commands = ['.options reltol=1e-8 abstol=1e-14 vntol=1e-10'];
   const trace = 'v(' + probe + ')';
@@ -46,6 +50,10 @@ function prepare({
   switch (mode) {
     case 'op':
       commands.push('.op');
+      break;
+    case 'point':
+      check(Number.isFinite(start) && start >= 1e-6 && start <= 1e15, 'Invalid AC frequency.');
+      commands.push('.ac lin 1 ' + start + ' ' + start);
       break;
     case 'ac':
     case 'noise': {
@@ -132,11 +140,16 @@ function prepare({
 function result({ mode, names, trace, axis, unit, note, expected }, [plot, integrated]) {
   const { variables, rows, complex } = plot;
   if (mode === 'op') {
-    const voltages = Object.fromEntries(names.map((n) => [n, rows[0][variables.indexOf('v(' + n + ')')]]));
+    const index = new Map(variables.map((v, i) => [v, i]));
+    const voltages = Object.fromEntries(names.map((n) => [n, rows[0][index.get('v(' + n + ')')]]));
     if (!Object.values(voltages).every(Number.isFinite)) throw Error();
     return { ok: true, voltages };
   }
   const i = variables.indexOf(mode === 'noise' ? 'onoise_spectrum' : trace);
+  if (mode === 'point') {
+    if (i < 1 || rows.length !== 1 || !complex) throw Error();
+    return Math.hypot(...rows[0][i]);
+  }
   if (i < 1 || rows.length < 2 || complex !== (mode === 'ac')) throw Error();
   const points = rows.map((row) => {
     if (!complex) return [row[0], row[i]];
@@ -159,33 +172,59 @@ function result({ mode, names, trace, axis, unit, note, expected }, [plot, integ
   return output;
 }
 
-export async function ngspice(request) {
+async function execute(cwd, job, deadline) {
+  const timeout = Math.min(15000, deadline - Date.now());
+  if (timeout <= 0) throw Error('timeout');
+  await writeFile(path.join(cwd, 'job.cir'), job.circuit);
+  const { stderr } = await run(
+    process.env.FLUXBENCH_NGSPICE || 'ngspice',
+    ['-n', '-b', '-r', 'job.raw', 'job.cir'],
+    {
+      cwd,
+      timeout,
+      killSignal: 'SIGKILL',
+      maxBuffer: 262144,
+      env: { PATH: process.env.PATH, HOME: cwd, LC_ALL: 'C', SPICE_ASCIIRAWFILE: '1' },
+    },
+  );
+  if (/singular|failed|fatal|gmin stepping|aborted/i.test(stderr)) throw Error();
+  const file = path.join(cwd, 'job.raw');
+  if ((await stat(file)).size > 8 * 1024 * 1024) throw Error();
+  const plots = readPlots(await readFile(file, 'utf8'));
+  await rm(file);
+  return result(job, plots);
+}
+
+export async function ngspice(request = {}) {
   if (busy) return { ok: false, error: 'A local circuit check is already running.' };
-  let cwd, job;
+  let cwd,
+    executing = false;
   try {
     busy = true;
-    job = prepare(request || {});
-    cwd = await mkdtemp(path.join(tmpdir(), 'fluxbench-circuit-'));
-    await writeFile(path.join(cwd, 'job.cir'), job.circuit);
-    const { stderr } = await run(
-      process.env.FLUXBENCH_NGSPICE || 'ngspice',
-      ['-n', '-b', '-r', 'job.raw', 'job.cir'],
-      {
-        cwd,
-        timeout: 5000,
-        killSignal: 'SIGKILL',
-        maxBuffer: 65536,
-        env: { PATH: process.env.PATH, HOME: cwd, LC_ALL: 'C', SPICE_ASCIIRAWFILE: '1' },
-      },
-    );
-    if (/singular|failed|fatal|gmin stepping|aborted/i.test(stderr)) throw Error();
-    const file = path.join(cwd, 'job.raw');
-    if ((await stat(file)).size > 1024 * 1024) throw Error();
-    return result(job, readPlots(await readFile(file, 'utf8')));
+    const deadline = Date.now() + 45000;
+    const parts = request.netlist === undefined ? normalize(request.parts) : parseDeck(request.netlist);
+    const solve = async (job) => {
+      executing = true;
+      cwd ??= await mkdtemp(path.join(tmpdir(), 'fluxbench-circuit-'));
+      const data = await execute(cwd, job, deadline);
+      executing = false;
+      return data;
+    };
+    if (studies.includes(request.mode)) {
+      const it = study({ ...request, parts });
+      let step = it.next();
+      while (!step.done)
+        step = it.next(
+          await solve(prepare({ parts: step.value, mode: 'point', probe: request.probe, start: request.hz })),
+        );
+      return { ok: true, ...step.value, note: 'ngspice · ' + step.value.note };
+    }
+    check(request.mode !== 'point', 'Unsupported ngspice analysis.');
+    return await solve(prepare({ ...request, parts }));
   } catch (e) {
     return {
       ok: false,
-      error: !job
+      error: !executing
         ? e.message
         : e.code === 'ENOENT' && e.syscall?.startsWith('spawn')
           ? 'Install ngspice locally or set FLUXBENCH_NGSPICE to its executable.'

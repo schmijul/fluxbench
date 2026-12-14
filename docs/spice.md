@@ -4,7 +4,7 @@ Open **Schematic** and select **RC low-pass**. With 1 kΩ and 100 nF, the −3 d
 
 ## Analyses and independent checks
 
-The browser uses modified nodal analysis and solves up to 32 idealized parts in a worker. For a second solver, install ngspice and run `npm start` from the repository root. Set `FLUXBENCH_NGSPICE` to the absolute executable path if needed. Open the printed local address and choose **Run with ngspice** or **Check DC with ngspice**. The server regenerates a bounded deck from the normalized schematic. No control statements, local file references or vendor code pass through this interface.
+The browser uses modified nodal analysis and solves up to 32 idealized parts in a worker. Larger designs stay editable without launching the browser solver. For native simulation, install ngspice and run `npm start` from the repository root. Set `FLUXBENCH_NGSPICE` to the absolute executable path if needed. Open the printed local address and choose **Run with ngspice**. Choose **Cancel** to stop a job. Editing a design cancels a stale check. The server regenerates a bounded deck from the normalized schematic. No control statements, local file references or vendor code pass through this interface.
 
 | Studio mode | Settings | Interpretation |
 |---|---|---|
@@ -15,10 +15,23 @@ The browser uses modified nodal analysis and solves up to 32 idealized parts in 
 | `transient` | `source`, `waveform`, `frequency`, `duration` | Select `sine` or `pulse`. Peak equals source value, other sources stay at DC. Sine has zero offset. Pulse has 50% duty with rise and fall times each 1/16 period. Capture 0.01–32 periods. |
 | `dc` | `source`, `low`, `high` in V or A | 101 points with other sources fixed. |
 | `temp` | `ppm` in ppm/°C | −40 to +125 °C with common linear resistor drift relative to 27 °C. Native mode also changes semiconductor temperature. |
-| `mc` | `hz`, `tolerance` in percent | Browser only. 128 seeded trials with independent uniform variations in R, L and C. |
+| `mc` | `hz`, `tolerance` in percent | 128 trials with independent uniform variations in R, L and C. Both solvers use seed 1234567. |
+| `sensitivity` | `hz`, `tune` such as R1 | Vary a passive by ±5% in 1% steps. Estimate fractional AC output change per fractional component change at nominal. |
+| `size` | `hz`, `tune`, `target` in V | Sample 0.01× to 100× nominal on a log grid. Refine the closest bracket and verify the AC magnitude within 1 ppm of the target. Narrow peaks can fall between samples. |
 | `gpio` | See below | Browser only. Sampled analog and sketch interaction. |
 
 The browser takes 512 backward Euler steps in time-domain modes. Native transients use adaptive steps resampled at the same interval. A small difference is expected. Reduce the time span to check convergence and resolve fast edges. A fixed grid can miss glitches. Native comparisons display the maximum absolute difference in the plotted value over overlapping samples. The browser trace is interpolated on the plotted axis, logarithmic for frequency. Phase is available separately in the CSV. **Show browser result** restores the first trace.
+
+Try **Voltage divider**, select **Size a component**, choose R1 and enter 2 V as the target. With a 5 V source and 10 kΩ lower resistor the suggested upper resistor is 15 kΩ. Choose **Apply value to R1** to change the design and view the new response. Before ordering parts, check available values, tolerance and power ratings.
+
+## Large designs
+
+1. Open **1,001 parts · Local**. This expands 500 two-resistor stages and a 1 V source. Select **Run with ngspice**. The expected midpoint at `n500` is 0.5 V.
+2. Select sheet `X500` and change the first resistor to `2k`. Use **Project** to export or reopen the Studio project. Run again and check for 501/1001 V, approximately 500.5 mV.
+3. **All sheets** returns to the complete design. Each page renders up to 32 parts. Choose any component in the selector to jump to it. Native analysis uses every page and sheet. CSV in operating-point mode saves native net voltages.
+4. Use **Sheets and buses** under Component to move a device into a path like `XAMP/X1`. Connect the A terminals of `R1, R2, R3` to `data[2:0]` to assign `data_2`, `data_1`, `data_0` respectively. Reusing the same label connects a net across sheets. The editor shows expanded instances. Changing one leaves other instances intact.
+
+Check **Connections** for shorted pins, missing ground, parallel ideal voltages, open nets or uncertain DC paths. A single terminal on a high-impedance input may be intentional. Diagnostics are connectivity checks. Each solver can still fail if a bias solution does not exist. The local adapter limits each ngspice invocation to 15 seconds and the full study to 45 seconds. A large design with many nonlinear stages or trials can reach these limits.
 
 For automation, run from the repository root with `PYTHONPATH=python`. Use a saved Studio project or pass explicit settings.
 
@@ -53,11 +66,28 @@ The first Lab Arduino sketch drives a voltage source between 0 and its nominal v
 
 ## Import and export
 
-**Import netlist** detects SPICE and KiCad XML. Save a Studio project to retain analysis settings and placement. SPICE export writes the flattened circuit with an operating point request.
+**Import netlist** detects SPICE and KiCad XML. Save a Studio project to retain analysis settings and placement. SPICE export writes the flattened circuit with an operating point request. **Bill of materials · CSV** groups component references by model revision and value. It includes simulation sources. Assign actual packages, ratings and order codes separately.
 
-- **SPICE** accepts up to 16 KiB, named nets, R/L/C, independent DC sources, ideal voltage-controlled gain and the generated Fluxbench diode, NPN and NMOS models. `1M` means one milli. Use `1meg` for one million.
-- **Subcircuits** support numeric parameters, pin mapping, private nets and nested instances. Net `0` is global. The importer flattens up to eight levels, 64 instances and 32 resulting components. Functions, calculations, circular references and arbitrary directives are rejected.
-- **KiCad XML** exchanges two-pin R/C/L/V/I connectivity with pins 1 and 2. Label ground `GND` or `0`. Use unique net labels up to 14 letters, numbers or underscores. Labels become lowercase and a leading slash is removed. Values use SI prefixes, including `1M` for one million. The 256 KiB XML subset excludes DTDs. Symbol libraries, footprints, board geometry and schematic drawing data are outside this connectivity exchange.
+- **SPICE** accepts up to 2 MiB, 32,768 lines and 4,096 expanded components. Use 1–14 letters, numbers or underscores for nets. Net names are case insensitive. Ground is `0` or `GND`. Use `1meg` for one million and `1M` for one milli. Include a DC value for each independent source.
+- **Subcircuits** support numeric parameters, mapping up to 32 pins, private nets and nested instances. Net `0` is global. The importer accepts eight levels and 4,096 instances. Functions, calculations, circular references and arbitrary directives are rejected.
+- **KiCad XML** exchanges up to 4,096 parts in a 4 MiB connectivity netlist. A leading slash is removed from net labels and `data[2]` becomes `data_2`. R/C/L/V/I default to pins 1 and 2. Those values use SI notation, where `1M` means one million. All other symbols need explicit model and pin fields and a numeric model parameter. DTDs, footprints, geometry and drawing data are outside this exchange.
+
+### Device models and pin mapping
+
+The selected component displays its model ID. Version 1 is the default for older projects. A different explicit revision fails validation. In KiCad use a `Fluxbench.Model` field with the ID below, and a `Fluxbench.Pins` field giving each pin's role in package order. For example, a regulator with input, common and output on pins 1, 2 and 3 uses `fb-u-1` and `cba`. XML export uses canonical pin order and retains the sheet path in `Fluxbench.Sheet`. Compare the mapping against the device datasheet before using real components.
+
+| Device | Model | Terminal roles in a, b, c, d order | Value and assumptions |
+|---|---|---|---|
+| R, C, L | `fb-r-1`, `fb-c-1`, `fb-l-1` | From, to | Ω, F or H. Ideal storage and resistance |
+| V, I | `fb-v-1`, `fb-i-1` | From, to | Signed V or A |
+| D | `fb-d-1` | Anode, cathode | Voltage at 10 mA. Emission coefficient 2 |
+| Q | `fb-q-1` | Collector, emitter, base | NPN forward gain. Saturation current 10 fA, reverse gain 1 |
+| M | `fb-m-1` | Drain, source, gate | NMOS threshold in V. Square law, K = 10 mA/V². Browser assumes nonnegative drain-source voltage |
+| E | `fb-e-1` | Output, common, positive input, negative input | Ideal differential gain |
+| O | `fb-o-1` | Output, common, positive input, negative input | Op-amp gain. Soft ±10 V output limit, unlimited bandwidth, no supply current |
+| U | `fb-u-1` | Output, common, input | Regulator output setpoint in V. Dropout 0.3 V. Input supplies the load. No current limit or quiescent load |
+
+The Fluxbench input shortcuts `O1 out 0 in out 10k` and `U1 out 0 in 3.3` describe a follower and a regulator. SPICE export generates equivalent subcircuits. Only unchanged generated macros can be read back. D, Q and M use the generated model cards. These generic devices explain circuit behavior within the assumptions above. Use reviewed manufacturer models for part-specific validation.
 
 Try importing this small hierarchical deck. Probe `out` and select **AC response**.
 
@@ -82,3 +112,10 @@ node scripts/circuit-vendor.mjs --trusted filter.cir > plots.json
 Place the model libraries relative to the deck and include an analysis directive such as `.op` or `.ac`. The output contains `deckSha256` for the top-level file and a `plots` array with variable names, real values or complex pairs. Archive the referenced libraries and ngspice version separately for reproducibility. Use a top-level deck under 4 MiB and limit output to 32 MiB with at most one million values per plot. The process timeout is 30 seconds. Compatibility depends on your local ngspice build and model dialect.
 
 Run the included numeric fixtures with `FLUXBENCH_NGSPICE=/path/to/ngspice node --test tests/studio/circuit*.mjs`.
+
+For a local browser check, install Playwright with Chromium and Firefox, then run each command with `FLUXBENCH_NGSPICE` set. The test starts its own loopback server and exercises both desktop and mobile layouts.
+
+```sh
+python tests/browser/circuit_local.py --browser chromium
+python tests/browser/circuit_local.py --browser firefox
+```

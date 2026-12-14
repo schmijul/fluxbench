@@ -46,7 +46,7 @@ test('SPICE hierarchy rejects recursion, directives, excessive size and paramete
     def + 'X1 in 0 s\nX1 out 0 s',
     def + 'X1 in 0 s\n.include other',
     def + 'X1 in 0 s\n.control\n.endc',
-    def + Array.from({ length: 33 }, (_, i) => 'X' + i + ' in 0 s').join('\n'),
+    def + Array.from({ length: 4097 }, (_, i) => 'X' + i + ' in 0 s').join('\n'),
     '.subckt s a b\nX1 a b s\n.ends\nX1 in 0 s',
     '.subckt s a b\nR1 a b {unknown}\n.ends\nX1 in 0 s',
   ])

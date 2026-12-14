@@ -1,8 +1,13 @@
-import { importXML, exportXML } from './circuit-kicad.mjs';
+import { runJob } from './jobs.mjs';
+import { inspect, maxParts, previewParts, referenceLadder, wireBus } from './circuit-models.mjs';
+import { importXML, exportXML, billOfMaterials, maxXmlBytes } from './circuit-kicad.mjs';
 import { compareTraces } from './circuit-compare.mjs';
 import { kinds, parseValue, normalize, nets, modes, deck, parseDeck } from './circuit-solver.mjs';
 
 const examples = {
+  buffer: ['Op-amp follower', 'V1 in 0 1\nO1 out 0 in out 10k\nR1 out 0 1k', 'op'],
+  regulator: ['3.3 V regulator', 'V1 in 0 5\nU1 out 0 in 3.3\nR1 out 0 100', 'op'],
+  ladder: ['1,001 parts · Local', null, 'op'],
   npn: ['NPN common emitter', 'V1 in 0 5\nR1 in out 1k\nV2 base 0 0.65', 'op'],
   mos: ['NMOS load', 'V1 in 0 5\nR1 in out 1k\nV2 gate 0 1.5', 'op'],
   rc: ['RC low-pass', 'V1 in 0 1\nR1 in out 1k\nC1 out 0 100n', 'ac'],
@@ -13,8 +18,9 @@ const examples = {
 };
 function preset(name = 'rc') {
   const [, src, mode] = examples[name];
+  if (name === 'ladder') return { parts: parseDeck(referenceLadder()), probe: 'n500', mode };
   const parts = parseDeck(src);
-  if (name === 'led') Object.assign(parts[2], { id: 'D1', value: 2 });
+  if (name === 'led') Object.assign(parts[2], { id: 'D1', value: 2, model: undefined });
   parts.forEach((p, i) => {
     const up = i === 0 || i === parts.length - 1;
     Object.assign(p, { x: 100 + (420 * i) / (parts.length - 1), y: up ? 134 : 84, vertical: up });
@@ -34,9 +40,15 @@ function preset(name = 'rc') {
       vertical: true,
     });
   }
-  return { parts, probe: 'out', mode };
+  if (name === 'buffer' || name === 'regulator') {
+    Object.assign(parts[1], { x: 326, y: 148, vertical: true });
+    Object.assign(parts[2], { x: 520, y: 148, vertical: true });
+  }
+  return { parts: normalize(parts), probe: 'out', mode };
 }
 const symbols = {
+  O: 'M-50 0H-22V-22L22 0L-22 22V0M22 0H50M-16 50V26H-8M-12 22v8M16 50V26H8',
+  U: 'M-50 0H-24M24 0H50M-24 -20H24V20H-24ZM0 20V50M-12 0H-4M-8 -4V4M5 0H13',
   E: 'M-50 0H-22L0 19L22 0L0 -19L-22 0M22 0H50M-12 0h8M-8 -4v8M8 -4v8M-16 50V26H-8M-12 22v8M16 50V26H8',
   Q: 'M-50 0H-24L-7 12M-14 12H14M7 12L24 0H50M16 1L24 0L20 7M0 12V50',
   M: 'M-50 0H-14V10M-19 10H19M-17 16H17M14 10V0H50M0 16V50',
@@ -204,6 +216,7 @@ export const defaults = {
   frequency: 1000,
   tolerance: 5,
   hz: 1e3,
+  target: 0.5,
   low: 0,
   high: 5,
   ppm: 100,
@@ -222,6 +235,7 @@ export function mount(root, api) {
     comparison,
     drag,
     browserResult,
+    sheet = '*',
     nativeView = false;
   const wrapper = document.createElement('div');
   root.append(wrapper);
@@ -231,8 +245,14 @@ export function mount(root, api) {
       <section class="card cc-diagram">
         <div class="row"><select aria-label="Component type" data-part></select><button data-add>+ Add</button>
           <span class="cc-spacer"></span><select data-example aria-label="Load example"><option value="">Examples</option></select></div>
+        <div class="row cc-pages" data-pages hidden>
+          <select data-scope aria-label="Sheet"></select>
+          <span class="cc-spacer"></span><button data-prev aria-label="Previous page">‹</button>
+          <span data-page></span><button data-next aria-label="Next page">›</button>
+        </div>
         <div class="cc-board" data-board></div>
         <div class="cc-hint" data-tip></div>
+        <details data-diagnostics hidden><summary></summary><p></p></details>
       </section>
       <section class="card">
         <div class="row"><select data-mode aria-label="Analysis"></select><span class="cc-spacer"></span><label>Probe <select data-probe aria-label="Measurement net"></select></label><button data-csv>CSV</button></div>
@@ -248,6 +268,17 @@ export function mount(root, api) {
           <div class="cc-pair" data-controls><label class="field"><span data-ctitle></span><input data-c list="cc-nets" maxlength="14"></label><label class="field">Control −<input data-d list="cc-nets" maxlength="14"></label></div>
           <datalist id="cc-nets"></datalist>
           <p data-partnote></p>
+          <details class="cc-group"><summary>Sheets and buses</summary>
+            <div class="stack">
+              <label class="field">Sheet path<input data-sheet maxlength="135" placeholder="XAMP/X1 or blank for root"></label>
+              <p>Group this part under a sheet. Named nets stay connected across pages and sheets.</p>
+              <label class="field">Parts in order<input data-members placeholder="R1, R2, R3"></label>
+              <div class="cc-pair"><label class="field">Terminal<select data-key><option value="a">A · From</option><option value="b">B · To</option><option value="c">C · Input</option><option value="d">D · Control −</option></select></label>
+              <label class="field">Bus<input data-range placeholder="data[0:2]"></label></div>
+              <p>Each terminal moves to its own named net, e.g. data_0, data_1 and data_2.</p>
+              <button data-bus>Connect bus</button>
+            </div>
+          </details>
           <div class="row"><button data-rotate>Rotate</button><button data-delete>Remove</button></div>
         </div>
         <p data-error role="alert" hidden></p>
@@ -255,7 +286,7 @@ export function mount(root, api) {
       <section class="card stack">
         <h3>Analysis settings</h3>
         <div data-settings class="stack"></div>
-        <p>Browser solver · ideal sources, lumped components and generic semiconductors at 27 °C. Enter 1k, 2meg or 100n. Net 0 is ground.</p>
+        <p data-engine></p>
         <button data-check disabled>Run with ngspice</button><div data-checkresult aria-live="polite" hidden></div>
       </section>
     </div>`;
@@ -263,7 +294,7 @@ export function mount(root, api) {
   const actions = document.createElement('div');
   actions.className = 'row';
   actions.innerHTML =
-    '<input hidden type="file" accept=".cir,.net,.sp,.txt,.xml"><button title="Open SPICE or KiCad XML">Import netlist</button><div class="row"><select aria-label="Export format"><option value="spice">SPICE · .cir</option><option value="xml">KiCad · XML</option></select><button>Export</button></div>';
+    '<input hidden type="file" accept=".cir,.net,.sp,.txt,.xml"><button title="Open SPICE or KiCad XML">Import netlist</button><div class="row"><select aria-label="Export format"><option value="spice">SPICE · .cir</option><option value="xml">KiCad · XML</option><option value="bom">Bill of materials · CSV</option></select><button>Export</button></div>';
   api.actions.append(actions);
   const [file, upload, exportArea] = actions.children;
   const [formatPicker, exportBtn] = exportArea.children;
@@ -272,11 +303,12 @@ export function mount(root, api) {
     try {
       const data = file.files[0];
       if (!data) return;
-      if (data.size > 262144) throw Error('Use a netlist up to 256 KiB for XML or 16 KiB for SPICE.');
+      if (data.size > maxXmlBytes) throw Error('Use a netlist up to 4 MiB for XML or 2 MiB for SPICE.');
       const source = await data.text();
       const parts = source.trimStart().startsWith('<') ? importXML(source) : parseDeck(source);
       if (!parts.length) throw Error('No circuit found.');
       if (!actions.isConnected) return;
+      sheet = '*';
       selected = parts[0].id;
       state.parts = parts;
       state.mode = 'op';
@@ -290,7 +322,9 @@ export function mount(root, api) {
   exportBtn.onclick = () => {
     try {
       error();
-      if (formatPicker.value === 'xml')
+      if (formatPicker.value === 'bom')
+        api.download('circuit-bom.csv', billOfMaterials(state.parts), 'text/csv');
+      else if (formatPicker.value === 'xml')
         api.download('circuit.xml', exportXML(state.parts), 'application/xml');
       else api.download('circuit.cir', deck(state.parts), 'text/plain');
     } catch (e) {
@@ -314,8 +348,68 @@ export function mount(root, api) {
     render();
     api.save(structuredClone(state));
   }
+  function pageView() {
+    const group = sheet === '*' ? state.parts : state.parts.filter((p) => (p.sheet || '') === sheet);
+    const page = Math.floor(
+      Math.max(
+        0,
+        group.findIndex((p) => p.id === selected),
+      ) / previewParts,
+    );
+    return { group, page };
+  }
+  function selectPart(id) {
+    selected = id;
+    from = null;
+    draw();
+    edit();
+    $('board').scrollTop = 0;
+  }
+  function changePage(step) {
+    const { group, page } = pageView();
+    const part = group[(page + step) * previewParts];
+    if (part) selectPart(part.id);
+  }
+  $('next').onclick = () => changePage(1);
+  $('prev').onclick = () => changePage(-1);
+  $('scope').onchange = (e) => {
+    sheet = e.target.value;
+    selectPart(pageView().group[0]?.id);
+  };
+  $('sheet').onchange = (e) => {
+    try {
+      const input = e.target.value.trim();
+      const p = current();
+      const next = normalize([{ ...p, sheet: input || undefined }])[0];
+      if (next.sheet) p.sheet = next.sheet;
+      else delete p.sheet;
+      sheet = '*';
+      save();
+    } catch (err) {
+      e.target.value = current().sheet || '';
+      error(err.message);
+    }
+  };
+  $('bus').onclick = () => {
+    try {
+      state.parts = wireBus(state.parts, $('members').value, $('key').value, $('range').value);
+      save();
+    } catch (err) {
+      error(err.message);
+    }
+  };
   function draw() {
-    $('board').innerHTML = drawing(state.parts, selected, from, state.probe);
+    const { group, page } = pageView();
+    const shown = group.slice(page * previewParts, (page + 1) * previewParts);
+    const pages = Math.ceil(group.length / previewParts);
+    $('pages').hidden = pages <= 1 && $('scope').hidden;
+    $('prev').disabled = page === 0;
+    $('next').disabled = page + 1 >= pages;
+    text(
+      $('page'),
+      (pages > 1 ? page + 1 + ' / ' + pages + ' · ' : '') + group.length.toLocaleString('en-US') + ' parts',
+    );
+    $('board').innerHTML = drawing(shown, selected, from, state.probe);
     text(
       $('tip'),
       from
@@ -329,8 +423,11 @@ export function mount(root, api) {
     $('edit').hidden = !p;
     if (!p) return;
     text($('unit'), kinds[p.id[0]].slice(0, 2).join(' · '));
+    $('sheet').value = p.sheet || '';
     const kind = p.id[0];
     const notes = {
+      O: 'From output to common. Control + and − are high impedance inputs. Soft ±10 V limit, ideal bandwidth. Supply current omitted.',
+      U: 'From output to common. Input supplies the load current. Ideal regulation with 0.3 V dropout. No quiescent load or current limit.',
       D: 'From anode to cathode. Enter forward voltage at 10 mA, n = 2.',
       Q: 'Collector → emitter. Ebers–Moll, saturation current 10 fA, reverse gain 1. No parasitics.',
       M: 'Drain → source. Square law, K = 10 mA/V². Vds ≥ 0 only, no body diode.',
@@ -338,11 +435,13 @@ export function mount(root, api) {
     };
     text(
       $('partnote'),
-      notes[kind] || 'The first terminal is on the left or top. Use a new name to split a net.',
+      p.model +
+        ' · ' +
+        (notes[kind] || 'The first terminal is on the left or top. Use a new name to split a net.'),
     );
     $('controls').hidden = !p.c;
     $('d').parentNode.hidden = !p.d;
-    text($('ctitle'), kind === 'Q' ? 'Base' : kind === 'M' ? 'Gate' : 'Control +');
+    text($('ctitle'), kind === 'Q' ? 'Base' : kind === 'M' ? 'Gate' : kind === 'U' ? 'Input' : 'Control +');
     for (const k of ['a', 'b', 'c', 'd', 'value']) {
       const el = $(k);
       el.value = p[k] ?? '';
@@ -361,23 +460,35 @@ export function mount(root, api) {
   $('example').onchange = (e) => {
     if (!e.target.value) return;
     Object.assign(state, preset(e.target.value), { start: 10, stop: 1e6 });
+    sheet = '*';
     selected = 'R1';
     e.target.value = '';
     save();
   };
   $('add').onclick = () => {
-    if (state.parts.length >= 32) return error('Use up to 32 parts.');
+    if (state.parts.length >= maxParts) return error('Use up to ' + maxParts + ' parts.');
     const k = $('part').value;
     let i = 1;
-    while (state.parts.some((p) => p.id === k + i)) i++;
+    const ids = new Set(state.parts.map((p) => p.id));
+    while (ids.has(k + i)) i++;
     selected = k + i;
     const [part] = normalize([
-      { id: selected, a: 'n' + selected.toLowerCase(), b: '0', c: 'in', d: '0', value: kinds[k][2] },
+      {
+        id: selected,
+        sheet: sheet === '*' ? undefined : sheet || undefined,
+        a: 'n' + selected.toLowerCase(),
+        b: '0',
+        c: 'in',
+        d: '0',
+        value: kinds[k][2],
+      },
     ]);
-    for (let m = 0; m < 36; m++) {
+    const occupied = pageView().group;
+    const tail = occupied.slice(occupied.length - (occupied.length % previewParts));
+    for (let m = 0; m < previewParts; m++) {
       part.x = 100 + (m % 4) * 140;
-      part.y = 300 + Math.floor(m / 4) * 170;
-      if (!state.parts.some((p) => Math.abs(p.x - part.x) < 125 && Math.abs(p.y - part.y) < 140)) break;
+      part.y = 120 + Math.floor(m / 4) * 180;
+      if (!tail.some((p) => Math.abs(p.x - part.x) < 125 && Math.abs(p.y - part.y) < 140)) break;
     }
     state.parts.push(part);
     save();
@@ -397,10 +508,9 @@ export function mount(root, api) {
     save();
   };
   $('current').onchange = (e) => {
-    selected = e.target.value;
-    from = null;
-    edit();
-    draw();
+    const p = state.parts.find((p) => p.id === e.target.value);
+    if (sheet !== '*' && sheet !== (p.sheet || '')) sheet = $('scope').value = '*';
+    selectPart(p.id);
   };
   $('mode').onchange = (e) => {
     state.mode = e.target.value;
@@ -480,12 +590,19 @@ export function mount(root, api) {
     nativeView = on;
     text(
       $('check'),
-      on ? 'Show browser result' : state.mode === 'op' ? 'Check DC with ngspice' : 'Run with ngspice',
+      on && browserResult && !browserResult.error ? 'Show browser result' : 'Run with ngspice',
     );
   }
   $('check').onclick = async () => {
     const result = $('checkresult');
-    if (nativeView) {
+    if (comparison) {
+      comparison.abort();
+      comparison = null;
+      setNativeView(nativeView);
+      text(result, 'Cancelled');
+      return;
+    }
+    if (nativeView && browserResult && !browserResult.error) {
       setNativeView(false);
       result.hidden = true;
       show(browserResult);
@@ -493,35 +610,34 @@ export function mount(root, api) {
     }
     result.hidden = false;
     text(result, 'Checking local solver…');
-    $('check').disabled = true;
+    text($('check'), 'Cancel');
     const c = (comparison = new AbortController());
     try {
-      const reply = await fetch('/api/circuit/op', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(state),
+      const data = await runJob('ngspice', state, {
         signal: c.signal,
+        onProgress: ({ status }) => {
+          if (!c.signal.aborted)
+            text(result, status === 'queued' ? 'Waiting for the local solver…' : 'Solving with ngspice…');
+        },
       });
-      if (!reply.ok) throw Error();
-      const data = await reply.json();
       if (c.signal.aborted) return;
-      if (!data.ok) return text(result, data.error);
+      if (!data.ok) throw Error(data.error);
       if (state.mode === 'op') {
-        const local = browserResult.op?.voltages;
-        const max = local
+        const local = browserResult?.op?.voltages;
+        setNativeView(true);
+        show(data);
+        const delta = local
           ? Math.max(...Object.keys(local).map((n) => Math.abs(local[n] - data.voltages[n])))
           : null;
         text(
           result,
-          'ngspice · ' +
-            (max === null ? '' : 'max DC difference ' + eng(max) + ' V. ') +
-            Object.entries(data.voltages)
-              .map(([k, v]) => k + ' = ' + eng(v) + ' V')
-              .join(' · '),
+          delta === null
+            ? 'Showing ngspice voltages.'
+            : 'Max DC difference from browser · ' + eng(delta) + ' V',
         );
         return;
       }
-      const delta = browserResult.points && compareTraces(browserResult.points, data.points, data.axis);
+      const delta = browserResult?.points && compareTraces(browserResult.points, data.points, data.axis);
       setNativeView(true);
       show(data);
       text(
@@ -536,11 +652,13 @@ export function mount(root, api) {
               ' shared samples. Browser values interpolated.'
           : 'Showing ngspice results.',
       );
-    } catch {
-      if (!c.signal.aborted)
-        text(result, 'Run npm start with ngspice installed and use the local URL to check this analysis.');
+    } catch (e) {
+      if (!c.signal.aborted) text(result, e.message);
     } finally {
-      if (!c.signal.aborted) $('check').disabled = false;
+      if (!c.signal.aborted) {
+        comparison = null;
+        setNativeView(nativeView);
+      }
     }
   };
   const controls = {
@@ -550,6 +668,8 @@ export function mount(root, api) {
     transient: ['source', 'waveform', 'frequency', 'duration'],
     dc: ['source', 'low', 'high'],
     mc: ['tolerance', 'hz'],
+    sensitivity: ['tune', 'hz'],
+    size: ['tune', 'hz', 'target'],
     temp: ['ppm'],
     gpio: ['source', 'pin', 'duration', 'feedback', 'lowThreshold', 'highThreshold'],
     op: [],
@@ -565,6 +685,8 @@ export function mount(root, api) {
     frequency: 'Drive frequency (Hz)',
     tolerance: 'Uniform tolerance (±%)',
     hz: 'Test frequency (Hz)',
+    tune: 'Component to vary',
+    target: 'Target AC magnitude (V)',
     ppm: 'R drift (ppm/°C)',
     pin: 'Lab output',
     feedback: 'Feed probe to Lab input',
@@ -581,11 +703,16 @@ export function mount(root, api) {
       const label = text(document.createElement('label'), labels[key]);
       label.className = 'field';
       const el = document.createElement(
-        ['source', 'pin', 'feedback', 'waveform'].includes(key) ? 'select' : 'input',
+        ['tune', 'source', 'pin', 'feedback', 'waveform'].includes(key) ? 'select' : 'input',
       );
       el.name = key;
       label.append(el);
       area.append(label);
+      if (key === 'tune') {
+        const parts = state.parts.filter((p) => 'RLC'.includes(p.id[0]));
+        if (!parts.some((p) => p.id === state.tune)) state.tune = parts[0]?.id || '';
+        for (const p of parts) option(el, p.id, p.id);
+      }
       if (key === 'source') {
         const sources = state.parts.filter((p) => (state.mode === 'gpio' ? 'V' : 'VI').includes(p.id[0]));
         if (!sources.some((p) => p.id === state.source)) state.source = sources[0]?.id || '';
@@ -600,7 +727,8 @@ export function mount(root, api) {
       el.value = state[key];
       el.onchange = () => {
         try {
-          state[key] = key === 'source' || key === 'waveform' ? el.value : parseValue(el.value);
+          state[key] =
+            key === 'source' || key === 'tune' || key === 'waveform' ? el.value : parseValue(el.value);
           save();
         } catch (e) {
           error(e.message);
@@ -609,7 +737,7 @@ export function mount(root, api) {
       };
     }
   }
-  function show({ axis, unit, note, points, op, error }) {
+  function show({ axis, unit, note, points, op, error, voltages, recommended }) {
     const area = $('result');
     area.replaceChildren();
     $('csv').disabled = !!error;
@@ -622,7 +750,31 @@ export function mount(root, api) {
       return;
     }
     const rows = [];
-    if (op) {
+    if (voltages) {
+      area.append(
+        text(document.createElement('h3'), state.probe + ' · ' + eng(voltages[state.probe]) + ' V'),
+      );
+      rows.push(['net', 'voltage_V']);
+      const table = document.createElement('table');
+      table.innerHTML = '<thead><tr><th>Net</th><th>Voltage</th></tr></thead>';
+      const body = table.createTBody();
+      for (const [name, v] of Object.entries(voltages)) {
+        rows.push([name, v]);
+        const row = body.insertRow();
+        text(row.insertCell(), name);
+        text(row.insertCell(), eng(v) + ' V');
+      }
+      const all = document.createElement('details');
+      all.open = rows.length <= previewParts;
+      all.append(
+        text(
+          document.createElement('summary'),
+          'All ' + (rows.length - 1).toLocaleString('en-US') + ' net voltages',
+        ),
+        table,
+      );
+      area.append(all);
+    } else if (op) {
       area.append(
         text(
           document.createElement('h3'),
@@ -648,13 +800,24 @@ export function mount(root, api) {
         table,
         text(
           document.createElement('p'),
-          'Signed from first to second pin. Negative power means delivered to the circuit. NPN current is collector current. Power includes base drive.',
+          'Signed from first to second pin. Negative power means delivered to the circuit. NPN current is collector current. Power includes base drive and regulator input current.',
         ),
       );
       for (const [id, v] of Object.entries(op.voltages)) rows.push(['net_' + id, v, '', '']);
     } else {
       rows.push([axis, unit, ...(points[0].length > 2 ? ['phase_deg'] : [])], ...points);
       area.append(text(document.createElement('p'), note));
+      if (recommended !== undefined) {
+        const button = text(document.createElement('button'), 'Apply value to ' + state.tune);
+        button.onclick = () => {
+          state.parts.find((p) => p.id === state.tune).value = recommended;
+          selected = state.tune;
+          sheet = '*';
+          state.mode = 'ac';
+          save();
+        };
+        area.append(button);
+      }
       plot(area, points, axis, unit, state.mode);
     }
     $('csv').onclick = () =>
@@ -666,25 +829,37 @@ export function mount(root, api) {
   }
   function stop() {
     worker?.terminate();
+    worker = null;
     clearTimeout(timer);
     comparison?.abort();
+    comparison = null;
   }
   function render() {
     stop();
     $('checkresult').hidden = true;
-    $('check').hidden = ['mc', 'gpio'].includes(state.mode);
+    text($('checkresult'), '');
+    browserResult = null;
+    $('check').hidden = state.mode === 'gpio';
     $('check').disabled = true;
     setNativeView(false);
     const names = nets(state.parts);
     if (!names.includes(state.probe)) state.probe = names.at(-1) || '';
     if (!current()) selected = state.parts[0]?.id;
-    $('current').replaceChildren();
-    $('probe').replaceChildren();
-    for (const p of state.parts) option($('current'), p.id, p.id);
+    const groups = new Set(state.parts.map((p) => p.sheet || ''));
+    if (!groups.has(sheet) || sheet !== (current()?.sheet || '')) sheet = '*';
+    $('scope').hidden = !state.parts.some((p) => p.sheet);
+    $('scope').replaceChildren(
+      new Option('All sheets', '*'),
+      ...[...groups].map((s) => new Option(s || 'Root', s)),
+    );
+    $('scope').value = sheet;
+    $('current').replaceChildren(
+      ...state.parts.map((p) => new Option(p.id + (p.sheet ? ' · ' + p.sheet : ''), p.id)),
+    );
+    $('probe').replaceChildren(...names.map((n) => new Option(n, n)));
     const list = wrapper.querySelector('#cc-nets');
     list.replaceChildren();
     for (const n of [...names, '0']) {
-      if (n !== '0') option($('probe'), n, n);
       list.append(new Option(n, n));
     }
     $('probe').value = state.probe;
@@ -692,21 +867,57 @@ export function mount(root, api) {
     settings();
     draw();
     edit();
-    text($('result'), 'Solving…');
+    const { errors, warnings } = inspect(state.parts, state.mode);
+    const findings = [...errors, ...warnings];
+    $('diagnostics').hidden = !findings.length;
+    text($('diagnostics').querySelector('summary'), 'Connections · ' + findings.length + ' to review');
+    text($('diagnostics').querySelector('p'), findings.join(' '));
     $('csv').disabled = true;
-    worker = new Worker(new URL('./circuit-worker.mjs', import.meta.url), { type: 'module' });
+    const local = state.parts.length > previewParts;
+    text(
+      $('engine'),
+      local
+        ? 'Local ngspice required. The schematic shows up to 32 parts per page. The solver uses all parts.'
+        : 'Browser preview · generic devices at 27 °C. Use 1k, 2meg or 100n. Net 0 is ground.',
+    );
+    if (errors.length) {
+      show({ error: errors[0] });
+      $('check').disabled = true;
+      return;
+    }
+    if (local) {
+      $('check').disabled = false;
+      text(
+        $('result'),
+        state.mode === 'gpio'
+          ? 'Lab GPIO drive supports up to 32 parts. Select another mode for local ngspice.'
+          : 'Run with ngspice in Fluxbench Local to analyze all ' +
+              state.parts.length.toLocaleString('en-US') +
+              ' parts.',
+      );
+      api.status('Local solver required');
+      return;
+    }
+    text($('result'), 'Solving…');
+    const active = (worker = new Worker(new URL('./circuit-worker.mjs', import.meta.url), {
+      type: 'module',
+    }));
     timer = setTimeout(() => {
+      if (worker !== active) return;
       worker.terminate();
+      worker = null;
       show(
         (browserResult = { error: 'Analysis took too long. Reduce circuit size or simplify the sketch.' }),
       );
     }, 8000);
     worker.onmessage = (e) => {
+      if (worker !== active) return;
       clearTimeout(timer);
       show((browserResult = e.data));
       worker.terminate();
     };
     worker.onerror = () => {
+      if (worker !== active) return;
       clearTimeout(timer);
       show((browserResult = { error: 'Unable to run the circuit worker. Use an HTTP server.' }));
     };
@@ -717,10 +928,12 @@ export function mount(root, api) {
     if (input?.parts) state.parts = normalize(input.parts);
     if (Object.hasOwn(modes, input?.mode)) state.mode = input.mode;
     if (typeof input?.probe === 'string') state.probe = input.probe;
+    if (typeof input?.tune === 'string') state.tune = input.tune;
     if (typeof input?.source === 'string') state.source = input.source;
     if (['sine', 'pulse'].includes(input?.waveform)) state.waveform = input.waveform;
     for (const key of Object.keys(labels))
-      if (!['source', 'waveform'].includes(key) && Number.isFinite(input?.[key])) state[key] = input[key];
+      if (!['source', 'tune', 'waveform'].includes(key) && Number.isFinite(input?.[key]))
+        state[key] = input[key];
     selected = 'R1';
     render();
   } catch (e) {

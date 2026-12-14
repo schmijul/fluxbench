@@ -4,17 +4,17 @@ import { compileSketch, DEFAULT_SKETCH } from '../runtime.js';
 
 // Named nets, SI units, conventional currents from a to b. Node 0 is reference.
 // Voltage sources and inductors have branch variables in modified nodal analysis.
-export const kinds = {
-  V: ['Voltage source', 'V', 5],
-  I: ['Current source', 'A', 0.001],
-  R: ['Resistor', 'Ω', 1000],
-  C: ['Capacitor', 'F', 1e-7],
-  L: ['Inductor', 'H', 0.001],
-  E: ['Differential gain', 'V/V', 1e5],
-  Q: ['NPN', 'β', 100],
-  M: ['NMOS', 'V threshold', 1],
-  D: ['Diode / LED', 'V at 10 mA', 2],
-};
+import {
+  kinds,
+  maxParts,
+  previewParts,
+  maxNetlistBytes,
+  collapseModels,
+  modelBlock,
+  modelId,
+} from './circuit-models.mjs';
+import { studies, study } from './circuit-study.mjs';
+export { kinds };
 const scales = { t: 1e12, g: 1e9, meg: 1e6, k: 1e3, m: 1e-3, u: 1e-6, µ: 1e-6, n: 1e-9, p: 1e-12, f: 1e-15 };
 export function parseValue(text) {
   if (!['string', 'number'].includes(typeof text)) throw Error('Expected a numeric component value.');
@@ -25,43 +25,54 @@ export function parseValue(text) {
   if (!Number.isFinite(value)) throw Error('Enter a number or a SPICE value such as 4.7k, 220n or 1meg.');
   return value;
 }
+// ngspice treats GND as global ground. Keep this alias consistent in both engines.
+const netName = (s) => (s.toLowerCase() === 'gnd' ? '0' : s.toLowerCase());
 export function normalize(parts) {
-  if (!Array.isArray(parts) || parts.length > 32) throw Error('Use up to 32 parts.');
+  if (!Array.isArray(parts) || parts.length > maxParts) throw Error('Use up to ' + maxParts + ' components.');
   const names = new Set();
-  return parts.map(({ id, a, b, c, d, value, x, y, vertical }) => {
-    if (typeof id !== 'string' || !/^[RVILCDEQM][a-z0-9_]{0,15}$/i.test(id) || names.has(id.toUpperCase()))
-      throw Error('Give each R, C, L, V, I, D, Q, M or E a unique name.');
+  return parts.map(({ id, a, b, c, d, value, x, y, vertical, model, sheet }) => {
+    if (typeof id !== 'string' || !/^[RVILCDEQMOU][a-z0-9_]{0,15}$/i.test(id) || names.has(id.toUpperCase()))
+      throw Error('Use unique R, C, L, V, I, D, Q, M, O, U or E names.');
     id = id.toUpperCase();
     names.add(id);
-    const extra = id[0] === 'E' ? { c, d } : 'QM'.includes(id[0]) ? { c } : {};
+    if (model !== undefined && model !== modelId(id[0]))
+      throw Error('Unsupported model revision for ' + id + '.');
+    if (sheet !== undefined && (typeof sheet !== 'string' || !/^X\w{0,15}(\/X\w{0,15}){0,7}$/i.test(sheet)))
+      throw Error('Invalid sheet path for ' + id + '.');
+    const extra = 'OE'.includes(id[0]) ? { c, d } : 'QMU'.includes(id[0]) ? { c } : {};
     if ([a, b, ...Object.values(extra)].some((n) => typeof n !== 'string' || !/^[a-z0-9_]{1,14}$/i.test(n)))
       throw Error('Use a net name with 1–14 letters, numbers or underscores. Ground is 0.');
     const k = id[0];
-    for (const key of Object.keys(extra)) extra[key] = extra[key].toLowerCase();
+    for (const key of Object.keys(extra)) extra[key] = netName(extra[key]);
     value = parseValue(value);
-    if ('EQM'.includes(k) && (value <= 0 || value > 1e9))
+    if ('EQMO'.includes(k) && (value <= 0 || value > 1e9))
       throw Error('Use a positive gain or threshold up to 1e9.');
     if (
       ('RCL'.includes(k) && (value < 1e-15 || value > 1e12)) ||
       ('VI'.includes(k) && Math.abs(value) > 1e6) ||
+      (k === 'U' && (value <= 0 || value > 1e3)) ||
       (k === 'D' && (value < 0.1 || value > 4))
     )
-      throw Error('Check ' + id + '. Passives must be 1f–1T, sources ±1meg and diodes 0.1–4 V.');
+      throw Error(
+        'Check ' + id + '. Passives must be 1f–1T, sources ±1meg, regulators >0–1k V and diodes 0.1–4 V.',
+      );
     const [left, top] = position(id, names.size - 1);
     return {
       ...extra,
+      ...(sheet ? { sheet: sheet.toUpperCase() } : {}),
+      model: modelId(k),
       id,
-      a: a.toLowerCase(),
-      b: b.toLowerCase(),
+      a: netName(a),
+      b: netName(b),
       value,
       x: Number.isFinite(x) ? Math.max(60, Math.min(x, 1500)) : left,
       y: Number.isFinite(y) ? Math.max(60, Math.min(y, 1500)) : top,
-      vertical: typeof vertical === 'boolean' ? vertical : 'VICDEQM'.includes(k),
+      vertical: typeof vertical === 'boolean' ? vertical : 'VICDEQMOU'.includes(k),
     };
   });
 }
 export function position(id, i) {
-  return [80 + 160 * (i % 4), 120 + 180 * Math.floor(i / 4)];
+  return [80 + 160 * (i % 4), 120 + 180 * Math.floor((i % previewParts) / 4)];
 }
 export function nets(parts) {
   return [...new Set(parts.flatMap((p) => [p.a, p.b, p.c, p.d].filter(Boolean)))].filter((n) => n !== '0');
@@ -82,7 +93,8 @@ export function deck(parts) {
         : 'VI'.includes(k)
           ? 'DC ' + p.value + ' AC ' + Math.abs(p.value) + ' ' + (p.value < 0 ? 180 : 0)
           : p.value;
-    if (k === 'Q') {
+    if ('OU'.includes(k)) lines.push(modelBlock(p));
+    else if (k === 'Q') {
       lines.push(
         [p.id, p.a, p.c, p.b, 'npn_' + p.id].join(' '),
         '.model npn_' + p.id + ' NPN(IS=1e-14 BF=' + v + ' BR=1)',
@@ -100,8 +112,24 @@ export function deck(parts) {
 }
 // Deliberately parse only supported cards. Never evaluate pasted SPICE commands.
 export function parseDeck(text) {
-  if (text.length > 16384) throw Error('Use a netlist smaller than 16 KiB.');
-  text = expandSubcircuits(text, parseValue);
+  if (typeof text !== 'string' || new TextEncoder().encode(text).length > maxNetlistBytes)
+    throw Error('Use a SPICE netlist up to 2 MiB.');
+  const sheets = new Map();
+  if (text.split('\n').length > 32768) throw Error('Use up to 32768 SPICE lines.');
+  text = collapseModels(text);
+  // Identify unsupported devices and directives together, including those
+  // inside subcircuits. Never silently omit unrecognised statements.
+  const unknown = [];
+  for (const [i, row] of text.split(/\r?\n/).entries()) {
+    const line = row.trim();
+    if (!line || line.startsWith('*') || line === 'FluxBench circuit') continue;
+    if (line.length > 4096) throw Error('Shorten SPICE line ' + (i + 1) + ' to 4096 characters.');
+    const id = line.match(/^\S+/)[0];
+    if (!/^(?:[RVILCDEQMXOU]\w{0,15}|\.(?:subckt|ends|op|end|model))$/i.test(id))
+      unknown.push(id.slice(0, 20) + ' (line ' + (i + 1) + ')');
+  }
+  if (unknown.length) throw Error('Unsupported SPICE elements · ' + unknown.join(', ') + '.');
+  text = expandSubcircuits(text, parseValue, sheets);
   const parts = [],
     models = new Map();
   for (const [i, s] of text.trim().split(/\r?\n/).entries()) {
@@ -109,6 +137,7 @@ export function parseDeck(text) {
     if (!line || line.startsWith('*') || /^\.(op|end)$/i.test(line) || line === 'FluxBench circuit') continue;
     const model = line.match(/^\.model\s+(led_\w+)\s+D\(IS=(\S+) N=2\)$/i);
     if (model) {
+      if (models.has(model[1])) throw Error('Duplicate model ' + model[1] + '.');
       models.set(model[1], thermal * Math.log1p(0.01 / parseValue(model[2])));
       continue;
     }
@@ -116,10 +145,12 @@ export function parseDeck(text) {
     const mos = line.match(/^\.model\s+(mos_\w+)\s+NMOS\(LEVEL=1 KP=0\.01 VTO=(\S+)\)$/i);
     if (npn || mos) {
       const [, key, value] = npn || mos;
+      if (models.has(key)) throw Error('Duplicate model ' + key + '.');
       models.set(key, parseValue(value));
       continue;
     }
     const [id, a, b, ...fields] = line.split(/\s+/);
+    if (parts.length >= maxParts) throw Error('Use up to ' + maxParts + ' parts.');
     if (/^[VI]/i.test(id) && /^DC$/i.test(fields[0])) fields.shift();
     if (
       fields.length === 4 &&
@@ -129,7 +160,11 @@ export function parseDeck(text) {
       +fields[3] === (parseValue(fields[0]) < 0 ? 180 : 0)
     )
       fields.length = 1;
-    if (/^E/i.test(id) && fields.length === 3) {
+    if (/^U/i.test(id) && fields.length === 2) {
+      parts.push({ id, a, b, c: fields[0], value: fields[1] });
+      continue;
+    }
+    if (/^[OE]/i.test(id) && fields.length === 3) {
       parts.push({ id, a, b, c: fields[0], d: fields[1], value: fields[2] });
       continue;
     }
@@ -150,9 +185,7 @@ export function parseDeck(text) {
     }
     if (fields.length !== 1 || !/^[RVICLD]/i.test(id))
       throw Error(
-        'Unsupported line ' +
-          (i + 1) +
-          '. Use R/C/L, independent DC sources or FluxBench diodes. Remove title and other directives.',
+        'Unsupported line ' + (i + 1) + ' · ' + id + '. Check the device, pin order, model and value.',
       );
     parts.push({ id, a, b, value: fields[0] });
   }
@@ -162,6 +195,13 @@ export function parseDeck(text) {
         throw Error('Only FluxBench semiconductor models are supported.');
       p.value = models.get(p.value);
     }
+  for (const p of parts) if (sheets.has(p.id.toUpperCase())) p.sheet = sheets.get(p.id.toUpperCase());
+  return normalize(parts);
+}
+
+function preview(parts) {
+  if (parts?.length > previewParts)
+    throw Error('The browser preview supports up to 32 parts. Run this design with local ngspice.');
   return normalize(parts);
 }
 
@@ -190,13 +230,13 @@ function linear(A, b) {
 }
 
 export function solve(input, { frequency = 0, dt = 0, previous, noiseAt, bias } = {}) {
-  const parts = normalize(input),
+  const parts = preview(input),
     nodes = nets(parts);
   if (!parts.some((p) => [p.a, p.b].includes('0')) || !nodes.length)
     throw Error('Connect a signal net and reference net 0.');
   const ac = frequency > 0,
     omega = 2 * Math.PI * frequency;
-  const diodes = parts.filter((p) => 'DQM'.includes(p.id[0]));
+  const diodes = parts.filter((p) => 'DQMOU'.includes(p.id[0]));
   if (ac && diodes.length && !bias) bias = solve(parts);
   let n = nodes.length;
   for (const p of parts) {
@@ -207,10 +247,10 @@ export function solve(input, { frequency = 0, dt = 0, previous, noiseAt, bias } 
       p.gate = nodes.indexOf(p.c);
       p.ref = nodes.indexOf(p.d);
       const volts = (bias || previous)?.voltages || {};
-      p.vgs = (volts[p.c] || 0) - (volts[p.b] || 0);
+      p.vgs = (volts[p.c] || 0) - (volts[p.d ?? p.b] || 0);
       p.vds = (volts[p.a] || 0) - (volts[p.b] || 0);
     }
-    if ('VLE'.includes(p.k)) p.branch = n++;
+    if ('VLEOU'.includes(p.k)) p.branch = n++;
     if (p.k === 'D') p.vd = (bias || previous)?.drops[p.id] || 0;
     if (p.a === p.b) throw Error(p.id + ' has both ends on ' + p.a + '. Choose two distinct nets.');
   }
@@ -241,6 +281,23 @@ export function solve(input, { frequency = 0, dt = 0, previous, noiseAt, bias } 
         if (k === 'E') {
           add(r, p.gate, -x);
           add(r, p.ref, x);
+        } else if ('OU'.includes(k)) {
+          // A finite-gain differential amplifier with soft 10 V rails or
+          // an ideal series regulator with 300 mV dropout. Stamp each
+          // tangent at the current DC estimate for small-signal analyses.
+          const u = p.vgs;
+          const clip = Math.tanh((x * u) / 10);
+          const f = k === 'O' ? 10 * clip : Math.min(x, Math.max(0, u - 0.3));
+          const gain = k === 'O' ? x * (1 - clip * clip) : Number(u > 0.3 && u < x + 0.3);
+          add(r, p.gate, -gain);
+          add(r, k === 'O' ? p.ref : p.v, gain);
+          if (!ac) rhs(r, f - gain * u);
+          if (k === 'U') {
+            // The input supplies the output current. The regulator consumes
+            // the voltage drop times load current and has no quiescent load.
+            add(p.gate, r, -1);
+            add(p.v, r, 1);
+          }
         } else if (k === 'V') rhs(r, x);
         else if (dt) {
           add(r, r, -x / dt);
@@ -340,6 +397,12 @@ export function solve(input, { frequency = 0, dt = 0, previous, noiseAt, bias } 
       const v = (drops[p.id] = real(p.u) - real(p.v));
       if (!ac) {
         currents[p.id] = p.branch === undefined ? p.g * v + p.j : z[p.branch];
+        if ('OU'.includes(p.k)) {
+          const u = real(p.gate) - real(p.k === 'O' ? p.ref : p.v);
+          if (Math.abs(u - p.vgs) > 1e-10) converged = false;
+          p.vgs = u;
+          if (p.k === 'U') baseCurrents[p.id] = -currents[p.id];
+        }
         if ('QM'.includes(p.k)) {
           const gs = real(p.gate) - real(p.v);
           const dgs = gs - p.vgs,
@@ -376,6 +439,8 @@ export const modes = {
   dc: 'DC sweep',
   noise: 'Resistor noise',
   mc: 'Tolerance trials',
+  sensitivity: 'Sensitivity',
+  size: 'Size a component',
   temp: 'Temperature sweep',
 };
 export function analyze({
@@ -391,6 +456,8 @@ export function analyze({
   low = 0,
   high = 5,
   tolerance = 5,
+  tune,
+  target,
   hz = 1000,
   ppm = 100,
   sketch,
@@ -400,7 +467,7 @@ export function analyze({
   highThreshold = 3,
   lab,
 }) {
-  parts = normalize(parts);
+  parts = preview(parts);
   if (!Object.hasOwn(modes, mode) || !nets(parts).includes(probe)) throw Error('Select a measurement net.');
   const points = [];
   const mag = (p, f) => {
@@ -414,7 +481,7 @@ export function analyze({
   if (mode === 'op') return { op: solve(parts) };
   if (mode === 'ac' || mode === 'noise') {
     if (!(start > 0 && stop > start)) throw Error('Use a positive start frequency below the stop frequency.');
-    const bias = parts.some((p) => 'DQM'.includes(p.id[0])) ? solve(parts) : undefined;
+    const bias = parts.some((p) => 'DQMOU'.includes(p.id[0])) ? solve(parts) : undefined;
     for (let i = 0; i <= 180; i++) {
       const f = start * (stop / start) ** (i / 180);
       const a = solve(parts, { frequency: f, noiseAt: mode === 'noise' ? probe : null, bias });
@@ -500,30 +567,11 @@ export function analyze({
       previous = solve(driven, { dt: duration / 512, previous });
       points.push([(duration * i) / 512, previous.voltages[probe]]);
     }
-  } else if (mode === 'mc') {
-    if (!(hz > 0 && tolerance >= 0 && tolerance < 100))
-      throw Error('Use a positive test frequency and 0–99% tolerance.');
-    let seed = 1234567;
-    axis = 'trial';
-    note =
-      '128 seeded uniform trials, independent R/L/C values at ±' +
-      tolerance +
-      '%. AC magnitude at ' +
-      hz +
-      ' Hz.';
-    for (let i = 1; i <= 128; i++) {
-      const p = parts.map((p) =>
-        'RLC'.includes(p.id[0])
-          ? {
-              ...p,
-              value:
-                p.value *
-                (1 + ((2 * ((seed = (seed * 16807) % 2147483647) / 2147483647) - 1) * tolerance) / 100),
-            }
-          : p,
-      );
-      points.push([i, mag(p, hz)]);
-    }
+  } else if (studies.includes(mode)) {
+    const steps = study({ parts, mode, tune, target, hz, tolerance });
+    let step = steps.next();
+    while (!step.done) step = steps.next(mag(step.value, hz));
+    return step.value;
   } else {
     const temp = mode === 'temp';
     if (!temp && !parts.some((p) => p.id === source && 'VI'.includes(p.id[0])))

@@ -1,6 +1,7 @@
+import { maxParts } from './circuit-models.mjs';
 // Flatten into the same, separately validated primitive parser as a flat deck.
 // No evaluation of SPICE expressions. Parameters are numeric literals or {names}.
-export function expandSubcircuits(text, parseValue) {
+export function expandSubcircuits(text, parseValue, sheets = new Map()) {
   if (!/^\s*\.subckt\b/im.test(text)) return text;
   const definitions = new Map(),
     top = [],
@@ -50,7 +51,7 @@ export function expandSubcircuits(text, parseValue) {
         throw Error('Use top-level FluxBench models and .op only.');
       result.push(line);
     } else {
-      if (!/^[RVILCDEQMX][a-z0-9_]{0,15}$/i.test(command))
+      if (!/^[RVILCDEQMXOU][a-z0-9_]{0,15}$/i.test(command))
         throw Error('Unsupported device in subcircuit deck.');
       (current?.lines ?? top).push(tokens);
     }
@@ -70,7 +71,7 @@ export function expandSubcircuits(text, parseValue) {
   }
   let leaves = 0,
     instances = 0;
-  function expand(lines, pins = new Map(), values = new Map(), stack = [], index = 0) {
+  function expand(lines, pins = new Map(), values = new Map(), stack = [], index = 0, path = '') {
     const ids = new Set();
     function net(token) {
       if (!token || !valid(token)) throw Error('Invalid subcircuit net.');
@@ -97,7 +98,7 @@ export function expandSubcircuits(text, parseValue) {
         const sub = definitions.get(key);
         if (!sub || fields.length !== sub.pins.length)
           throw Error('Check ' + id + ' subcircuit name and pin count.');
-        if (stack.length >= 8 || stack.includes(key) || ++instances > 64)
+        if (stack.length >= 8 || stack.includes(key) || ++instances > maxParts)
           throw Error('Subcircuit recursion or expansion limit reached.');
         const actual = new Map(sub.params);
         for (const [k, v] of parameters(args)) {
@@ -110,12 +111,14 @@ export function expandSubcircuits(text, parseValue) {
           actual,
           [...stack, key],
           instances,
+          path + (path ? '/' : '') + id.toUpperCase(),
         );
       } else {
-        if (++leaves > 32) throw Error('Use up to 32 parts after expansion.');
-        const count = type === 'E' || type === 'M' ? 4 : type === 'Q' ? 3 : 2;
+        if (++leaves > maxParts) throw Error('Use up to ' + maxParts + ' parts after expansion.');
+        const count = 'EMO'.includes(type) ? 4 : 'QU'.includes(type) ? 3 : 2;
         for (let i = 0; i < count; i++) fields[i] = net(fields[i]);
         const label = index ? allocate(type + 'X' + index + '_', id.slice(1), 16) : id;
+        if (path) sheets.set(label.toUpperCase(), path);
         result.push([label, ...fields].join(' '));
       }
     }

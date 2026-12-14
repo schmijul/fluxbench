@@ -156,3 +156,39 @@
     font-size: 17px;
   }
 }
+.cc .cc-pages {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.cc [data-current],
+.cc [data-scope] {
+  flex: 0 1 auto;
+  max-width: 55%;
+  text-overflow: ellipsis;
+}
+.cc [data-probe] {
+  max-width: 130px;
+}
+.cc [data-engine] {
+  margin: 0;
+}
+.cc [data-diagnostics],
+.cc .cc-group {
+  font-size: 13px;
+}
+.cc .cc-group > .stack,
+.cc [data-diagnostics] {
+  margin-top: 12px;
+}
+.cc .cc-result details {
+  max-height: 330px;
+  overflow: auto;
+}
+
+.cc [data-diagnostics] p,
+.cc [data-error] {
+  max-height: 220px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
