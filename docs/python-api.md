@@ -1,10 +1,14 @@
 # FluxBench Python API
 
+For external modems and simulators use [RF World](world.md). Install `./python[world]` for NumPy-based virtual SDRs, propagation, a live inspector and repeatable packet trials. [Ubuntu instructions](ubuntu.md)
+
+## Workbench bridge
+
 Run FluxBench workbench experiments and portable projects from Python without
 opening a browser. Python launches a local Node.js process and communicates
 over stdin/stdout. It does not start a network service.
 
-## Requirements
+### Requirements
 
 - Python 3.9 or later
 - Node.js 22 or later on PATH

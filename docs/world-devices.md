@@ -1,0 +1,65 @@
+# Virtual SDR front ends
+
+A device converts complex full-scale IQ from a modem into a signal with an absolute RF power scale. On receive it converts that signal back to full-scale IQ. Device profiles set tuning and sample-rate limits, converter precision and baseline model parameters.
+
+```python
+import numpy as np
+from fluxbench.devices import Device, from_dict
+
+tx = Device("USRP B210").configure(frequency=915e6, sample_rate=2e6, gain=-10)
+rx = Device("RTL-SDR").configure(frequency=915e6, sample_rate=2e6,
+                                lo_offset_hz=450, agc_target_dbfs=-18)
+rng = np.random.default_rng(42)
+samples = np.full(1024, 0.1 + 0.1j)
+at_tx_port = tx.transmit(samples, time=0.0, rng=rng)
+at_rx_port = at_tx_port * 10 ** (-40 / 20)  # 40 dB path loss
+capture = rx.receive(at_rx_port, time=0.0, rng=rng)
+
+another_rx = from_dict(rx.to_dict())
+print(rx.stats)
+```
+
+## Profiles
+
+| Canonical model | Nominal tuning | Maximum nominal sample rate | ADC / DAC model bits | Duplex |
+| --- | ---: | ---: | ---: | --- |
+| `ideal` | 0 Hz and above | Unbounded | Bypassed | Full |
+| `b200`, `b205mini`, `b206mini-i`, `b210` | 70 MHz–6 GHz | 61.44 MS/s | 12 / 12 | Full |
+| `x310` | 10 MHz–6 GHz | 200 MS/s | 14 / 16 | Full |
+| `n310` | 10 MHz–6 GHz | 125 MS/s | 16 / 14 | Full |
+| `hackrf-one` | 1 MHz–6 GHz | 20 MS/s | 8 / 8 | Half |
+| `pluto` | 325 MHz–3.8 GHz | 61.44 MS/s | 12 / 12 | Full |
+| `limesdr` | 100 kHz–3.8 GHz | 61.44 MS/s | 12 / 12 | Full |
+| `limesdr-mini` | 10 MHz–3.5 GHz | 30.72 MS/s | 12 / 12 | Full |
+| `rtl-sdr` | 24 MHz–1.766 GHz | 3.2 MS/s | 8 / — | RX only |
+| `bladerf` | 300 MHz–3.8 GHz | 40 MS/s | 12 / 12 | Full |
+| `bladerf-2` | 47 MHz–6 GHz | 61.44 MS/s | 12 / 12 | Full |
+
+The limits describe single-stream simulation envelopes. The B206mini-i entry uses the same family-level assumptions as the B205mini pending [lab measurements](fpga-lab.md). The X310 range combines coverage across representative daughterboards. RTL-SDR V3 and V4 names select the same tuner model. Profile names are case-insensitive and accept common punctuation variants. Use `models()` for the canonical names and `Device(model).to_dict()` to inspect default assumptions.
+
+## Power and impairments
+
+An average squared magnitude of 1 in the RF stream corresponds to 1 mW or 0 dBm. This is a power-wave amplitude convention. A path loss of (L) dB multiplies samples by `10 ** (-L / 20)`. A constant full-scale digital tone of magnitude 1 corresponds to `tx_full_scale_dbm + gain` dBm before applying converter and other impairments. At the receiver a tone at `rx_full_scale_dbm - gain` dBm produces an amplitude of 1 before filtering and quantization. One `gain` control applies in dB to both paths.
+
+| Setting | Effect |
+| --- | --- |
+| `adc_bits`, `dac_bits` | Signed component-wise saturation and rounding. `None` bypasses the relevant converter. Positive full scale is one converter step below 1. |
+| `tx_full_scale_dbm`, `rx_full_scale_dbm` | Reference power for a unit-magnitude complex sample at zero gain. |
+| `noise_figure_db` | Adds complex white RX noise using −174 dBm/Hz and the configured sample rate as the noise bandwidth. `None` disables the generator. |
+| `clock_ppm` | Sampling clock error. The effective rate is `sample_rate * (1 + clock_ppm * 1e-6)`. The world uses this rate when mapping device samples to its time grid. |
+| `lo_offset_hz` | Multiplies TX by a positive frequency rotation and RX by its inverse. Each block's `time` is the RF time in seconds of its first sample. |
+| `phase_noise_std_rad` | Standard deviation of per-sample random-walk phase increments, with independent TX and RX state. Supply a seeded NumPy generator for repeatable runs. |
+| `iq_gain_db`, `iq_phase_deg` | Scale the Q component and rotate its axis, introducing I/Q imbalance. |
+| `dc_i`, `dc_q` | Complex offset in full-scale sample units. On TX it precedes the oscillator, which models carrier leakage. |
+| `bandwidth_hz` | Optional total baseband bandwidth for a one-pole filter, with a continuous-time cutoff at half the stated bandwidth. The discrete response approximates that cutoff when bandwidth is small relative to the sample rate. |
+| `tx_compression` | Nonnegative coefficient for soft gain compression proportional to input power. Zero disables compression. |
+| `agc_target_dbfs` | Optional RX RMS target in dB relative to unit complex magnitude. AGC acts after the filter and ahead of the converter. |
+| `agc_time_constant_s`, `agc_max_gain_db` | Set the exponential averaging time and the maximum AGC boost or attenuation. |
+
+All optional impairments are available on the `ideal` profile. At its defaults, the ideal device passes any finite one-dimensional IQ array through with unit scaling and no clipping or noise. Hardware profiles supply illustrative full-scale power, noise figure and clock error. Set them to measured values when comparing against a particular radio.
+
+Counters in `stats` report processed samples and converter-clipped samples per direction. Each sample contributes at most one clip even if both components saturate. Filters, phase noise and AGC preserve state across blocks. AGC initializes its power estimate from the first input sample. `reset()` clears counters and running state. `to_dict()` and `from_dict()` round-trip settings, and a restored device starts with fresh state.
+
+## Model scope
+
+Each device represents one complex stream at a time. The scheduler uses its duplex capability when arranging streams. The front ends apply sample-domain behavior and provide no vendor driver, register, transport, firmware, FPGA or timing emulation. Real radios have frequency-dependent gain, selectable analog filters, frontend-specific gain controls, supported rate grids, and external clock and synchronization options. These profiles model gain as a scalar and the optional filter as a single pole. They also omit tuning transients, external clock lock, packet loss and inter-channel coupling.

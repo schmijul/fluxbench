@@ -1,0 +1,7 @@
+# Moving geometric links
+
+`fluxbench.mobility.Trajectory` describes Cartesian positions in metres at timestamps in seconds. Positions interpolate linearly and remain fixed outside the supplied time range. `MovingLink(tx, rx, carrier_frequency)` models line of sight; frequency is in Hz and gains are scalar power gains in dB. Set `ground_bounce=True` to add an image-source path from a flat ground plane at z=0, with a real amplitude `reflection_coefficient` (default -1).
+
+Call `process(iq, sample_rate=..., time=..., rng=...)` on consecutive blocks at one sample rate, where `time` is the first sample's timestamp. IQ amplitude is in sqrt(mW). The output has the same length and units. The model applies free-space amplitude loss, carrier phase based on changing path length (and hence Doppler), and linear fractional-sample delay. Samples before the first block are zero. The random generator is reserved for interface compatibility; this deterministic model adds no noise. `to_dict()` and `from_dict()` serialize configuration, not signal history.
+
+This is a narrowband geometric approximation: path distance is evaluated at receive sample time, without solving retarded-time geometry, polarization, antenna patterns, atmospheric loss, or occlusion. Ground reflection is a constant coefficient rather than a frequency- or angle-dependent ground model. History is bounded by the maximum path length implied by the trajectory bounds. Create a new link for a new independent run. Zero-length paths and nonfinite IQ are rejected.

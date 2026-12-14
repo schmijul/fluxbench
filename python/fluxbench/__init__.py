@@ -12,7 +12,7 @@ from typing import Any, Mapping, Sequence
 
 __all__ = ["FluxBenchError", "run_breadboard", "run_project", "verify_suite",
            "run_digital_project", "run_rf_link", "run_rf_power_project", "run_many"]
-__version__ = "0.9.0.dev1"
+__version__ = "0.9.0.dev2"
 _MAX_REQUEST = 65_536
 _MAX_ACTIONS = 256
 _MAX_TIMEOUT = 60.0
@@ -460,3 +460,33 @@ __all__ += ["run_radio", "run_5g_session"]
 from .rfiq import run_rf_iq_project, run_rf_iq_many
 
 __all__ += ["run_rf_iq_project", "run_rf_iq_many"]
+
+# Keep the existing SDK usable on machines without the optional NumPy extra.
+_WORLD_API = {
+    "World": "world", "VirtualRadio": "world", "Channel": "world",
+    "Experiment": "experiments", "ExperimentResults": "experiments",
+    "open_radio": "endpoints", "WorkbenchChannel": "endpoints",
+    "MovingLink": "mobility", "Trajectory": "mobility",
+    "compare_recordings": "validation",
+    "channels": "channels", "devices": "devices",
+}
+
+
+def __getattr__(name):
+    from importlib import import_module
+
+    if name not in _WORLD_API:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    try:
+        module = import_module("." + _WORLD_API[name], __name__)
+    except ModuleNotFoundError as exc:
+        if exc.name == "numpy":
+            raise ImportError("RF World requires NumPy. Install the fluxbench-local[world] extra.") from exc
+        raise
+    value = module if name == _WORLD_API[name] else getattr(module, name)
+    globals()[name] = value
+    return value
+
+
+def __dir__():
+    return sorted(set(globals()).union(_WORLD_API))

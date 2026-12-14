@@ -16,6 +16,25 @@ env:
   NODE_VERSION: '22.22.0'
 
 jobs:
+  python-world-wheel:
+    name: Ubuntu Python World wheel
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Build and install wheel into a clean environment
+        run: |
+          python3 -m venv "$RUNNER_TEMP/fluxbench-build"
+          "$RUNNER_TEMP/fluxbench-build/bin/python" -m pip install build
+          "$RUNNER_TEMP/fluxbench-build/bin/python" -m build --wheel --outdir "$RUNNER_TEMP/wheels" python
+          python3 -m venv "$RUNNER_TEMP/fluxbench-world"
+          wheel=$(find "$RUNNER_TEMP/wheels" -name '*.whl' -print -quit)
+          "$RUNNER_TEMP/fluxbench-world/bin/python" -m pip install "${wheel}[world]"
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/fluxbench-world/bin/python" -c 'import numpy as np; from fluxbench import World; w = World(seed=1); tx = w.add_radio("ideal"); rx = w.add_radio("ideal"); w.connect(tx, rx); tx.send(np.ones(4)); np.testing.assert_array_equal(rx.receive(4), np.ones(4))'
+          "$RUNNER_TEMP/fluxbench-world/bin/python" "$GITHUB_WORKSPACE/examples/python/rf_world.py"
+
   verilator:
     name: Verilator and Node tests
     runs-on: ubuntu-24.04
@@ -25,7 +44,7 @@ jobs:
       - name: Install build tools and the pinned simulator
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates git make g++ python3 verilator=5.032-1+b2
+          apt-get install -y --no-install-recommends ca-certificates git make g++ python3 python3-numpy verilator=5.032-1+b2
           verilator --version
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:

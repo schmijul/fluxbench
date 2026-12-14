@@ -1,0 +1,48 @@
+# Virtual radio experiment sweeps
+
+Run the same packet modulator and demodulator across virtual radio models, channel models, SNR values and receive clock offsets. Install the Python package with NumPy support.
+
+```bash
+python -m pip install -e './python[world]'
+```
+
+```python
+import fluxbench as fb
+
+def our_modulator(bits):
+    return 0.5 - bits
+
+def our_demodulator(iq):
+    return iq.real < 0
+
+experiment = fb.Experiment(
+    transmitter=our_modulator,
+    receiver=our_demodulator,
+    packet_bits=256,
+    seed=17,
+).sweep(
+    radio=["ideal", "b210", "plutosdr", "hackrf"],
+    channel=["awgn", "rayleigh", "rician"],
+    snr_db=range(-5, 16, 5),
+    clock_offset_ppm=[0, 20, 50],
+    trials=20,
+)
+
+results = experiment.run()
+print(results.dashboard("radio-sweep.html"))
+results.to_json("radio-sweep.json")
+if results.failures:
+    print(experiment.replay(results.failures[0]))
+```
+
+Open the HTML file locally to compare BER and PER by radio and channel, plot BER versus SNR, and inspect the failing packets. The dashboard embeds the result and runs offline. JSON includes aggregate counts, intervals and a record for each packet, with a seed and an error message when a callback fails.
+
+The transmitter receives a 1-D NumPy array of binary values and may generate any number of IQ samples. The receiver receives complex IQ with the same sample count and should return a 1-D array with one binary decision per transmitted bit. Implement synchronization and equalization in your receiver if your waveform requires them. The default callbacks are one sample per bit with hard-decision BPSK.
+
+Each grid point uses a fresh pair of radios of the selected model for each trial, with the selected clock offset on the receiver relative to the transmitter. The experiment defaults to a 2 MS/s sample rate at 915 MHz. Receiver gain compensates for the difference between the TX and RX full-scale power references. The `gain` constructor argument adds RX gain in dB relative to that reference. With fading channels, the channel SNR is relative to the average faded signal power in the block. Rayleigh and Rician use flat block fading with the default channel settings. Receiver noise, clock offsets and front-end effects can change the SNR at the demodulator.
+
+A packet fails if any decoded bit differs or if the transmitter or receiver callback raises an exception or returns an invalid array. Failed callbacks are counted in PER. BER uses only packets with valid binary decisions and is unavailable if no bits could be compared. The intervals use Wilson's binomial formula at 95% confidence by default. The BER interval is nominal when errors are correlated within a packet. Repeat with more trials to estimate rare failures.
+
+Raw EVM is the RMS sample error normalized by the fitted reference RMS after estimating a single complex gain per packet. It compares aligned sample indices before receiver processing, so timing error and uncorrected waveform distortion contribute. EVM is unavailable when the reference has no power or the fitted gain magnitude is below 10⁻¹². The sweep row shows a sample-weighted RMS of the available trial EVM values. RX saturation is the fraction of receiver samples that clipped on either I or Q. Both measurements are available when the waveform was received, even if the decoder callback fails.
+
+Call `experiment.replay(trial)` with a trial record and the original experiment configuration and callbacks to repeat its generated payload and simulated RF conditions. Replay also depends on deterministic callbacks and equivalent model and NumPy versions.

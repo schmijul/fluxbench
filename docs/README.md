@@ -4,6 +4,7 @@ Build a circuit in the browser, then choose the simulation that fits the experim
 
 | Guide | What it covers |
 | --- | --- |
+| [RF World](world.md) · [Ubuntu setup](ubuntu.md) | Connect external Python modems to virtual radios, model propagation, replay failures and compare captures. |
 | [Studio field guide](studio.md) | OFDM, analog circuits, RF networks, SDR limits and model assumptions. |
 | [Studio Python](studio-python.md) | Parameter sweeps, captures, MIMO, HDL and instrument adapters. |
 | [Signal flow](flow.md) · [Wireless PHY](radio.md) · [Arrays](arrays.md) | DSP blocks, WLAN frames, 5G NR, MIMO and beamforming. |

@@ -1,0 +1,39 @@
+# RF propagation channels
+
+FluxBench channels transform complex baseband IQ with NumPy. To use one directly, pass a one-dimensional sample block, its sample rate in Hz, the simulated time in seconds of its first sample, and a NumPy random generator. Keep the same model and generator across blocks.
+
+```python
+import numpy as np
+from fluxbench import channels
+
+channel = channels.Rician(k_factor_db=6, doppler_hz=120,
+                          delay_spread=200e-9, path_loss_db=85)
+rng = np.random.default_rng(42)
+rate = 2_000_000
+iq = np.ones(512, dtype=complex)
+
+first = channel.process(iq, sample_rate=rate, time=0.0, rng=rng)
+second = channel.process(iq, sample_rate=rate, time=len(iq) / rate, rng=rng)
+fresh_channel = channels.from_dict(channel.to_dict())
+```
+
+All scalar models return a complex array with the same length as the input. Channel configurations serialize to JSON and reconstruct a fresh model. To replay a run, recreate the channel and initialize the generator with the original seed.
+
+| Model | Parameters and behavior |
+| --- | --- |
+| `Ideal()` | Pass-through without gain, noise, or delay. |
+| `AWGN(snr_db=30, signal_power=None)` | Circular Gaussian noise with total complex noise power set from the requested SNR. The reference is the input block's mean sample power unless `signal_power` is set. Use a fixed reference for a fixed noise floor or reproducibility across different block sizes. |
+| `Rayleigh(doppler_hz=0, delay_spread=0, path_loss_db=0, snr_db=None)` | Diffuse fading with unit expected total tap power before path loss. A nonzero delay spread adds a second equal-power tap at twice the spread in seconds. |
+| `Rician(k_factor_db=6, ...)` | The Rayleigh diffuse profile plus a constant line-of-sight component at zero delay. The K-factor specifies the ratio of specular to total diffuse power in dB. The delay spread describes the diffuse component. |
+| `Nakagami(m=1, omega=1, doppler_hz=0, path_loss_db=0)` | Flat Nakagami fading. Shape `m` is at least 0.5 and `omega` is mean fading power. Phase is uniform. Nonzero Doppler sets the block-fading coherence interval to `1 / (2 * doppler_hz)` seconds. |
+| `TappedDelayLine(delays, gains, path_loss_db=0, doppler_hz=None)` | Complex gain and excess delay in seconds for each tap. An explicit Doppler setting, including zero, applies independent diffuse fading to the taps. |
+| `MeasuredImpulse(impulse_response, sample_rate=None)` | Streaming convolution with measured complex taps. Supply the measurement sample rate to catch sample grid mismatches. |
+| `FreeSpace(distance_m, carrier_hz, tx_gain_db=0, rx_gain_db=0)` | Friis power gain, carrier phase rotation, and propagation delay. Use `FreeSpace.from_positions(tx_xyz, rx_xyz, carrier_hz)` to compute distance from fixed positions in meters. |
+| `TDLProfile(profile="TDL-A", delay_spread=100e-9, doppler_hz=0, path_loss_db=0)` | Uses the tabulated 3GPP TR 38.901 TDL-A through TDL-E excess delays and relative powers. Profiles D and E include a specular component. |
+| `MIMO(matrix)` | Each matrix entry is an independent scalar channel or a complex coefficient. The matrix rows identify receive antennas and columns identify transmit antennas. The input shape is `(tx_antennas, samples)` and the output shape is `(rx_antennas, samples)`. |
+
+The optional `snr_db` on Rayleigh and Rician sets the noise power relative to the average faded output power of the current block. The default `None` skips this noise stage. For units, a positive `path_loss_db` reduces voltage amplitude by `10 ** (-path_loss_db / 20)`.
+
+Use `channels.estimate_impulse_response(transmitted, received, tap_count)` on aligned, equal-length sounding sequences to estimate discrete complex taps by least squares. The estimator assumes zero input before the first sample and a time-invariant channel over the observation. The transmit sequence must independently excite all requested taps.
+
+Tap delays use linear interpolation and preserve history across calls. Continuous streams should supply adjacent timestamps. Gaps contribute zero IQ and changes in sample rate reset sample history. Zero Doppler produces one static realization, while nonzero diffuse Doppler approximates the classical spectrum using 16 sinusoids. The interpolation attenuates some near-Nyquist content. MIMO models independent links without spatial correlation or antenna patterns. The TDL profiles approximate the standard's Doppler spectra and use rounded tabulated delay values. Free-space propagation assumes fixed geometry and far-field conditions.
