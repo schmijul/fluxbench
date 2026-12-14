@@ -13,7 +13,7 @@ export function units(value, unit, digits = 5) {
 }
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 
-export function createPlot(canvas, readout) {
+export function createPlot(canvas, readout, onTime) {
   let data = null,
     selected = 0,
     pin = null,
@@ -205,6 +205,7 @@ export function createPlot(canvas, readout) {
     canvas.setAttribute('aria-valuemin', left);
     canvas.setAttribute('aria-valuemax', right);
     canvas.setAttribute('aria-valuenow', selected);
+    if (!values) onTime?.(selected * step);
   }
   function focus(index, span = right - left) {
     if (!data) return;
@@ -252,7 +253,7 @@ export function createPlot(canvas, readout) {
       const { values, view, length } = next;
       let initial = 0;
       if (values) for (let i = 1; i < length; i++) if (values[i] > values[initial]) initial = i;
-      focus(initial, view === 'time' ? 255 : length - 1);
+      focus(next.initial ?? initial, view === 'time' ? 255 : length - 1);
     },
     focus,
     position: () => selected,

@@ -9,6 +9,7 @@ import {
 } from './instruments-logic.mjs';
 import { phaseReport, spectrumCsv, nextEdge } from './instruments-rf.mjs';
 import { compact, createPlot, units } from './instruments-plot.mjs';
+import { readEvents, symbolAt } from './instruments-timeline.mjs';
 import { fileButton } from './file-button.mjs';
 import { encodeCapture } from './stream-files.mjs';
 
@@ -80,6 +81,13 @@ function layout() {
     '<section class="card stack ins-display" hidden><div class="row ins-title"><h2></h2><div class="row ins-zoom">' +
     '<button data-pin>Pin</button><button data-out aria-label="Zoom out">−</button><button data-in aria-label="Zoom in">+</button><button data-fit>Fit</button></div></div>' +
     '<canvas role="slider" aria-label="Measurement cursor" tabindex="0"></canvas><output></output><p class="muted" data-note></p></section>' +
+    '<details class="card ins-time"><summary>Shared time cursor</summary><div class="stack">' +
+    '<p class="muted">Time is relative to sample zero. Use a common trigger for recordings from different instruments.</p>' +
+    '<div class="row"><label class="field">Position · µs<input data-position type="number" step="any" min="0" value="0"></label><button data-zero>Go to start</button></div>' +
+    '<label><input type="checkbox" data-gate> Limit spectrum and phase mask to the FFT window at the cursor</label>' +
+    '<div class="ins-symbol" hidden><svg viewBox="-2 -2 4 4" role="img" aria-label="Equalized points at cursor"></svg><span></span></div>' +
+    '<div class="row"><button data-events>Open FPGA or SCPI events</button><input data-events-file type="file" accept=".json" hidden><button data-clear-events hidden>Clear</button></div>' +
+    '<div data-timed></div></div></details>' +
     '<div class="card ins-metrics" hidden></div><div class="card stack ins-events" hidden><div class="row ins-title"><h2>Decoded events</h2><div class="row"><button data-prev>Previous</button><span data-page></span><button data-next>Next</button></div></div><div data-rows></div></div>' +
     '</div><aside class="card stack"><div class="stack" data-rf><h3>Signal source</h3>' +
     select('source', 'Waveform', sources) +
@@ -148,7 +156,13 @@ export function mount(root, api) {
   const $ = (s) => root.querySelector(s),
     field = (key) => $('[name="' + key + '"]');
   fileButton($('[data-recording] input'));
-  const chart = createPlot($('canvas'), $('output'));
+  let cursor = 0,
+    events = [],
+    lastRows,
+    lastPage,
+    lastSymbol,
+    lastFrame;
+  const chart = createPlot($('canvas'), $('output'), markTime);
   const state = { ...defaults },
     saved = api.read();
   for (const [key, value] of Object.entries(defaults)) {
@@ -175,10 +189,92 @@ export function mount(root, api) {
   function clear() {
     notice();
     chart.set(null);
+    $('.ins-symbol').hidden = true;
     $('.ins-display').hidden = $('.ins-metrics').hidden = $('.ins-events').hidden = true;
     save.disabled = true;
     $('[data-seek]').disabled = true;
   }
+  function markTime(seconds) {
+    cursor = seconds;
+    if (document.activeElement !== $('[data-position]'))
+      $('[data-position]').value = Number((seconds * 1e6).toPrecision(12));
+    const frame = !digital() ? rf?.symbols : null;
+    const sym = symbolAt(frame, Math.round(seconds * (rf?.result.rate || 1)));
+    const block = $('.ins-symbol');
+    block.hidden = !sym;
+    if (sym && (lastSymbol !== sym.number || frame !== lastFrame)) {
+      lastSymbol = sym.number;
+      lastFrame = frame;
+      const svg = $('.ins-symbol svg');
+      const dots = sym.points.map(([i, q]) => {
+        const dot = document.createElementNS(svg.namespaceURI, 'circle');
+        dot.setAttribute('cx', i);
+        dot.setAttribute('cy', -q);
+        dot.setAttribute('r', 0.045);
+        return dot;
+      });
+      const limit = Math.max(1.5, ...sym.points.flat().map(Math.abs)) * 1.1;
+      svg.setAttribute('viewBox', [-limit, -limit, limit * 2, limit * 2].join(' '));
+      svg.replaceChildren(...dots);
+      $('.ins-symbol span').textContent = 'RX symbol ' + sym.number + ' · ' + compact(sym.evm) + '% EVM';
+    }
+    const rows = $('[data-timed]');
+
+    const next = events.findIndex((e) => e.time >= seconds);
+    const from = Math.max(0, Math.min(events.length - 6, (next === -1 ? events.length : next) - 2));
+    if (events === lastRows && from === lastPage) return;
+    lastRows = events;
+    lastPage = from;
+    rows.replaceChildren(
+      ...events.slice(from, from + 6).map((event) => {
+        const button = document.createElement('button');
+        button.textContent = units(event.time, 's', 8) + ' · ' + event.source + ' · ' + event.label;
+        button.onclick = () => move(event.time);
+        return button;
+      }),
+    );
+  }
+  function move(seconds) {
+    if (!Number.isFinite(seconds) || seconds < 0) return notice('Choose a non-negative time.');
+    const timeView = digital() || state.view === 'time';
+    const rate = digital() ? state.clock : rf?.result.rate;
+    const n = digital() ? logic?.trace.count : (rf?.samples.length || 0) / 2;
+    if (timeView && n && Math.round(seconds * rate) >= n) return notice('Time is outside the current trace.');
+    notice();
+    markTime(seconds);
+    if (timeView && n) chart.focus(Math.round(seconds * rate));
+    else if (!timeView && $('[data-gate]').checked) {
+      rf = null;
+      run();
+    }
+  }
+  $('[data-position]').onchange = (e) => move(e.target.valueAsNumber / 1e6);
+  $('[data-zero]').onclick = () => move(0);
+  $('[data-gate]').onchange = () => {
+    if (!digital() && state.view !== 'time') {
+      rf = null;
+      run();
+    }
+  };
+  $('[data-events]').onclick = () => $('[data-events-file]').click();
+  $('[data-clear-events]').onclick = () => {
+    events = [];
+    $('[data-clear-events]').hidden = true;
+    markTime(cursor);
+  };
+  $('[data-events-file]').onchange = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      if (file.size > 1048576) throw Error('Use an event file up to 1 MiB.');
+      events = readEvents(JSON.parse(await file.text()));
+      $('[data-clear-events]').hidden = !events.length;
+      markTime(cursor);
+    } catch (err) {
+      notice(err.message);
+    }
+  };
   function controls() {
     const { source, view, protocol } = state;
     const file = source === 'file',
@@ -202,7 +298,7 @@ export function mount(root, api) {
         uart: 'Idle high, LSB first, one stop bit.',
         i2c: '7-bit addresses, ACK on bit 9.',
       }[protocol];
-    $('[data-recording]').hidden = !file;
+    $('[data-recording]').hidden = !file && !(ofdm && api.experiment().path.kind === 'capture');
     const tip = ofdm
       ? 'Replays the saved OFDM model with its sample rate.'
       : file
@@ -261,7 +357,15 @@ export function mount(root, api) {
     $('.ins-display h2').textContent = title;
     $('[data-note]').textContent = note;
     $('[data-pin]').textContent = 'Pin';
+    if (!data.values) {
+      const index = Math.round(cursor / data.step);
+      if (index >= data.length) {
+        cursor = 0;
+        $('[data-note]').textContent += ' · Cursor reset outside this trace';
+      } else data.initial = index;
+    }
     chart.set(data);
+    if (data.values) markTime(cursor);
     save.disabled = false;
   }
   function showRf() {
@@ -271,7 +375,21 @@ export function mount(root, api) {
       { view } = state;
     const base = { view, rate, samples, peak: r.peak };
     const summary = units(rate, 'S/s') + ' · ' + count.toLocaleString('en-US') + ' samples';
-    const records = summary + ' · ' + blocks + ' × ' + n + ' Hann · RBW ' + units(rbw, 'Hz');
+    const records =
+      (rf.interval
+        ? 'Window ' +
+          units(rf.interval.start / rate, 's') +
+          ' – ' +
+          units(rf.interval.end / rate, 's') +
+          ' · '
+        : '') +
+      summary +
+      ' · ' +
+      blocks +
+      ' × ' +
+      n +
+      ' Hann · RBW ' +
+      units(rbw, 'Hz');
     const dB = (p, suffix = ' dB') => (p === null ? '—' : p.toFixed(2) + suffix);
     api.status(name || sources[state.source]);
     if (view === 'time') {
@@ -423,7 +541,16 @@ export function mount(root, api) {
       };
       pending.onerror = () => finish({ error: 'Unable to start the instrument worker.' });
       pending.onmessage = (e) => finish(e.data);
-      pending.postMessage({ config: state, files, signal: api.get('signal') });
+      const inputs = { path: api.experiment().path };
+      if (inputs.path.kind === 'lab') inputs.lab = api.lab();
+      if (inputs.path.kind === 'network') inputs.network = api.get('network');
+      pending.postMessage({
+        config: state,
+        files,
+        signal: api.get('signal'),
+        inputs,
+        cursor: state.view !== 'time' && $('[data-gate]').checked ? cursor : null,
+      });
     } catch (e) {
       api.status('');
       notice(e.message);
@@ -437,6 +564,8 @@ export function mount(root, api) {
       if (rf) notice();
       return;
     }
+    if (key === 'source') cursor = 0;
+    if (key === 'view' && ($('[data-gate]').checked || rf?.interval)) rf = null;
     if (!digital() && !['view', 'mask', 'correction', 'carrierHz'].includes(key)) rf = null;
     api.save({ ...state });
     controls();

@@ -256,6 +256,7 @@ export function mount(root, api) {
       <aside class="card stack">
         <h2>Requirements</h2>
         <div class="hw-targets"></div>
+        <details class="hw-rf"><summary>Noise and dynamic range</summary><div class="hw-quality"></div></details>
         <p class="muted">Clear a target to exclude it. OFDM uses the current sample rate and the span of occupied bins, without spectral skirts.</p>
         <button class="from">Use OFDM bandwidth</button>
         <details class="hw-transport">
@@ -293,6 +294,7 @@ export function mount(root, api) {
   };
   function inputs() {
     const optional = ['noiseFigureDb', 'dynamicRangeDb'];
+    if (optional.some((key) => req[key] != null)) $('.hw-rf').open = true;
     const target = (k) =>
       number(k, req[k], (v) => {
         req[k] = v;

@@ -445,3 +445,12 @@ __all__ += ["capabilities", "run_job"]
 from .streaming import AlignedBlock, align_independent
 
 __all__ += ["AlignedBlock", "align_independent"]
+
+from .timeline import save_events
+
+__all__ += ["save_events"]
+
+from .radio import run_radio
+from .session import run_5g_session
+
+__all__ += ["run_radio", "run_5g_session"]

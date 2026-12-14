@@ -115,3 +115,30 @@
     font-size: 14px;
   }
 }
+.ins-time > .stack {
+  margin-top: 16px;
+}
+.ins-time [data-position] {
+  width: 155px;
+}
+.ins-time [data-timed] button {
+  text-align: left;
+  width: 100%;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.ins-symbol:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ins-symbol svg {
+  width: 128px;
+  height: 128px;
+  border-radius: 9px;
+  color: var(--accent);
+  fill: currentColor;
+  background:
+    linear-gradient(90deg, transparent calc(50% - 0.5px), var(--line) 50%, transparent calc(50% + 0.5px)),
+    linear-gradient(transparent calc(50% - 0.5px), var(--line) 50%, transparent calc(50% + 0.5px)), var(--bg);
+}

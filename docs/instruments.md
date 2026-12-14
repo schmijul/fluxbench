@@ -51,3 +51,19 @@ Start with sample 0, then give increasing sample indices and binary levels. Rows
 | I²C | `sample,SCL,SDA` | Seven-bit addresses, direction, ACK/NACK, repeated starts and stops. Preserve SDA changes during high SCL for start and stop detection. |
 
 The examples assume ideal binary levels. Analog thresholds, metastability, voltage limits and probe loading require separate measurement. Run `node tests/studio/instruments.test.mjs` to check the generator, spectrum scaling, phase reference, trigger and protocol examples.
+
+## Align a measurement with a trigger
+
+In **Shared time cursor**, enter microseconds from sample zero or move the scope cursor. On OFDM RX, the points and EVM follow the current data symbol. Training and out-of-frame samples have no data constellation. For long frames the preview plots a decimated subset of the points. Enable the window option and switch to Spectrum or Phase noise to analyze one Hann window around that instant. The displayed limits show the actual window after clipping to the ends of the recording. A frequency marker moves independently of the time cursor.
+
+Logic transitions, FPGA events and SCPI readings share **relative seconds**. Establish the common trigger and measure any clock offset before combining records. A static Network analyzer response has no timestamp. Select a network as the Signal path to see its effect on the time-domain OFDM waveform.
+
+```python
+from fluxbench import save_events
+
+# fpga_result is one HDLStream result, observation comes from read_meter().
+save_events("trigger.json", fpga=fpga_result, offset_ps=-500_000,
+            readings=[(0.000032, observation, "V")])
+```
+
+Open the file with **Open FPGA or SCPI events**. Select a row to jump to the nearest sample. Negative times are rejected. The signed offset in picoseconds applies only to the FPGA timestamps. SCPI times already use the common trigger. Import up to 2,000 events and 1 MiB per file. Event attachments and cursor position stay local to the instrument view.
