@@ -1,0 +1,89 @@
+.sa-session .row {
+  justify-content: space-between;
+}
+.sa-session .muted,
+.sa-metrics {
+  font-size: 13px;
+}
+.sa-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr));
+  gap: 16px;
+  color: var(--muted);
+}
+.sa-metrics strong {
+  display: block;
+  margin-top: 3px;
+  color: var(--ink);
+  font-size: clamp(17px, 2vw, 24px);
+  letter-spacing: -0.03em;
+}
+.sa-session details .stack,
+.sa-session details p {
+  margin-top: 14px;
+}
+.sa-A {
+  background: var(--accent);
+}
+.sa-B {
+  background: var(--good);
+}
+.sa-key {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sa-key i {
+  display: block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.sa-period {
+  display: grid;
+  grid-template-columns: 57px 20px 1fr 78px;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.sa-period span:last-child {
+  text-align: right;
+}
+.sa-bar {
+  background: var(--bg);
+  height: 12px;
+  border-radius: 4px;
+  overflow: hidden;
+  display: flex;
+}
+.sa-scroll {
+  min-width: 0;
+  max-height: 230px;
+  overflow: auto;
+}
+.sa-table {
+  font: 12px/1.6 var(--mono);
+  text-align: left;
+  border-collapse: collapse;
+  white-space: nowrap;
+  width: 100%;
+}
+.sa-table td,
+.sa-table th {
+  border-bottom: 1px solid var(--line);
+  padding: 4px 8px;
+}
+.sa-table th {
+  background: var(--panel);
+  position: sticky;
+  top: 0;
+  color: var(--muted);
+}
+.sa-alert {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 850px) {
+  .sa-session aside {
+    grid-row: 1;
+  }
+}
