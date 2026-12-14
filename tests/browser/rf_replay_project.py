@@ -96,7 +96,7 @@ def exercise(browser, url, viewport):
         open_project(page, json.dumps(bundled).encode())
         expect(page.locator('#iqSourceTx')).to_have_value('decoy-tx')
         page.locator('#iqSourceSettings summary').click()
-        expect(page.locator('#iqSourceFile')).to_have_accessible_name('Choose local SC16 file')
+        expect(page.locator('#iqSourceFile')).to_have_accessible_name('Choose local I/Q file(s)')
         page.locator('#iqSourceTx').select_option('tx')
         page.locator('#iqSourceRate').fill(RATE)
         page.locator('#iqSourceRate').press('Tab')
@@ -174,6 +174,27 @@ def exercise(browser, url, viewport):
     assert not errors, errors
 
 
+def exercise_generated_sources(browser, url):
+    with browser.new_context() as context:
+        page = context.new_page()
+        page.goto(url)
+        page.locator('#projectMenu').click()
+        page.locator('#loadIqProbeExample').click()
+        page.locator('#iqSourceSettings summary').click()
+        page.locator('#iqPairsText').fill('0.2,0\n0,0.2')
+        page.locator('#iqPairsApply').click()
+        assert json.loads(export_project(page))['rfReplay']['pairs'] == [[0.2, 0], [0, 0.2]]
+        page.locator('#iqToneDemo').click()
+        page.locator('#iqToneLength').fill('64')
+        page.locator('#iqTonesApply').click()
+        data = export_project(page)
+        assert json.loads(data)['rfReplay']['length'] == 64
+        page.locator('#save').click()
+        open_project(page, data)
+        page.locator('#iqStart').click()
+        expect(page.locator('#iqStatus')).to_contain_text('64/64 pairs')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--browser', choices=('chromium', 'firefox'), required=True)
@@ -182,6 +203,7 @@ def main():
     with static_server() as url, sync_playwright() as pw:
         flags = ['--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader'] if args.browser == 'chromium' else []
         with getattr(pw, args.browser).launch(executable_path=args.executable, args=flags) as browser:
+            exercise_generated_sources(browser, url)
             for viewport in VIEWPORTS:
                 exercise(browser, url, viewport)
                 print(f"{args.browser} SC16 save, export and reattach at {viewport['width']}×{viewport['height']}", flush=True)
