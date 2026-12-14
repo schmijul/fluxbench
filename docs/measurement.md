@@ -4,6 +4,8 @@ In [Studio](studio.md), open **Tools → Compare SDRs**. Choose **Use OFDM bandw
 
 **Within limits** means every enabled check has supporting data and passes. One known violation rules out a candidate. Incomplete evidence otherwise shows **Missing data**. Nominal limits come from the linked manufacturer pages. A successful comparison still needs verification on the intended host, RF path and firmware.
 
+The LibreSDR profiles distinguish the B210 Mini with AD9363 from the B220 Mini with AD9361. The vendor listing gives the B220 Mini a 70 MHz–6 GHz tuning range and a maximum sample rate of 61.44 MS/s. The profile leaves usable RF bandwidth, simultaneous channel rates and sustained throughput open. Use the existing OFDM and MIMO experiments to test a proposed waveform, then verify the exact hardware, firmware and UHD version before using physical captures. [SDRstore listing](https://www.sdrstore.eu/software-defined-radio/instruments/usrp/libresdr-b210-mini-b220-mini-2r2t-xc7a200tad9361-or-xc7a100tad9363-sdr-uhd-pluto-oai-compatible/?variation_id=751&currency=EUR&sl=en)
+
 ## Link capacity, clocks and kit price
 
 - Enable **Host transport** only if the active transmit and receive streams share a link. The required aggregate payload in decimal MB/s equals MS/s × bytes per complex sample × (TX + RX). For example, 20 MS/s in both directions over SC16 requires 160 MB/s. Enter measured sustainable payload under **Kit & clock**. Protocol overhead, competing traffic, buffering and dropped samples must be reflected in the measurement.

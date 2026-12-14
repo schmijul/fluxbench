@@ -2,6 +2,8 @@ import { billOfMaterials, hostPayload, summarizeEvidence } from './hardware-plan
 // Necessary limits only. Neither RF quality nor host throughput follows from a
 // converter's maximum sample rate. Dual-channel clocks differ on the B210.
 const ettus = 'https://files.ettus.com/manual/page_usrp_b200.html';
+const libreListing =
+  'https://www.sdrstore.eu/software-defined-radio/instruments/usrp/libresdr-b210-mini-b220-mini-2r2t-xc7a200tad9361-or-xc7a100tad9363-sdr-uhd-pluto-oai-compatible/?variation_id=751&currency=EUR&sl=en';
 export const profiles = [
   ...['B200mini', 'B206mini-i', 'B210'].map((model) => ({
     id: model,
@@ -26,6 +28,28 @@ export const profiles = [
     sampleRateMSps: 61.44,
     tx: 1,
     rx: 1,
+  },
+  {
+    id: 'libresdr-b210-mini',
+    name: 'LibreSDR B210 Mini · AD9363',
+    source: libreListing,
+    sourceLabel: 'Vendor listing',
+    notes: 'XC7A100T. Confirm the tuning range, bandwidth and sample rates for the supplied firmware.',
+    tx: 2,
+    rx: 2,
+  },
+  {
+    id: 'libresdr-b220-mini',
+    name: 'LibreSDR B220 Mini · AD9361',
+    source: libreListing,
+    sourceLabel: 'Vendor listing',
+    notes: 'XC7A200T. Confirm UHD and the FPGA image with the supplier. Dual-channel sample rate is unverified.',
+    minMHz: 70,
+    maxMHz: 6000,
+    sampleRateMSps: 61.44,
+    dualRate: null,
+    tx: 2,
+    rx: 2,
   },
 ];
 export const units = {
@@ -117,10 +141,10 @@ export function compare(requirements, devices = profiles) {
       } else {
         if (
           key === 'sampleRateMSps' &&
-          present(device.dualRate) &&
+          Object.hasOwn(device, 'dualRate') &&
           (requirements.tx > 1 || requirements.rx > 1)
         )
-          actual = device.dualRate;
+          actual = device.dualRate ?? (required > device.sampleRateMSps ? device.sampleRateMSps : null);
         if (present(actual)) {
           validate(key, actual);
           ok = ['evmPct', 'ber', 'budgetEUR', 'noiseFigureDb'].includes(key)
@@ -146,13 +170,12 @@ export function compare(requirements, devices = profiles) {
       else if (['evmPct', 'ber'].includes(check.key)) check.source = origin;
       else if (check.key === 'budgetEUR') check.source = 'Quote';
       else if (check.key === 'clockRatio') check.source = 'Calculated';
-      else if (
-        profiles.some(
+      else {
+        const stock = profiles.find(
           (p) => p.id === device.id && p[check.key === 'frequencyMHz' ? 'minMHz' : check.key] != null,
-        )
-      )
-        check.source = 'Published limit';
-      else check.source = 'User input';
+        );
+        check.source = stock ? stock.sourceLabel ?? 'Published limit' : 'User input';
+      }
     }
     return {
       id: device.id,

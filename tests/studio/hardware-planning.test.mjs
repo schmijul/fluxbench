@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compare } from '../../dist/studio/hardware-model.mjs';
+import { compare, profiles } from '../../dist/studio/hardware-model.mjs';
 import {
   billOfMaterials,
   lowestCost,
@@ -21,6 +21,18 @@ const kit = {
     { name: 'No quote', group: 'USB', quantity: 1, unitEUR: null },
   ],
 };
+
+test('LibreSDR profiles preserve variant identity and flag unknown dual-channel rates', () => {
+  const radios = profiles.filter(({ id }) => id.startsWith('libresdr-'));
+  const [b210, b220] = compare({ frequencyMHz: 915, rx: 2, sampleRateMSps: 20 }, radios);
+  assert.match(b210.name, /AD9363/);
+  assert.equal(b210.checks.find(({ key }) => key === 'frequencyMHz').status, 'unknown');
+  assert.match(b220.name, /AD9361/);
+  assert.equal(b220.checks.find(({ key }) => key === 'frequencyMHz').source, 'Vendor listing');
+  assert.equal(b220.checks.find(({ key }) => key === 'sampleRateMSps').status, 'unknown');
+  assert.equal(compare({ rx: 1, sampleRateMSps: 20 }, [radios[1]])[0].status, 'pass');
+  assert.equal(compare({ rx: 2, sampleRateMSps: 80 }, [radios[1]])[0].status, 'fail');
+});
 test('bill of materials compares whole line costs and keeps mandatory quantities', () => {
   const b = billOfMaterials(kit);
   assert.equal(b.totalEUR, 161.91);

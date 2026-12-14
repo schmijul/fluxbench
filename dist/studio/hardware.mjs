@@ -15,6 +15,7 @@ export const targets = {
   budgetEUR: 1500,
 };
 const labels = { pass: 'Within limits', fail: 'Outside limits', unknown: 'Missing data' };
+const maxRadios = 26;
 const money = (v) => (v == null ? 'Quote missing' : '€' + v.toFixed(2));
 const compact = (v) => Number(v.toPrecision(5));
 function displayValue(check) {
@@ -145,7 +146,8 @@ function report(requirements, devices, results) {
 function provenance(device, result) {
   const e = device.evidence,
     values = result.evidence;
-  const source = profiles.some((p) => p.id === device.id) ? 'Manufacturer limits' : 'User limits';
+  const stock = profiles.find((p) => p.id === device.id);
+  const source = stock ? stock.sourceLabel ?? 'Manufacturer limits' : 'User limits';
   const clock = device.clockMHz == null ? '' : ' · ' + device.clockMHz + ' MHz fixed clock';
   const origin = source + clock + ' · Quotes and host capacity supplied by user.';
   if (!e || !values) return origin + ' EVM and BER use entered point values, without uncertainty.';
@@ -208,8 +210,8 @@ export function mount(root, api) {
   let req = saved.requirements ?? { ...targets };
   const devices = structuredClone(profiles);
   if (saved.devices) {
-    if (!Array.isArray(saved.devices) || saved.devices.length > 24)
-      throw new Error('Expected up to 24 radio profiles.');
+    if (!Array.isArray(saved.devices) || saved.devices.length > maxRadios)
+      throw new Error('Expected up to ' + maxRadios + ' radio profiles.');
     for (const d of saved.devices) {
       if (
         d.parts != null &&
@@ -230,7 +232,7 @@ export function mount(root, api) {
           'parts',
           'evidence',
         ])
-          stock[k] = d[k] ?? null;
+          if (Object.hasOwn(d, k)) stock[k] = d[k] ?? null;
       } else {
         if (typeof d.name !== 'string' || !d.name.trim()) throw new Error('Missing device name.');
         const id = typeof d.id === 'string' && d.id.trim() ? d.id : 'custom-' + devices.length;
@@ -434,7 +436,7 @@ export function mount(root, api) {
     notes.append(text);
     box.append(notes);
     if (stock) {
-      const a = el('a', 'Manufacturer data');
+      const a = el('a', stock.sourceLabel ?? 'Manufacturer data');
       a.href = stock.source;
       a.target = '_blank';
       a.rel = 'noreferrer';
@@ -674,7 +676,7 @@ export function mount(root, api) {
       list.append(detail);
       if (restore?.dataset.id === device.id) detail.querySelectorAll('input')[tabIndex]?.focus();
     });
-    $('.add').disabled = devices.length >= 24;
+    $('.add').disabled = devices.length >= maxRadios;
     api.status(
       html.disabled
         ? 'Check values'
