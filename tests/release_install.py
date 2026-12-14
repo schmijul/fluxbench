@@ -1,0 +1,74 @@
+"""Check the exact distribution and use the SDK and loopback service outside the source tree."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import venv
+from zipfile import ZipFile
+
+
+def verify(directory, revision):
+    manifest = json.loads((directory / "manifest.json").read_text())
+    assert manifest["format"] == "fluxbench.bundle.v1" and manifest["revision"] == revision
+    wheel = "fluxbench_local-" + manifest["version"] + "-py3-none-any.whl"
+    assert set(manifest["files"]) == {"Fluxbench.html", "Fluxbench-Source.zip", wheel}
+    for name, metadata in manifest["files"].items():
+        payload = (directory / name).read_bytes()
+        assert len(payload) == metadata["bytes"]
+        assert hashlib.sha256(payload).hexdigest() == metadata["sha256"]
+    with ZipFile(directory / "Fluxbench-Source.zip") as archive:
+        assert archive.testzip() is None
+        assert archive.comment.decode() == revision
+    with tempfile.TemporaryDirectory() as work:
+        venv.create(work, with_pip=True)
+        executable = Path(work) / "bin" / "python"
+        env = dict(os.environ)
+        for key in ("PYTHONPATH", "NODE_PATH", "PYTHONHOME"):
+            env.pop(key, None)
+        def run(*command):
+            return subprocess.check_output(command, cwd=work, text=True, timeout=100, env=env)
+        run(executable, "-I", "-m", "pip", "install", "--no-deps", "--no-index", directory / wheel)
+        run(executable, "-I", "-c", SMOKE, manifest["version"])
+        assert "metrics" in json.loads(run(executable.parent / "fluxbench-studio", "ofdm"))
+    print("Passed manifest, source ZIP, clean SDK, CLI and loopback service", revision)
+
+
+SMOKE = """
+from http.client import HTTPConnection
+from pathlib import Path
+import subprocess
+import sys
+from urllib.parse import urlsplit
+import fluxbench as fb
+from fluxbench.runtime import runtime_root
+assert fb.__version__ == sys.argv[1]
+assert Path(sys.prefix) in runtime_root().parents
+assert fb.run_radio(dict(mode="nr-pusch", bandwidth=5, mcs=4, blocks=1, data="Test"))["measurement"]["valid"]
+assert fb.run_ofdm()["metrics"]["bits"] > 0
+assert callable(fb.run_5g_session) and callable(fb.align_independent)
+with subprocess.Popen([Path(sys.executable).parent / "fluxbench-local", "--port", "0"],
+                      stdout=subprocess.PIPE, text=True) as server:
+    try:
+        server.stdout.readline()
+        url = server.stdout.readline().strip()
+        assert urlsplit(url).hostname == "127.0.0.1"
+        client = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=10)
+        client.request("GET", "/studio.html")
+        response = client.getresponse()
+        assert response.status == 200 and b"Fluxbench" in response.read()
+        client.close()
+        assert fb.capabilities(url=url)["engines"]["network"]["available"]
+        assert fb.run_job("network", {}, url=url) == fb.run_network()
+    finally:
+        server.terminate()
+"""
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        sys.exit("Enable assertions for distribution verification.")
+    verify(Path(sys.argv[1]).resolve(), subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=Path(__file__).resolve().parents[1], text=True).strip())

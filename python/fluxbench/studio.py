@@ -1,6 +1,8 @@
 """Local access to the Studio engines. No user-provided code crosses the bridge."""
 from __future__ import annotations
 
+from .runtime import runtime_root
+
 import base64
 import csv
 import hashlib
@@ -23,7 +25,7 @@ Project = Union[Mapping[str, Any], str, os.PathLike[str]]
 
 def _request(action, *, repo_root=None, node="node", timeout=60, **fields):
     _check_rf_run_options(node, timeout)
-    root = Path(repo_root).expanduser().resolve() if repo_root is not None else Path(__file__).resolve().parents[2]
+    root = runtime_root(repo_root)
     script = root / "cli" / ("radio-json.mjs" if action == "radio" else "studio-json.mjs")
     if not script.is_file():
         raise FluxBenchError("Studio checkout not found. Pass repo_root.")

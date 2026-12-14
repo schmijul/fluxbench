@@ -5,6 +5,8 @@ never reads HDL or compiler options from imported Studio projects.
 """
 from __future__ import annotations
 
+from .runtime import runtime_root
+
 import hashlib
 import os
 from pathlib import Path
@@ -47,7 +49,7 @@ class HDLStream:
         self._cadence = _integer("cadence", cadence, 1, 128)
         self._reset = _integer("reset_cycles", reset_cycles, 1, 65_536)
         self._period = (10**12 + clock_hz // 2) // clock_hz
-        root = Path(repo_root).resolve() if repo_root else Path(__file__).resolve().parents[2]
+        root = runtime_root(repo_root)
         self._runner = root / "native/fpga/stream.cpp"
         self._hdl = root / "dist/examples/fir.sv" if trusted_hdl is None else Path(trusted_hdl)
         self._tool = verilator or os.environ.get("FLUXBENCH_VERILATOR", "verilator")

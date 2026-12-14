@@ -1,6 +1,8 @@
 """Local Python API for FluxBench projects and experiments."""
 from __future__ import annotations
 
+from .runtime import runtime_root
+
 import json
 import os
 from pathlib import Path
@@ -10,7 +12,7 @@ from typing import Any, Mapping, Sequence
 
 __all__ = ["FluxBenchError", "run_breadboard", "run_project", "verify_suite",
            "run_digital_project", "run_rf_link", "run_rf_power_project", "run_many"]
-__version__ = "0.1.0"
+__version__ = "0.9.0.dev1"
 _MAX_REQUEST = 65_536
 _MAX_ACTIONS = 256
 _MAX_TIMEOUT = 60.0
@@ -47,7 +49,7 @@ def run_breadboard(
         raise ValueError("actions must contain JSON-serializable values") from exc
     if len(payload.encode("utf-8")) > _MAX_REQUEST:
         raise ValueError("request exceeds 65536 bytes")
-    root = Path(repo_root).expanduser().resolve() if repo_root is not None else Path(__file__).resolve().parents[2]
+    root = runtime_root(repo_root)
     bridge = root / "cli" / "breadboard-json.mjs"
     if not bridge.is_file() or not (root / "dist" / "breadboard" / "experiment.mjs").is_file():
         raise FluxBenchError("FluxBench checkout not found; pass repo_root pointing to the repository")
@@ -92,7 +94,7 @@ def _run_cli(
     """Invoke a local CLI command with an explicit input root and empty output."""
     if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0 < timeout <= 900:
         raise ValueError("timeout must be greater than zero and at most 900 seconds")
-    root = Path(repo_root).expanduser().resolve() if repo_root is not None else Path(__file__).resolve().parents[2]
+    root = runtime_root(repo_root)
     cli = root / "cli" / "fluxbench.mjs"
     if not cli.is_file():
         raise FluxBenchError("FluxBench checkout not found; pass repo_root pointing to the repository")
@@ -217,7 +219,7 @@ def run_digital_project(
         raise ValueError("project and steps must contain JSON-serializable values within size limits") from exc
     if len(payload.encode("utf-8")) > 5_200_000:
         raise ValueError("digital request exceeds 5200000 bytes")
-    root = Path(repo_root).expanduser().resolve() if repo_root is not None else Path(__file__).resolve().parents[2]
+    root = runtime_root(repo_root)
     bridge = root / "cli" / "digital-json.mjs"
     if not bridge.is_file():
         raise FluxBenchError("FluxBench digital bridge not found; pass repo_root pointing to the repository")
@@ -273,7 +275,7 @@ def run_rf_link(
         raise ValueError("options must contain JSON-serializable values") from exc
     if len(payload.encode("utf-8")) > _MAX_REQUEST:
         raise ValueError("request exceeds 65536 bytes")
-    root = Path(repo_root).expanduser().resolve() if repo_root is not None else Path(__file__).resolve().parents[2]
+    root = runtime_root(repo_root)
     bridge = root / "cli" / "rf-link-json.mjs"
     if not bridge.is_file() or not (root / "dist" / "rf-link" / "model.mjs").is_file():
         raise FluxBenchError("FluxBench RF link not found; pass repo_root pointing to the repository")
@@ -392,7 +394,7 @@ def _rf_power_request(
     payload: bytes, *, repo_root: str | os.PathLike[str] | None,
     node: str, timeout: float,
 ) -> Any:
-    root = Path(repo_root).expanduser().resolve() if repo_root is not None else Path(__file__).resolve().parents[2]
+    root = runtime_root(repo_root)
     bridge = root / "cli" / "rf-power-json.mjs"
     if not bridge.is_file() or not (root / "dist" / "data.js").is_file():
         raise FluxBenchError("FluxBench RF power bridge not found; pass repo_root pointing to the repository")

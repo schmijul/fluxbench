@@ -294,7 +294,6 @@ export function mount(root, api) {
   };
   function inputs() {
     const optional = ['noiseFigureDb', 'dynamicRangeDb'];
-    if (optional.some((key) => req[key] != null)) $('.hw-rf').open = true;
     const target = (k) =>
       number(k, req[k], (v) => {
         req[k] = v;
