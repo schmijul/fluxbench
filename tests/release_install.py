@@ -15,6 +15,9 @@ def verify(directory, revision):
     assert manifest["format"] == "fluxbench.bundle.v1" and manifest["revision"] == revision
     wheel = "fluxbench_local-" + manifest["version"] + "-py3-none-any.whl"
     assert set(manifest["files"]) == {"Fluxbench.html", "Fluxbench-Source.zip", wheel}
+    expected = "".join(hashlib.sha256((directory / f).read_bytes()).hexdigest() + "  " + f + "\n"
+                       for f in sorted([*manifest["files"], "manifest.json"]))
+    assert (directory / "SHA256SUMS").read_text() == expected
     for name, metadata in manifest["files"].items():
         payload = (directory / name).read_bytes()
         assert len(payload) == metadata["bytes"]

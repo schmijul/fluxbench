@@ -10,29 +10,23 @@ from blink_bench import VIEWPORTS
 from studio import exercise
 
 
-# HTTPS provides Web Crypto for capture hashes. A non-loopback origin avoids
-# discovery of optional native services. No server or DNS entry is required.
-URL = "https://fluxbench.invalid/Fluxbench.html"
-
-
-def check_build(browser, html, viewport, screenshots, url):
-    # Firefox rejects an intercepted HTTPS navigation before the offline
-    # handler runs. Load the real local file there. Both paths block HTTP(S).
-
+def check_build(browser, viewport, screenshots, url, locale, document):
+    # Load the exact local file, with every HTTP request forbidden.
     unexpected = []
     errors = []
 
     def offline_route(route):
         request = route.request
-        # Switching between the workbench and Studio reloads the same document.
-        if (request.method == "GET" and request.resource_type == "document"
-                and url == URL and urldefrag(request.url).url == URL):
-            route.fulfill(body=html, content_type="text/html; charset=utf-8")
-        else:
-            unexpected.append(f"{request.method} {request.url}")
-            route.abort()
+        # Managed Chromium can prohibit all file: URLs. For local diagnostics
+        # only, fulfill the top-level document in memory without DNS or HTTP.
+        if (document is not None and request.method == "GET" and request.resource_type == "document"
+                and urldefrag(request.url).url == url):
+            route.fulfill(body=document, content_type="text/html; charset=utf-8")
+            return
+        unexpected.append(f"{request.method} {request.url}")
+        route.abort()
 
-    with browser.new_context(viewport=viewport, locale="de-DE", offline=True, service_workers="block") as context:
+    with browser.new_context(viewport=viewport, locale=locale, offline=True, service_workers="block") as context:
         context.route(re.compile(r"^https?://"), offline_route)
         page = context.new_page()
         page.on("pageerror", lambda error: errors.append(str(error)))
@@ -56,15 +50,20 @@ def main():
     parser.add_argument("--browser", choices=["chromium", "firefox"], default="chromium")
     parser.add_argument("--executable")
     parser.add_argument("--screenshots")
+    parser.add_argument("--in-memory", action="store_true", help="Diagnostic mode for managed Chromium")
     args = parser.parse_args()
-    html = args.html.read_bytes()
-    url = args.html.resolve().as_uri() if args.browser == "firefox" else URL
+    url = args.html.resolve().as_uri()
+    document = None
+    if args.in_memory:
+        url = "https://fluxbench.invalid/Fluxbench.html"
+        document = args.html.read_bytes()
     with sync_playwright() as pw:
         browser = getattr(pw, args.browser).launch(executable_path=args.executable)
         try:
-            for viewport in VIEWPORTS:
-                check_build(browser, html, viewport, args.screenshots, url)
-                print("Passed offline", args.browser, viewport, flush=True)
+            for locale in ("en-US", "de-DE"):
+                for viewport in VIEWPORTS:
+                    check_build(browser, viewport, args.screenshots, url, locale, document)
+                    print("Passed offline", "memory" if document else "file", args.browser, locale, viewport, flush=True)
         finally:
             browser.close()
 
