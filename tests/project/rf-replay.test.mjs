@@ -38,3 +38,32 @@ test('malformed replay references fail instead of reverting to the bundled file'
   const unresolved = {...external, txId: 'removed-tx'};
   assert.deepEqual(parseProject(serializeProject({...project, rfReplay: unresolved})).rfReplay, unresolved);
 });
+
+import {generateTones, parsePairs, pairsToSc16, pairsToText, samplesToSc16} from '../../dist/rf-link/iq-source.mjs';
+
+test('typed I/Q survives project export and clips once per pair in SC16', () => {
+  const pairs = parsePairs('0.5, 0\n-1 1\n2; -2');
+  assert.deepEqual(parsePairs(pairsToText(pairs)), pairs);
+  const replay = {source: 'pairs', txId: 'tx', sampleRate: 1e6, pairs};
+  const text = serializeProject({...bundledExample(), rfReplay: replay});
+  assert.deepEqual(parseProject(text).rfReplay, replay);
+  const {bytes, clippedPairs} = pairsToSc16(pairs);
+  assert.equal(clippedPairs, 1);
+  assert.deepEqual([...bytes], [0,64,0,0,0,128,255,127,255,127,0,128]);
+  for (const line of ['0,', '1,2,3', 'NaN,3', '', '0,0\n'.repeat(4097)])
+    assert.throws(() => parsePairs(line));
+  for (const invalid of [[], [[0]], [[0, null]], [[0, 0, 0]]])
+    assert.throws(() => serializeProject({...bundledExample(), rfReplay: {...replay, pairs: invalid}}));
+});
+
+test('generated complex tones retain frequency, level and phase with Nyquist checked at playback', () => {
+  const tones = [{frequencyHz: 250000, amplitudeDbfs: 0, phaseDeg: 90}];
+  const replay = {source: 'tones', txId: 'tx', sampleRate: 1e6, tones, length: 4};
+  const reopened = parseProject(serializeProject({...bundledExample(), rfReplay: replay}));
+  assert.deepEqual(reopened.rfReplay, replay);
+  const {bytes} = samplesToSc16(generateTones(reopened.rfReplay));
+  assert.deepEqual([...bytes], [0,0,255,127,0,128,0,0,0,0,0,128,255,127,0,0]);
+  assert.throws(() => generateTones({...replay, sampleRate: 500000}), /Nyquist/);
+  assert.throws(() => generateTones({...replay, length: 8193}));
+  assert.throws(() => generateTones({...replay, tones: []}));
+});

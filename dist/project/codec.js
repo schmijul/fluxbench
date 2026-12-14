@@ -1,3 +1,4 @@
+import { MAX_PAIRS, MAX_TYPED_PAIRS, MAX_TONES } from '../rf-link/iq-source.mjs';
 import { catalog } from '../data.js';
 import { normalizeComponentName } from '../component-names.js';
 
@@ -188,8 +189,27 @@ function normalRfReplay(value, parts) {
       problem('rfReplay.sha256', 'expected a lowercase SHA-256 digest');
     }
     result.sha256 = replay.sha256;
+  } else if (replay.source === 'pairs') {
+    result.pairs = array(replay.pairs, 'rfReplay.pairs', MAX_TYPED_PAIRS).map((pair, i) => {
+      const path = 'rfReplay.pairs[' + i + ']';
+      if (array(pair, path, 2).length !== 2) problem(path, 'expected an I,Q pair');
+      return pair.map(value => number(value, path));
+    });
+    if (!result.pairs.length) problem('rfReplay.pairs', 'expected at least one pair');
+  } else if (replay.source === 'tones') {
+    result.length = number(replay.length, 'rfReplay.length', 1, MAX_PAIRS, true);
+    result.tones = array(replay.tones, 'rfReplay.tones', MAX_TONES).map((item, i) => {
+      const path = 'rfReplay.tones[' + i + ']';
+      const tone = object(item, path);
+      return {
+        frequencyHz: number(tone.frequencyHz, path + '.frequencyHz'),
+        amplitudeDbfs: number(tone.amplitudeDbfs, path + '.amplitudeDbfs'),
+        phaseDeg: number(tone.phaseDeg, path + '.phaseDeg'),
+      };
+    });
+    if (!result.tones.length) problem('rfReplay.tones', 'expected at least one tone');
   } else if (replay.source !== 'bundled') {
-    problem('rfReplay.source', 'expected "external-sc16" or "bundled"');
+    problem('rfReplay.source', 'expected external-sc16, bundled, pairs or tones');
   }
   return result;
 }
