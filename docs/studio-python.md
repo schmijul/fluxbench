@@ -18,6 +18,8 @@ before the command or use `repo_root=` in Python. The repository provides the
 JS models. Install NumPy separately or use the package's `arrays` extra for
 NumPy files and array experiments.
 
+For your own Python modem and I/Q arrays, see [RF World](world.md). It runs independently of the Node-based Studio bridge and uses `python -m pip install './python[world]'` to install NumPy. For replaying a local SC16 file in the browser Workbench, see [Getting started](getting-started.md#replay-a-uhd-style-iq-file).
+
 ## Replay a project
 
 Use a Studio v2 or v1 export with the corresponding tool settings saved, or use a

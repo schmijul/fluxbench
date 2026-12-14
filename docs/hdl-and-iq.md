@@ -2,6 +2,8 @@
 
 Start the local FPGA server as described in [Getting started](getting-started.md). Use HDL you trust. Verilator builds and runs generated code on the computer that hosts the loopback server.
 
+![Loading the FIR example in FPGA Studio, running the HDL with Verilator and probing the output in the Workbench](screenshots/fpga-demo.gif)
+
 ## Wire the circuit
 
 1. Add an **FPGA Development Board**, an **I/Q Source** and a **Signal Monitor**.
@@ -41,7 +43,7 @@ The time plots show signed sample values by simulation cycle. Invalid cycles app
 
 The bundled FIR also compares each lane against an independent numerical convolution with coefficients `[1, 4, 6, 4, 1] / 16`. On failure the check shows the first differing cycle and expected and observed values.
 
-![FIR comparison with captured GPIO, time-domain samples, and two-sided spectra](screenshots/fpga-fir-results.png)
+![FIR reference comparison with 256 matching samples, input waveform and spectrum](screenshots/fpga-fir-results.png)
 
 | Symptom | Check |
 | --- | --- |

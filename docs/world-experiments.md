@@ -37,6 +37,10 @@ if results.failures:
 
 Open the HTML file locally to compare BER and PER by radio and channel, plot BER versus SNR, and inspect the failing packets. The dashboard embeds the result and runs offline. JSON includes aggregate counts, intervals and a record for each packet, with a seed and an error message when a callback fails.
 
+The [QPSK reference experiment](../examples/python/rf_world.py) uses a separate 96-point grid. Its dashboard below shows the effect of SNR on packet reception for a simple receiver without carrier recovery. Select a radio and channel to isolate the curves for its two clock offsets.
+
+![The QPSK example dashboard showing 1,152 packets, a BER plot and per-condition measurements](screenshots/rf-world-sweep.png)
+
 The transmitter receives a 1-D NumPy array of binary values and may generate any number of IQ samples. The receiver receives complex IQ with the same sample count and should return a 1-D array with one binary decision per transmitted bit. Implement synchronization and equalization in your receiver if your waveform requires them. The default callbacks are one sample per bit with hard-decision BPSK.
 
 Each grid point uses a fresh pair of radios of the selected model for each trial, with the selected clock offset on the receiver relative to the transmitter. The experiment defaults to a 2 MS/s sample rate at 915 MHz. Receiver gain compensates for the difference between the TX and RX full-scale power references. The `gain` constructor argument adds RX gain in dB relative to that reference. With fading channels, the channel SNR is relative to the average faded signal power in the block. Rayleigh and Rician use flat block fading with the default channel settings. Receiver noise, clock offsets and front-end effects can change the SNR at the demodulator.

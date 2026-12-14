@@ -13,6 +13,10 @@ python examples/python/rf_world.py --out rf-results
 
 Open `rf-results/inspector.html` to follow the signal through a B210, a fading channel and a B205mini. Select **RX input** to see received power before gain and **RX output** for digital levels. Open `sweep.html` to compare error rates and clipping across 96 conditions. The [example modem](../examples/python/rf_world.py) uses a simple rectangular QPSK pulse, fixed sample alignment and no equalizer. Its errors at low SNR and under rotation illustrate where that particular receiver fails. The sweep uses independent packet trials and different channels from the single-link demo.
 
+![QPSK transmitter and receiver traces in the interactive RF World Inspector](screenshots/rf-world-inspector.gif)
+
+[Inspect a live run](world-view.md#watch-an-active-python-simulation) · [Watch the product tour](videos/fluxbench-product-demo-en.mp4)
+
 ## Connect your own modem
 
 ```python

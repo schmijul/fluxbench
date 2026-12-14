@@ -1,6 +1,6 @@
 # FluxBench Python API
 
-For external modems and simulators use [RF World](world.md). Install `./python[world]` for NumPy-based virtual SDRs, propagation, a live inspector and repeatable packet trials. [Ubuntu instructions](ubuntu.md)
+For external modems and simulators use [RF World](world.md). Run `python -m pip install './python[world]'` for NumPy-based virtual SDRs, propagation, a live inspector and repeatable packet trials. Send your own complex I/Q arrays with `tx.send(iq)` and receive samples with `rx.receive(count)`. [Ubuntu instructions](ubuntu.md)
 
 ## Workbench bridge
 

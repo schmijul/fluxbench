@@ -1,73 +1,92 @@
 # FluxBench
 
-**Debug a circuit before you have the hardware.**
+**Test a Python modem, trace an RF signal or debug a circuit before you connect hardware.**
 
-Your sketch is running, but the LED stays dark. Is it the code or the wiring? In FluxBench, check D13, fix the missing ground, and see the LED follow the signal. The browser workbench gives you the same loop for other experiments: **wire it, run it, probe the point you care about.**
+Send your own complex I/Q samples through virtual radios and a propagation model. Inspect the waveform at each stage, then replay a failed packet with the same random seed. The browser Workbench also lets you wire circuits, probe GPIO and check an FPGA design against a reference.
 
-[Run your first experiment](#run-your-first-experiment) · [Explore RF and FPGA](#choose-an-experiment) · [Run UHD without a radio](native/usrp/README.md#use-real-uhd-in-the-local-workbench) · [Python API](docs/python-api.md)
+[RF World for Python](docs/world.md) · [Browser quickstart](#run-your-first-experiment) · [Product video (46 s, MP4)](docs/videos/fluxbench-product-demo-en.mp4) · [Documentation](docs/README.md)
 
-<img src="docs/screenshots/workbench-blink-diagnosis.gif" alt="FluxBench Workbench: D13 is HIGH while the LED is off, then reconnecting ground makes the LED follow D13." width="800">
+<img src="docs/screenshots/rf-world-inspector.gif" alt="RF World Inspector comparing the QPSK transmitter input, Rician path and receiver output, then moving through the capture timeline." width="800">
+
+*One simulated B210 → B205mini link. Watch the four QPSK points spread out as the signal passes through the channel and receiver.*
 
 ## Test your Python modem in RF World
 
-Send your own complex samples between virtual SDRs, replay a fading channel and compare packet errors across radio profiles. Start with the [QPSK example](examples/python/rf_world.py) in a Python virtual environment.
+From the repository root, create a Python 3.9+ environment and run the [QPSK example](examples/python/rf_world.py). It needs NumPy and runs without Node.js, SDR drivers or hardware.
 
 ```sh
+python3 -m venv .venv
+. .venv/bin/activate
 python -m pip install -e './python[world]'
 python examples/python/rf_world.py --out rf-results
 ```
 
-Open `rf-results/inspector.html` to inspect the signal before and after each stage. Open `rf-results/sweep.html` to compare BER, PER, EVM and clipping. The demo runs entirely in Python with NumPy. The radio profiles use behavioral assumptions. [RF World guide](docs/world.md) · [Ubuntu setup](docs/ubuntu.md) · [Compare with hardware](docs/world-validation.md)
+Open **`rf-results/inspector.html`** to compare samples at the transmitter, channel and receiver. Open **`rf-results/sweep.html`** to explore 1,152 packet trials across four radio profiles, two channels, six SNR values and two clock offsets. Filter by radio and channel to see how bit errors, packet errors, EVM and clipping change together.
 
-## Try the OFDM lab
+To use your own modem, keep the encoder and decoder in your process and pass the waveform through a World.
 
-Choose **Signal → Project → Load 915 MHz filter example**. Under **Experiments → Use Lab wiring**, run through the receiver. Pin the run, double the sample rate and repeat. The outer bins move beyond the filter passband. [Follow the experiment](docs/studio.md) or [use the Python SDK](docs/studio-python.md).
+```python
+import fluxbench as fb
 
-**Schematic** opens the [circuit editor](docs/spice.md). Use **Tools** or **Ctrl/Cmd K** to search for [wireless frames](docs/radio.md), [MIMO](docs/arrays.md), [signal flow](docs/flow.md), [instruments](docs/instruments.md), [RF networks](docs/network.md) and [SDR comparison](docs/measurement.md). Use **Project → Export studio project** to keep the wiring and tool settings. **Live review** lets a colleague compare [one tool at a time](docs/review.md).
+def through_radio(iq):
+    world = fb.World(seed=42)
+    tx = world.add_radio("b210", frequency=2.4e9, sample_rate=10e6, gain=20)
+    rx = world.add_radio("b205mini", frequency=2.4e9, sample_rate=10e6, gain=34)
+    world.connect(tx, rx, fb.channels.Rician(
+        k_factor_db=9, path_loss_db=85, doppler_hz=120, delay_spread=200e-9,
+    ))
+    tx.send(iq)
+    return rx.receive(len(iq))
+```
+
+The example reads one block. Read extra samples if you need the delayed tail. For simultaneous senders, queue their bursts before reading the interval. Use `world.fork()` to branch from the same clock, filter and random-generator state.
+
+[Ubuntu setup](docs/ubuntu.md) · [Virtual SDR profiles](docs/world-devices.md) · [Channel models](docs/world-channels.md) · [Live inspector](docs/world-view.md) · [Experiment sweeps](docs/world-experiments.md)
 
 ## Run your first experiment
 
-From the repository root, serve the workbench with Python 3:
+Serve the browser Workbench from the repository root.
 
 ```sh
 python3 -m http.server 8000 --directory dist
 ```
 
-Open [localhost:8000](http://localhost:8000), then:
+Open [localhost:8000](http://localhost:8000) and try the Arduino Blink diagnosis.
 
 1. Choose **Project → Load Arduino Blink**.
-2. Select **Start simulation → Probe D13**. The pin toggles; the LED stays dark.
-3. Choose **Connect GND to LED K**, then start again. The LED now follows D13.
+2. Select **Start simulation → Probe D13**. The pin toggles while the LED stays dark.
+3. Choose **Connect GND to LED K** and restart the simulation. The LED now follows D13.
 
-No account, cloud service, or physical board is required. [Build your own button-and-LED circuit](docs/getting-started.md#build-a-button-and-led-circuit) or try the guided **Breadboard** tab to see what happens when you move a ground jumper across a split rail.
+<img src="docs/screenshots/workbench-blink-diagnosis.gif" alt="Probing D13 while the LED is dark, reconnecting ground and seeing the LED blink." width="800">
+
+**Project → Export project** saves the wiring and settings. The menu also exports a wiring SVG and cable CSV. [Build a button and LED circuit](docs/getting-started.md#build-a-button-and-led-circuit) or try the guided **Breadboard** tab.
 
 ## Choose an experiment
 
-| What do you want to test? | Start here |
+| Question | Experiment |
 | --- | --- |
-| **Is it my sketch or my wiring?** | [Arduino Blink](docs/getting-started.md#run-the-arduino-blink-bench). Probe a digital pin, make one change, and rerun. |
-| **Where am I losing RF power?** | [Directional free-space link](docs/free-space-link.md). Rotate the receive antenna or adjust a cable's loss and see the modeled RX reading change. |
-| **Why did the packet or ACK fail?** | [RF Link](docs/getting-started.md#send-a-packet-in-rf-link). Try a weak signal, carrier offset, or a failure on the return path. |
-| **Can I test a UHD program without a USRP?** | [Local UHD Workbench](native/usrp/README.md#use-real-uhd-in-the-local-workbench). Run unchanged Ettus TX/RX examples through your virtual filter, or [test your own trusted C++ clients](native/usrp/README.md#run-trusted-local-uhd-source-through-a-saved-circuit) against the exported circuit. Requires the local Linux runtime. |
-| **Does my HDL produce the samples I expect?** | [FPGA FIR demo](docs/hdl-and-iq.md). Use the local Verilator runner to compare the HDL output against the numerical reference. |
+| Where does my receiver start losing packets? | [Sweep radio, channel, SNR and clock offset](docs/world-experiments.md) and replay a failing packet. |
+| Can I model a moving receiver? | [Supply timestamped 3D positions](docs/world-mobility.md) to model delay, Doppler and ground reflection. |
+| How closely does a model match a recording? | [Compare aligned I/Q captures](docs/world-validation.md) for gain, carrier offset, EVM and clipping. |
+| Can I send I/Q through my own circuit? | [Use a saved Workbench RF project as a Python channel](docs/world-endpoints.md#workbench-rf-projects-as-channels) or [probe a cable in the browser](docs/getting-started.md#probe-a-waveform-and-spectrum-on-the-workbench). |
+| Why did the packet or ACK fail? | [RF Link](docs/getting-started.md#send-a-packet-in-rf-link) separates carrier offset, weak signal and return-path loss. |
+| Can I test a UHD program without a USRP? | [Local UHD Workbench](native/usrp/README.md#use-real-uhd-in-the-local-workbench) runs Ettus TX/RX examples and [trusted local C++ clients](native/usrp/README.md#run-trusted-local-uhd-source-through-a-saved-circuit) against a virtual circuit. |
+| Does my HDL produce the samples I expect? | [Run the FIR demo with Verilator](docs/getting-started.md#run-the-fpga-fir-demo) and compare the output to the numerical reference. |
 
-<img src="docs/screenshots/workbench-directional-link.png" alt="FluxBench Workbench showing TX and RX radios, two cables, a direct air path, and the simulated receiver power." width="800">
+### Try the OFDM lab
 
-*One RF chain, two separate losses: change the modeled antenna alignment without changing the cables.*
+Choose **Signal → Project → Load 915 MHz filter example**. Under **Experiments → Use Lab wiring**, run through the receiver. Pin the run, double the sample rate and repeat. The outer bins move beyond the filter passband. [Follow the experiment](docs/studio.md) or [use the Studio Python SDK](docs/studio-python.md).
 
-## Save an experiment, not just a screenshot
+### Trace an RF power budget
 
-**Project → Export project** saves the wiring and settings so someone else can reopen the same experiment. The menu also exports a wiring SVG and cable CSV.
+<img src="docs/screenshots/workbench-directional-link.png" alt="Directional link at 915 MHz with two radios, two cables and a simulated receiver reading at 10 m." width="800">
 
-The local [Python API](docs/python-api.md) can rerun supported digital projects and evaluate Workbench RF power budgets using the same logic as the browser. For example, [open the directional link](dist/examples/free-space-link.fluxbench.json) in the Workbench, then pass that same file to `run_rf_power_project` to repeat the power calculation in a script.
-
-<!-- README media: actual Workbench runs from the main tree at 1481e808. -->
+In the [directional link](docs/free-space-link.md), double the separation from 10 m to 20 m. The modeled receiver loses about 6 dB. Turn the receiving antenna away to lose another 25 dB. Pass [the same project](dist/examples/free-space-link.fluxbench.json) to [`run_rf_power_project`](docs/python-api.md#solve-a-workbench-rf-power-budget) to repeat the calculation in a script.
 
 ## Know what you're measuring
 
-- **Arduino and GPIO:** the browser runs a supported sketch subset. Probes report digital logic, not voltage, current, or resistor sizing.
-- **Workbench RF:** estimates carrier power in dBm using the configured cables, components, and direct free-space paths. **RF Link** is a separate sampled experiment; its UHD file option replays SC16 I/Q, without running UHD or transmitting.
-- **Local UHD:** runs real host programs against bounded virtual TX/RX streams. It does not emulate USRP firmware, USB or over-the-air behavior, and is not included in the static browser demo.
-- **FPGA:** the [local HDL runner](docs/hdl-and-iq.md) needs Node.js, Verilator, and a C++ toolchain. It verifies HDL at the modeled ports, not a physical board's timing or vendor IP.
+- **RF World** uses behavioral front ends with configurable assumptions. Compare against independent measurements before drawing conclusions about a particular radio. The models omit USB and firmware timing.
+- **Browser Workbench** reports digital logic, carrier power in dBm and sampled I/Q levels in dBFS. The GPIO preview does not calculate LED current or resistor sizing.
+- **Local integrations** require their respective tools. The [Workbench Python bridge](docs/python-api.md) uses Node.js 22+. The [HDL runner](docs/hdl-and-iq.md) also needs Verilator, GNU Make and a C++ compiler. The local UHD simulator exercises host streams. [Physical UHD and SoapySDR endpoints](docs/world-endpoints.md) require drivers and explicit opt-in for transmission.
 
-[Documentation](docs/README.md) · [UHD file workflow](docs/getting-started.md#replay-a-uhd-style-iq-file) · [Verification and CI](docs/verification.md) · [Roadmap](docs/roadmap.md)
+[Documentation](docs/README.md) · [Verification and CI](docs/verification.md) · [Roadmap](docs/roadmap.md)

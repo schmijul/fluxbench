@@ -1,5 +1,9 @@
 # Getting started with Fluxbench
 
+## Use your own Python I/Q
+
+[RF World](world.md) connects your own modem's complex NumPy samples to virtual radios and propagation models. Install it in a virtual environment with `python -m pip install './python[world]'`; see the [Ubuntu setup](ubuntu.md) and [reference experiment](world.md#run-the-reference-experiment). RF World runs locally without Node.js or radio hardware.
+
 ## Open the workbench
 
 Clone or download the repository. Run this command from its root and open <http://localhost:8000>.
@@ -11,6 +15,10 @@ python3 -m http.server 8000 --directory dist
 A fresh browser session opens an **Untitled bench**. A previously saved project on the same origin is restored instead. Open **Components** and add a part. The workbench starts in **Top view**; switch to **3D perspective** from the view menu if you prefer. Click an existing part to inspect its settings. To add a connection, choose **Connect cable**, then click its source and destination pins. Open **Signals & connections → Connections** to inspect or remove wires. **Save** stores the circuit in the current browser and origin.
 
 ## Build a button and LED circuit
+
+Choose **Project → Load Button and LED** to run the wired example, or follow the steps below to build it yourself.
+
+![Opening the button and LED example, starting the simulation and inspecting Bench tools](screenshots/virtual-bench-demo.gif)
 
 1. On the blank bench, add **Arduino Uno**, **Push Button** and **LED** using **Components**.
 2. In **Bench Tools**, connect button OUT → Uno D2, Uno D13 → LED A, and Uno GND → LED K. The pin selectors validate each connection.
@@ -31,6 +39,12 @@ void loop() {
 5. Use **Project → Export project** to download the circuit and sketch, and **Open project** to restore them in another browser.
 
 This is a digital logic model, not an electrical simulation: it does not calculate voltage, current, resistance or real button wiring.
+
+### Measure a digital wire
+
+While the simulation runs, click a wire or choose a measurement target in **Bench tools**. In the diagnostic below, D13 drives one wire HIGH and D12 leaves the other undriven. The two wires have different logic states even though they start on the same board.
+
+![Measuring a driven HIGH wire and an undriven wire on an Arduino Uno](screenshots/arduino-tap-to-measure.gif)
 
 ## Run the Arduino Blink bench
 
@@ -65,9 +79,15 @@ An RF connection starts with 0 dB loss. Choose **Add cable model** on the probe 
 
 **Pause** to hold a sample window. Switch between **Time** and **Spectrum** to inspect the same samples. Tap another cable to compare the same sample indices on the other side of a filter. **FFT settings** controls the window size and window function; changing the size changes the sample window for both views. The frequency axis is relative to the modeled carrier. In the bundled example, the first cable is 7 m at 1 dB/m, so moving from its beginning to its end drops the I/Q level by 7 dB. The filter attenuates the 220 kHz tone relative to the 20 kHz tone.
 
-The Workbench consumes a finite little-endian SC16 file (up to 8,192 I/Q pairs) in simulated time. Use **I/Q source** to load a different file and set its sample rate. The view advances slowly enough to inspect; it does not represent live physical RF or run UHD code. This sampled model supports a single unbranched path from the selected TX through supported cables, filters and amplifiers. It uses uniform cable attenuation and does not model cable delay, propagation, splitters, reflections, or measured hardware response. Sampled values are in dBFS, separate from the Workbench's carrier-power estimates in dBm.
+Under **I/Q source**, select a virtual transmitter and sample rate. You can load a recording, paste normalized I,Q pairs or generate tones.
 
-For a local SC16 source, **Save** and **Export project** record the selected transmitter, sample rate, and SHA-256 fingerprint, not the file bytes or name. Keep the original file. After reopening, select it again under **I/Q source**; the file can be renamed, but different contents cannot resume that replay. Then choose **Start I/Q**. If you no longer have the original, choose **Use bundled SC16** before attaching a replacement. Matching the fingerprint requires HTTPS or localhost. This does not affect the separate stock UHD run, which supplies its own I/Q.
+- **Files** support SC16, CI16, CF32, NumPy, CSV and SigMF. Select both files of a SigMF pair. The limit is 8,192 complex samples.
+- **Typed pairs** accept up to 4,096 lines. Separate I and Q with a comma, semicolon or whitespace.
+- **Generated tones** combine up to eight frequencies. Set level in dBFS, phase in degrees and length in samples. Each frequency must fall strictly inside the Nyquist interval.
+
+The Workbench converts the selected samples to signed little-endian SC16 and reports clipping outside ±1. The finite replay runs in simulated time. This sampled model supports a single unbranched path from the selected TX through supported cables, filters and amplifiers. It uses uniform cable attenuation and does not model cable delay, propagation, splitters, reflections, or measured hardware response. Sampled values are in dBFS, separate from the Workbench's carrier-power estimates in dBm.
+
+**Save** and **Export project** include typed pairs and tone settings directly. For local files they store the selected transmitter, sample rate and SHA-256 fingerprint. The file bytes and name stay on your machine. Keep the original file. After reopening, select it again under **I/Q source**; the file can be renamed, but different contents cannot resume that replay. Then choose **Start I/Q**. If you no longer have the original, choose **Use bundled SC16** before attaching a replacement. Matching the fingerprint requires HTTPS or localhost. This does not affect the separate stock UHD run, which supplies its own I/Q.
 
 ## Run the RF control demo
 
@@ -94,7 +114,7 @@ npm start
 4. Inspect the spectra below the results. At the demo clock of 1 MHz, the filter preserves the tone near 31.25 kHz and attenuates the tone at 375 kHz.
 5. Under **Inspect captured cycle**, select a cycle and click **Apply cycle to workbench**. Return to **3D Workbench** to see the captured GPIO output reflected in the LED.
 
-![The routed FPGA FIR demo with two I/Q cables and GPIO connections](screenshots/fpga-workbench.png)
+![Probing the FIR output wire between the FPGA and the Signal Monitor](screenshots/fpga-workbench.png)
 
 The browser-only server supports editing, wiring and previewing the existing GPIO/RF models. Use the URL from `npm start` for HDL compilation. If both servers are running, each origin has its own browser save.
 
