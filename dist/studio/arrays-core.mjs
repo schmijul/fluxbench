@@ -1,11 +1,20 @@
 import { simulate, defaults as ofdm } from './ofdm.mjs';
-import { fftRadix2 } from '../fpga/iq.js';
+import { bins, emit, receiver, transmit } from './arrays-waveform.mjs';
 
 export const defaults = Object.freeze({
   mode: 'mimo',
   snr: 24,
   noiseSeed: 1,
   equalizer: 'mmse',
+  channelSource: 'known',
+  echoDelay: 0,
+  echoDb: -12,
+  doppler: 0,
+  phaseNoise: 0,
+  iqGain: 0,
+  iqPhase: 0,
+  sfo: 0,
+  backoff: 0,
   aRe: 1,
   aIm: 0,
   bRe: 0.45,
@@ -96,74 +105,155 @@ function recover(config, input) {
     evm: metrics.evm,
     bits: metrics.bits,
     errors: metrics.errors,
+    blocks: config.symbols,
+    failedBlocks: Math.round(metrics.per * config.symbols),
+    bler: metrics.per,
     points: constellation.slice(0, 2500),
   };
 }
 function mimo(c, configs, first, std, variance) {
   if (!['zf', 'mmse'].includes(c.equalizer)) throw Error('Choose ZF or MMSE.');
-  const { fft: n, cp } = configs[0];
+  if (!['known', 'estimated'].includes(c.channelSource)) throw Error('Choose known or estimated channel.');
+  const { fft: n, cp, sampleRate, symbols } = configs[0];
+  const stride = n + cp;
   check(c.delay, 0, cp, 'Cross-path delay in samples', true);
+  check(c.echoDelay, 0, cp - c.delay, 'Extra echo delay in samples', true);
+  check(c.echoDb, -80, 0, 'Echo level');
+  check(c.doppler, 0, Math.min(1e6, sampleRate / 2), 'Doppler');
+  check(c.phaseNoise, 0, 20, 'Phase noise');
+  check(c.sfo, -1000, 1000, 'Sample-clock error');
+  check(c.iqGain, -20, 20, 'Q gain');
+  check(c.iqPhase, -90, 90, 'Q phase error');
+  check(c.backoff, 0, 60, 'PA back-off');
   const h = ['a', 'b', 'c', 'd'].map((name) =>
     ['Re', 'Im'].map((k) => check(c[name + k], -10, 10, 'Path amplitude')),
   );
-  const [a, b, x, d] = h;
-  const active = new Set([...first.carriers, ...first.pilots].map((i) => (i + n) % n));
-  // Delaying both off-diagonal paths creates a different 2x2 inverse per
-  // occupied tone. The prefix protects the useful samples within each block.
+  const active = [...first.carriers, ...first.pilots];
+  const widthBins = Math.max(...active) * 2 + 1;
   const lambda = c.equalizer === 'zf' ? 0 : variance;
-  let condition = 1;
-  const filters = range(n).map((k) => {
-    if (!active.has(k)) return null;
-    const t = (-tau * k * c.delay) / n,
-      z = [Math.cos(t), Math.sin(t)];
-    const result = weights([a, mul(b, z), mul(x, z), d], lambda);
-    condition = Math.max(condition, result.condition);
-    return result.w;
+  const size = first.tx.length;
+  const tx = [first.tx, simulate(configs[1]).tx];
+  // Time-orthogonal, full-band pilot symbols. The channel estimator sees
+  // only the two received training slots and the clean training sequence.
+  const [pilotRe, pilotIm] = bins(tx[0], stride + cp, n);
+  tx[0].copyWithin(0, 2 * stride, 4 * stride);
+  tx[0].fill(0, 2 * stride, 4 * stride);
+  tx[1].fill(0, 0, 2 * stride);
+  const echo = c.echoDelay ? 10 ** (c.echoDb / 20) : 0;
+  const inputs = range(2).map(() => new Float64Array(size));
+  const spectra = tx.map((samples, col) => {
+    const { out, spectrum } = transmit(samples, configs[col], widthBins, c.backoff);
+    for (let row = 0; row < 2; row++) {
+      const path = h[2 * row + col],
+        lag = row === col ? 0 : c.delay;
+      for (let t = lag; t < size / 2; t++) {
+        const s = 2 * (t - lag),
+          p = s - 2 * c.echoDelay;
+        const x = out[s] + echo * (out[p] ?? 0),
+          y = out[s + 1] + echo * (out[p + 1] ?? 0);
+        const angle = ((col ? -1 : 1) * tau * c.doppler * t) / sampleRate;
+        const a = path[0] * Math.cos(angle) - path[1] * Math.sin(angle);
+        const b = path[0] * Math.sin(angle) + path[1] * Math.cos(angle);
+        inputs[row][2 * t] += a * x - b * y;
+        inputs[row][2 * t + 1] += a * y + b * x;
+      }
+    }
+    return spectrum;
   });
-  const tx = [first.tx, simulate(configs[1]).tx],
-    size = first.tx.length;
   const noise = noisy(2 * size, std, c.noiseSeed);
-  const y = [noise.subarray(0, size), noise.subarray(size)];
-  for (let i = 0; i < 2; i++)
-    for (let j = 0; j < 2; j++) mix(y[i], tx[j], h[2 * i + j], i === j ? 0 : c.delay);
-  const recovered = range(2).map(() => new Float32Array(size));
-  const [re, im] = range(2).map(() => range(2).map(() => new Float64Array(n)));
-  for (let start = 0; start < size / 2; start += n + cp) {
-    for (let i = 0; i < 2; i++) {
-      for (let k = 0; k < n; k++) {
-        re[i][k] = y[i][2 * (start + cp + k)];
-        im[i][k] = y[i][2 * (start + cp + k) + 1];
+  const phaseSteps = noisy(size / 2, (tau * c.phaseNoise) / 360, c.noiseSeed ^ 0x7d0249ab);
+  const { output, phase, analytic } = receiver(inputs, c, phaseSteps, [
+    noise.subarray(0, size),
+    noise.subarray(size),
+  ]);
+  const pilots = output.map((rx) => [bins(rx, cp, n), bins(rx, stride + cp, n)]);
+  const rotation = (angle) => [Math.cos(angle), Math.sin(angle)];
+  const index = (k) => (k + n) % n;
+  const training = active.map((k) => {
+    const f = index(k);
+    const p = [pilotRe[f], pilotIm[f]];
+    const inv = scale(conj(p), 1 / norm(p));
+    const estimate = pilots.flat().map(([re, im]) => mul([re[f], im[f]], inv));
+    const freq = (-tau * k) / n;
+    const secondary = add([1, 0], scale(rotation(freq * c.echoDelay), echo));
+    const transfer = h.map((z, i) =>
+      mul(mul(z, secondary), rotation(i === 1 || i === 2 ? freq * c.delay : 0)),
+    );
+    return { f, k, estimate, transfer, ls: weights(estimate, lambda) };
+  });
+  const recovered = () => range(2).map(() => new Float32Array(size));
+  const known = recovered(),
+    estimated = recovered();
+  let condition = 1,
+    estimatedCondition = 1,
+    power = 0,
+    error = 0;
+  for (let s = 0; s < symbols; s++) {
+    const start = (s + 2) * stride,
+      time = start + cp + (n - 1) / 2;
+    const spectra = output.map((rx) => bins(rx, start + cp, n));
+    const dst = range(2).map(() => range(2).map(() => [new Float64Array(n), new Float64Array(n)]));
+    for (const { f, k, estimate, transfer, ls } of training) {
+      // Diagonal-in-frequency reference at each symbol's centre. Residual
+      // ICI, PA distortion and I/Q images remain in both observations.
+      const offset = time * c.sfo * 1e-6;
+      const common = mul(analytic, rotation(phase(time) + (tau * k * offset) / n));
+      const doppler = (tau * c.doppler * (time + offset)) / sampleRate;
+      const actual = transfer.map((z, i) => mul(mul(z, common), rotation(i % 2 ? -doppler : doppler)));
+      const oracle = weights(actual, lambda);
+      condition = Math.max(condition, oracle.condition);
+      estimatedCondition = Math.max(estimatedCondition, ls.condition);
+      for (let i = 0; i < 4; i++) {
+        error += norm(add(estimate[i], scale(actual[i], -1)));
+        power += norm(actual[i]);
       }
-      fftRadix2(re[i], im[i]);
+      const [u, v] = spectra.map(([re, im]) => [re[f], im[f]]);
+      for (let d = 0; d < 2; d++) {
+        const w = d ? ls.w : oracle.w;
+        for (let i = 0; i < 2; i++) {
+          const [real, imag] = add(mul(w[2 * i], u), mul(w[2 * i + 1], v));
+          dst[d][i][0][f] = real;
+          dst[d][i][1][f] = imag;
+        }
+      }
     }
-    for (let k = 0; k < n; k++) {
-      const w = filters[k];
-      const u = [re[0][k], im[0][k]],
-        v = [re[1][k], im[1][k]];
-      for (let i = 0; i < 2; i++) {
-        const z = w ? add(mul(w[2 * i], u), mul(w[2 * i + 1], v)) : [0, 0];
-        re[i][k] = z[0];
-        im[i][k] = z[1];
-      }
-    }
     for (let i = 0; i < 2; i++) {
-      fftRadix2(re[i], im[i], true);
-      for (let k = 0; k < n + cp; k++) {
-        const bin = (k + n - cp) % n;
-        recovered[i][2 * (start + k)] = re[i][bin];
-        recovered[i][2 * (start + k) + 1] = im[i][bin];
-      }
+      emit(known[i], start, cp, ...dst[0][i]);
+      emit(estimated[i], start, cp, ...dst[1][i]);
     }
   }
-  const streams = configs.map((cfg, i) => recover(cfg, recovered[i]));
-  const bits = streams[0].bits + streams[1].bits,
-    errors = streams[0].errors + streams[1].errors;
+  function summarize(rx, worst) {
+    const streams = configs.map((cfg, i) => recover(cfg, rx[i]));
+    const bits = streams[0].bits + streams[1].bits,
+      errors = streams[0].errors + streams[1].errors;
+    const failedBlocks = streams[0].failedBlocks + streams[1].failedBlocks;
+    return {
+      streams,
+      bits,
+      errors,
+      ber: errors / bits,
+      condition: Number.isFinite(worst) ? worst : null,
+      blocks: 2 * symbols,
+      failedBlocks,
+      bler: failedBlocks / (2 * symbols),
+      meanEvm: (streams[0].evm + streams[1].evm) / 2,
+    };
+  }
+  const reference = summarize(known, condition),
+    fitted = summarize(estimated, estimatedCondition);
+  const selected = c.channelSource === 'estimated' ? fitted : reference;
+  const summary = ({ streams, ...totals }) => totals;
   return {
-    streams,
-    bits,
-    errors,
-    ber: errors / bits,
-    condition: Number.isFinite(condition) ? condition : null,
+    ...selected,
+    spectra,
+    comparison: {
+      known: summary(reference),
+      estimated: summary(fitted),
+      normalizedErrorDb: power ? db(error / power) : null,
+      trainingSymbols: 2,
+      activeBins: active.length,
+      noiseSeed: c.noiseSeed,
+    },
   };
 }
 

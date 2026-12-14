@@ -105,3 +105,60 @@ test('Waveform and aperture limits reject impossible inputs and preserve coding 
   assert.throws(() => runArrays({ mode: 'beam', interference: 'false' }), /interferer/);
   assert.throws(() => steeringVector(4, 0.5, 91), /Angle/);
 });
+
+test('Time-orthogonal pilots recover all four complex paths and a common secondary echo', () => {
+  const cfg = {
+    snr: 110,
+    delay: 7,
+    echoDelay: 9,
+    echoDb: -10,
+    channelSource: 'estimated',
+    aRe: 0.1,
+    aIm: 1.1,
+    dRe: -0.5,
+    dIm: -0.9,
+    bIm: 0.3,
+    cRe: 0.15,
+  };
+  const result = runArrays(cfg, signal);
+  assert.equal(result.errors, 0);
+  assert.equal(result.blocks, 2 * signal.symbols);
+  assert.equal(result.bler, 0);
+  assert.ok(result.meanEvm < 0.001);
+  assert.ok(result.comparison.normalizedErrorDb < -100);
+  assert.equal(result.comparison.trainingSymbols, 2);
+  assert.throws(() => runArrays({ ...cfg, delay: 8 }, signal), /echo delay/);
+  assert.throws(() => runArrays({ ...cfg, channelSource: 'bad' }, signal), /estimated channel/);
+});
+
+test('Switching channel knowledge selects one of two decodes of the same observations', () => {
+  const cfg = { ...uncoupled, snr: 46, phaseNoise: 0.1, doppler: 4200, iqGain: 0.5, iqPhase: -1, sfo: 25 };
+  const known = runArrays(cfg, signal);
+  const fitted = runArrays({ ...cfg, channelSource: 'estimated' }, signal);
+  assert.deepEqual(known.comparison, fitted.comparison);
+  assert.deepEqual(known.spectra, fitted.spectra);
+  assert.equal(fitted.comparison.estimated.meanEvm, fitted.meanEvm);
+  assert.equal(known.comparison.known.ber, known.ber);
+  assert.ok(fitted.meanEvm > known.meanEvm * 2);
+  assert.ok(fitted.bler > known.bler);
+  assert.equal(fitted.bler, fitted.failedBlocks / fitted.blocks);
+  for (const key of ['phaseNoise', 'doppler', 'iqGain', 'iqPhase', 'sfo']) {
+    assert.notEqual(runArrays({ ...cfg, [key]: 0 }, signal).meanEvm, known.meanEvm);
+  }
+});
+
+test('PA compression lowers PAPR and raises adjacent power in the 4x oversampled spectrum', () => {
+  const reference = runArrays({ snr: 60 }, signal);
+  const compressed = runArrays({ snr: 60, backoff: 2 }, signal);
+  assert.ok(compressed.meanEvm > reference.meanEvm + 10);
+  for (let i = 0; i < 2; ++i) {
+    const clean = reference.spectra[i],
+      pa = compressed.spectra[i];
+    assert.equal(pa.oversample, 4);
+    assert.equal(pa.count, (signal.fft + signal.cp) * 4 * signal.symbols);
+    assert.ok(pa.widthHz < pa.spacingHz);
+    assert.ok(pa.paprDb < clean.paprDb - 3);
+    assert.ok(pa.upperDb < clean.upperDb && pa.lowerDb < clean.lowerDb);
+  }
+  assert.throws(() => runArrays({ backoff: -2 }, signal), /PA back-off/);
+});

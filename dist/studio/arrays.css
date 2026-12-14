@@ -101,3 +101,29 @@
 .ar-note {
   overflow-wrap: anywhere;
 }
+.ar-compare {
+  min-width: 0;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.ar-compare table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.ar-compare th,
+.ar-compare td {
+  text-align: right;
+  font-weight: 400;
+  padding: 7px 2px;
+  border-bottom: 1px solid var(--line);
+}
+.ar-compare th:first-child {
+  text-align: left;
+  color: var(--muted);
+}
+.ar-compare thead th {
+  font-weight: 600;
+}

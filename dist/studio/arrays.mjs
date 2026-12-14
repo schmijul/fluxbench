@@ -96,6 +96,22 @@ export function mount(root, api) {
      <div class="row"><span>Target</span><span>Interferer</span></div>
    </div>
    <p class="ar-scale muted" hidden></p><p class="ar-note muted" role="status"></p>
+   <details class="ar-compare" hidden>
+      <summary>Compare channel estimates</summary>
+      <div class="stack">
+        <p class="muted ar-training"></p>
+        <table aria-label="Channel comparison">
+          <thead><tr><th>Receiver</th><th>Known</th><th>Estimated</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p class="muted">Mean EVM across streams. Each block contains one OFDM payload symbol on one stream. Both receivers process the same noisy data.</p>
+        <table aria-label="Transmitter measurements">
+          <thead><tr><th>PA output</th><th>TX 1</th><th>TX 2</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p class="muted ar-spectrum"></p>
+      </div>
+   </details>
    <p class="error" role="alert" hidden></p>
  </section>
  <aside class="card">
@@ -107,12 +123,24 @@ export function mount(root, api) {
     ${field('snr', 'SNR per input · dB', -30, 120)}
     <fieldset class="ar-mimo stack">
       <label class="field">Spatial equalizer<select name="equalizer"><option value="mmse">MMSE</option><option value="zf">Zero forcing</option></select></label>
+      <label class="field">Channel for decoding<select name="channelSource"><option value="known">Known response</option><option value="estimated">Estimate from training</option></select></label>
       <details><summary>Channel matrix</summary>
       <div class="stack">
        <div class="ar-paths"><span>Path</span><span>Real</span><span>Imag.</span>${['a', 'b', 'c', 'd'].map(pathRow).join('')}</div>
        ${field('delay', 'Cross-path delay · samples', 0, 2048, 1)}
-       <p class="muted">Rows follow receiver order. Delays must fit the cyclic prefix.</p>
+       <div class="ar-pair">${field('echoDelay', 'Echo · samples', 0, 2048, 1)}${field('echoDb', 'Level · dB', -80, 0)}</div>
+       <p class="muted">An echo delay of zero disables the extra path. Combined delays must fit the cyclic prefix.</p>
       </div>
+      </details>
+      <details><summary>RF impairments</summary>
+        <div class="stack">
+          ${field('doppler', 'Doppler per TX · Hz', 0, 1e6)}
+          ${field('sfo', 'Sample-clock error · ppm', -1000, 1000)}
+          ${field('phaseNoise', 'Phase noise · ° RMS per sample', 0, 20)}
+          <div class="ar-pair">${field('iqGain', 'Q gain · dB', -20, 20)}${field('iqPhase', 'Q phase · °', -90, 90)}</div>
+          ${field('backoff', 'PA back-off · dB', 0, 60)}
+          <p class="muted">Transmitters have opposite Doppler shifts. The receivers share a clock and oscillator. Zero back-off bypasses PA compression.</p>
+        </div>
       </details>
     </fieldset>
     <fieldset class="ar-beam stack" hidden>
@@ -156,7 +184,9 @@ export function mount(root, api) {
     $('h2').textContent = beam() ? 'Steering response' : 'Recovered streams';
     $('.ar-hint').textContent = beam()
       ? 'Angles are relative to broadside. Each sensor receives the target at unit amplitude.'
-      : 'Known channel, synchronized sampling and independent noise on each receiver.';
+      : form.elements.channelSource.value === 'estimated'
+        ? 'Two training symbols estimate all four paths. The estimate stays fixed through the frame.'
+        : 'The reference channel follows each payload symbol. Expand the comparison to see training errors.';
   }
   function stop() {
     task?.terminate();
@@ -170,6 +200,7 @@ export function mount(root, api) {
     $('.ar-streams').hidden = true;
     $('.ar-scale').hidden = true;
     $('.ar-pattern').hidden = true;
+    $('.ar-compare').hidden = true;
     $('.ar-metrics').replaceChildren();
     $('.ar-note').textContent = note;
     $('[role=alert]').hidden = true;
@@ -195,6 +226,59 @@ export function mount(root, api) {
       $('.ar-scale').textContent =
         'I and Q · ±' + fmt(span) + ' · ' + result.streams[0].points.length + ' points per stream';
     }
+  }
+  function comparison(data) {
+    const { known, estimated, normalizedErrorDb, activeBins, noiseSeed } = data.comparison;
+    const nullable = (x) => (x == null ? '—' : fmt(x));
+    function rows(section, labels, fields) {
+      section.replaceChildren();
+      for (const [label, display] of fields) {
+        const tr = section.insertRow();
+        const header = document.createElement('th');
+        header.scope = 'row';
+        header.textContent = label;
+        tr.append(header);
+        for (const item of labels) tr.insertCell().textContent = display(item);
+      }
+    }
+    const [receiver, transmitter] = root.querySelectorAll('.ar-compare tbody');
+    rows(
+      receiver,
+      [known, estimated],
+      [
+        ['Mean EVM', (m) => fmt(m.meanEvm) + '%'],
+        ['BER', (m) => fmt(m.ber)],
+        ['Bit errors', (m) => m.errors + ' / ' + m.bits],
+        ['BLER', (m) => fmt(m.bler)],
+        ['Block errors', (m) => m.failedBlocks + ' / ' + m.blocks],
+        ['Worst condition', (m) => nullable(m.condition)],
+      ],
+    );
+    rows(transmitter, data.spectra, [
+      ['PAPR · dB', (m) => fmt(m.paprDb)],
+      ['Lower ACLR · dB', (m) => nullable(m.lowerDb)],
+      ['Upper ACLR · dB', (m) => nullable(m.upperDb)],
+    ]);
+    $('.ar-training').textContent =
+      (normalizedErrorDb == null ? 'No reference energy' : 'Channel NMSE ' + fmt(normalizedErrorDb) + ' dB') +
+      ' · 2 training symbols · ' +
+      activeBins +
+      ' active bins · noise seed ' +
+      noiseSeed;
+    const { count, widthHz, spacingHz, blocks, fft } = data.spectra[0];
+    $('.ar-spectrum').textContent =
+      '4× oversampling · ' +
+      count.toLocaleString('en-US') +
+      ' payload samples · ' +
+      blocks +
+      ' Hann windows of ' +
+      fft +
+      ' samples · ' +
+      fmt(widthHz / 1e6) +
+      ' MHz width · ' +
+      fmt(spacingHz / 1e6) +
+      ' MHz spacing';
+    $('.ar-compare').hidden = false;
   }
   function show(data) {
     result = data;
@@ -230,15 +314,18 @@ export function mount(root, api) {
           : 'The target is in a spatial null. Change the steering angle.') +
         (config.spacing > 0.5 ? ' Spacing over 0.5 λ can create grating lobes.' : '');
     } else {
+      comparison(data);
       root.querySelectorAll('article').forEach((el, i) => {
         const m = data.streams[i];
         el.querySelector('span').textContent = fmt(m.evm) + '% EVM';
         el.querySelector('p').textContent = fmt(m.ber) + ' BER · ' + m.errors + ' / ' + m.bits + ' bits';
       });
       $('.ar-note').textContent =
-        data.condition === null
+        data.comparison.known.condition === null
           ? 'A singular channel prevents unique stream recovery.'
-          : 'Maximum condition number across occupied tones. Numbers close to 1 indicate well-separated streams.';
+          : config.channelSource === 'estimated'
+            ? 'Estimated from two training symbols. Compare the known response below.'
+            : 'Known channel. A condition number near 1 indicates well-separated streams.';
     }
     redraw();
     api.status('Array analysis ready');
