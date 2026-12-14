@@ -1,3 +1,5 @@
+import { isLink } from './radio-link.mjs';
+import { mountSession } from './radio-session.mjs';
 import { defaults } from './radio-core.mjs';
 import { rates, wlanReference } from './radio-wlan.mjs';
 import { readCapture, encodeCapture } from './stream-files.mjs';
@@ -29,7 +31,9 @@ function scatter(ctx, w, h, measurement, nr, colors) {
   }
   ctx.fillText('I', x(1.6) + 12, y(0) + 3);
   ctx.fillText('Q', x(0), y(1.6) - 5);
-  const ref = wlanReference(nr ? 12 : measurement.rate);
+  const ref = wlanReference(
+    measurement.modulation === 64 ? 48 : measurement.modulation === 16 ? 24 : nr ? 12 : measurement.rate,
+  );
   ctx.fillStyle = accent;
   ctx.globalAlpha = 0.6;
   ctx.save();
@@ -54,14 +58,14 @@ function scatter(ctx, w, h, measurement, nr, colors) {
 // Nominal allocation for the recovered header, independent of received power.
 function allocation(ctx, w, h, m, nr, colors) {
   const colorsByType = [colors.line, colors.accent, colors.good, '#cf9046'];
-  const columns = nr ? 4 : 3 + Math.min(16, m.symbols),
-    rows = nr ? 60 : 64;
+  const columns = m.prbs ? 14 : nr ? 4 : 3 + Math.min(16, m.symbols),
+    rows = m.prbs || (nr ? 60 : 64);
   const left = 34,
     top = 18,
     dx = (w - left - 3) / columns,
     dy = (h - 46) / rows;
   ctx.fillStyle = colors.muted;
-  ctx.fillText(nr ? '239' : '+31', 15, top + 7);
+  ctx.fillText(m.prbs ? m.prbs - 1 : nr ? '239' : '+31', 15, top + 7);
   ctx.fillText(nr ? '0' : '−32', 15, top + dy * rows);
   for (let j = 0; j < columns; j++) {
     if (nr || j < 4 || (j - 2) % 4 === 0) {
@@ -69,7 +73,11 @@ function allocation(ctx, w, h, m, nr, colors) {
       ctx.fillText(nr ? j : j < 3 ? ['S', 'L', 'H'][j] : j - 2, left + dx * (j + 0.5), h - 9);
     }
     for (let i = 0; i < rows; i++) {
-      if (nr) {
+      if (m.prbs) {
+        const pilot = j === 2 || j === 11;
+        ctx.fillStyle = colorsByType[pilot ? 3 : 1];
+        ctx.fillRect(left + j * dx, top + (rows - i - 1) * dy, dx - 1.6, Math.max(1, dy - 0.55));
+      } else if (nr) {
         const k = i * 4;
         // Four adjacent subcarriers per row, divided between data and DM-RS.
         const sync = (j === 0 || j === 2) && k >= 56 && k < 183;
@@ -122,6 +130,23 @@ function draw(canvas, fn, measurement, nr) {
   fn(ctx, w, h, measurement, nr, colors);
 }
 export function mount(root, api) {
+  let dispose;
+  function changeView() {
+    dispose?.();
+    api.actions.replaceChildren();
+    if (api.read().mode === 'sa') {
+      dispose = mountSession(root, api, () => {
+        const saved = api.read();
+        const previous = saved.frameMode;
+        api.save({ ...saved, mode: previous === 'nr' || isLink(previous) ? previous : 'wlan' });
+        changeView();
+      });
+    } else dispose = mountFrames(root, api, changeView);
+  }
+  changeView();
+  return () => dispose?.();
+}
+function mountFrames(root, api, changeView) {
   root.className = 'rd split';
   root.innerHTML = `
  <section class="stack">
@@ -148,14 +173,30 @@ export function mount(root, api) {
  <aside class="card stack">
    <label class="field">Waveform<select id="rd-mode" name="mode">
      <option value="wlan">802.11a · 20 MHz</option><option value="nr">5G NR · SS/PBCH</option>
+     <option value="nr-pdsch">5G NR · PDSCH</option><option value="nr-pusch">5G NR · PUSCH</option>
+     <option value="sa">5G session</option>
    </select></label>
    <form class="stack">
     <fieldset class="rd-wlan stack">
       <label class="field">Data rate<select name="rate">${rates.map((r) => `<option value="${r}">${r} Mb/s</option>`).join('')}</select></label>
       <label class="field">Test payload<textarea name="message" rows="2" maxlength="4091"></textarea></label>
     </fieldset>
-    <fieldset class="rd-nr stack" hidden>
+    <fieldset class="rd-cell stack" hidden>
       ${number('pci', 'Physical cell ID', 0, 1007)}
+    </fieldset>
+    <fieldset class="rd-grant stack" hidden>
+      <div class="rd-pair">
+        <label class="field">Bandwidth<select name="bandwidth"><option value="5">5 MHz</option><option value="20">20 MHz</option></select></label>
+        ${number('mcs', 'MCS', 0, 28)}
+      </div>
+      <label class="field">Test data · optional<textarea name="data" rows="2" maxlength="10497" placeholder="Seeded binary payload"></textarea></label>
+      <details><summary>Known grant</summary><div class="stack">
+        <div class="rd-pair">${number('rnti', 'C-RNTI', 1, 65519)}${number('slot', 'Slot', 0, 9)}</div>
+        <div class="rd-pair">${number('rv', 'RV', 0, 3)}${number('blocks', 'Blocks', 1, 16)}</div>
+        <p class="muted">Full band · 15 kHz spacing · normal prefix. DM-RS in symbols 2 and 11. Test data is zero-padded. Blank input generates a new payload per block.</p>
+      </div></details>
+    </fieldset>
+    <fieldset class="rd-nr stack" hidden>
       <div class="rd-pair">${number('index', 'SSB index', 0, 7)}${number('sfn', 'Frame number', 0, 1023)}</div>
       ${check('secondHalf', 'Second half-frame')}
     </fieldset>
@@ -189,24 +230,32 @@ export function mount(root, api) {
     result = null,
     task = null,
     turn = 0;
-  const nr = () => mode.value === 'nr';
+  const shared = () => isLink(mode.value);
+  const nr = () => mode.value === 'nr' || shared();
   function options() {
     for (const [op, hidden] of [
       ['.rd-wlan', nr()],
-      ['.rd-nr', !nr()],
+      ['.rd-cell', !nr()],
+      ['.rd-grant', !shared()],
+      ['.rd-nr', mode.value !== 'nr'],
     ]) {
       $(op).hidden = hidden;
       $(op).disabled = hidden;
     }
     $('.rd-hint').textContent =
-      (nr()
-        ? '3.84 MS/s · 15 kHz spacing. Center the SS block at DC.'
-        : '20 MS/s · Non-HT OFDM. Include the short and long training fields.') +
+      (shared()
+        ? (config.bandwidth === 20 ? '30.72' : '7.68') +
+          ' MS/s · One full CP-OFDM slot per block. Set the known grant before opening an RX recording.'
+        : nr()
+          ? '3.84 MS/s · 15 kHz spacing. Center the SS block at DC.'
+          : '20 MS/s · Non-HT OFDM. Include the short and long training fields.') +
       ' Place the frame within the first 2,048 samples.';
     $('.rd-description').textContent =
-      (nr()
-        ? 'FR1 case A · Eight possible SSB indices. Each row groups four tones.'
-        : 'S, L and H mark short training, long training and the header. Up to 16 payload symbols shown.') +
+      (shared()
+        ? 'Each row represents one PRB. Amber columns carry DM-RS on even tones. Plots and downloads show the first block.'
+        : nr()
+          ? 'FR1 case A · Eight possible SSB indices. Each row groups four tones.'
+          : 'S, L and H mark short training, long training and the header. Up to 16 payload symbols shown.') +
       ' EVM uses the nearest constellation points.';
     form.hidden = !!capture;
     $('.rd-return').hidden = !capture;
@@ -227,6 +276,23 @@ export function mount(root, api) {
     for (const key of ['meta', 'source', 'metrics', 'message']) $('.rd-' + key).textContent = '';
     api.status(failed ? 'Check the recording or channel settings.' : msg);
   }
+  function blockSummary(s) {
+    return (
+      s.blockErrors +
+      ' / ' +
+      s.blocks +
+      ' blocks failed · BLER ' +
+      power(s.bler) +
+      (s.bits
+        ? ' · ' +
+          s.bitErrors +
+          ' / ' +
+          s.bits.toLocaleString('en-US') +
+          ' decoded bits in error · BER ' +
+          power(s.ber)
+        : ' · BER unavailable')
+    );
+  }
   function show(data) {
     const m = data.measurement;
     clear(data.failure || 'Decoded', !!data.failure);
@@ -237,11 +303,23 @@ export function mount(root, api) {
     $('.rd-save').disabled = false;
     $('.rd-source').textContent =
       (capture ? capture.name : 'Simulation') + ' · ' + data.sampleRate / 1e6 + ' MS/s';
-    if (!m) return;
+    if (!m) {
+      if (data.statistics) $('.rd-message').textContent = blockSummary(data.statistics);
+      return;
+    }
     const verdict = (nr() ? 'CRC' : 'FCS') + (m.valid ? ' passed' : ' failed');
     $('.rd-verdict').textContent = verdict;
     $('.rd-verdict').dataset.state = m.valid ? 'pass' : 'fail';
-    $('.rd-meta').textContent = nr() ? 'SS/PBCH · 4 symbols' : m.rate + ' Mb/s · ' + m.length + ' B PSDU';
+    $('.rd-meta').textContent = shared()
+      ? m.prbs +
+        ' PRBs · ' +
+        (m.modulation === 4 ? 'QPSK' : m.modulation + '-QAM') +
+        ' · ' +
+        m.tbs.toLocaleString('en-US') +
+        ' bits'
+      : nr()
+        ? 'SS/PBCH · 4 symbols'
+        : m.rate + ' Mb/s · ' + m.length + ' B PSDU';
     const metrics = [
       ['RMS EVM', power(m.evm) + '%'],
       ['Est. offset', Math.round(m.offset) + ' Hz'],
@@ -256,7 +334,26 @@ export function mount(root, api) {
       $('.rd-metrics').append(label);
     }
     let msg;
-    if (nr()) {
+    if (shared()) {
+      msg =
+        'LDPC BG' +
+        m.baseGraph +
+        ' · Z = ' +
+        m.lifting +
+        ' · ' +
+        m.segments +
+        ' segment' +
+        (m.segments === 1 ? '' : 's') +
+        ' · ' +
+        m.iterations +
+        ' iteration' +
+        (m.iterations === 1 ? '' : 's') +
+        (m.converged ? '' : ' · parity did not converge') +
+        '\n' +
+        blockSummary(data.statistics);
+      if (!m.valid) msg += '\nFirst payload discarded.';
+      $('.rd-bytes').hidden = !m.valid;
+    } else if (nr()) {
       msg =
         'PCI ' +
         m.pci +
@@ -319,12 +416,17 @@ export function mount(root, api) {
       config[key] =
         el.type === 'checkbox' ? el.checked : typeof defaults[key] === 'number' ? Number(el.value) : el.value;
     }
-    api.save(config);
+    api.save({ ...api.read(), ...config });
   }
   mode.onchange = () => {
     capture = null;
+    if (mode.value === 'sa') {
+      api.save({ ...api.read(), ...config, frameMode: config.mode, mode: 'sa' });
+      changeView();
+      return;
+    }
     config.mode = mode.value;
-    api.save(config);
+    api.save({ ...api.read(), ...config });
     run();
   };
   form.addEventListener(
@@ -375,7 +477,7 @@ export function mount(root, api) {
     api.download(mode.value + '-' + lane + '.cf32', encodeCapture(result[lane]), 'application/octet-stream');
   };
   $('.rd-bytes').onclick = () =>
-    api.download('wlan-payload.bin', result.measurement.payload, 'application/octet-stream');
+    api.download(mode.value + '-payload.bin', result.measurement.payload, 'application/octet-stream');
   const observer = new ResizeObserver(redraw);
   observer.observe($('.rd-charts'));
   const theme = new MutationObserver(redraw);

@@ -1,9 +1,11 @@
+import { isLink, linkDefaults, runLink } from './radio-link.mjs';
 import { channel } from './radio-dsp.mjs';
 import { wlanTx, wlanRx } from './radio-wlan.mjs';
 import { nrTx, nrRx } from './radio-nr.mjs';
 
 export const defaults = Object.freeze({
   mode: 'wlan',
+  ...linkDefaults,
   rate: 24,
   message: 'Fluxbench · OFDM loopback',
   pci: 321,
@@ -19,6 +21,7 @@ export const defaults = Object.freeze({
 
 export function runFrame(settings = {}, capture = null) {
   const c = { ...defaults, ...settings };
+  if (isLink(c.mode)) return runLink(c, capture);
   if (!['wlan', 'nr'].includes(c.mode)) throw Error('Choose WLAN or NR.');
   const nr = c.mode === 'nr',
     sampleRate = nr ? 3.84e6 : 20e6;

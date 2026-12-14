@@ -101,7 +101,7 @@ const perm = [
 const address = range(864).map((i) => 16 * perm[(i >> 4) % 32] + (i % 16));
 const bitsOf = (n, width) => range(width).map((i) => (n >> (width - i - 1)) & 1);
 const toNumber = (bits) => bits.reduce((n, x) => 2 * n + x, 0);
-function gold(seed, n, skip = 0) {
+export function gold(seed, n, skip = 0) {
   let x = 1,
     y = seed;
   const bits = new Uint8Array(n);
