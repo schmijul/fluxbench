@@ -1,3 +1,4 @@
+import { mountFullWave } from './physics-fullwave.mjs';
 import { touchstone } from './physics-board.mjs';
 import { fmt, chart, thermalMap, potentialMap } from './physics-plot.mjs';
 
@@ -34,6 +35,19 @@ export const defaults = {
   time: 300,
   power: 1,
   heater: 'custom',
+  topology: 'single',
+  bridge: 25,
+  rl2: 75,
+  cap2: 2,
+  quadratic2: 1,
+  cubic2: 6,
+  boardModel: 'plate',
+  coreK: 0.3,
+  tcr: 3900,
+  viaCount: 4,
+  secondPower: 0.2,
+  fieldMHz: 2400,
+  coupon: null,
 };
 const names = {
   freq: 'Carrier · MHz',
@@ -66,16 +80,30 @@ const names = {
   time: 'Duration · s',
   power: 'Dissipation · W',
   heater: 'Heat source',
+  topology: 'Topology',
+  bridge: 'Coupling · Ω',
+  rl2: 'Load 2 · Ω',
+  cap2: 'C₂ · pF',
+  quadratic2: 'g₂ B · mA/V²',
+  cubic2: 'g₃ B · mA/V³',
+  boardModel: 'Board model',
+  coreK: 'Core · W/mK',
+  tcr: 'TCR · ppm/K',
+  viaCount: 'Vias at A',
+  secondPower: 'Power B · W',
+  fieldMHz: 'Centre · MHz',
 };
 const menus = {
   excitation: { am: 'AM tone', ofdm: 'OFDM lab · current settings' },
+  topology: { single: 'Single load', pair: 'Two coupled loads' },
+  boardModel: { plate: 'Uniform plate', layers: 'Copper / core / copper' },
   heater: { custom: 'Fixed power', load: 'Harmonic balance · load power' },
 };
 const modes = {
   harmonic: [
     'Harmonic balance',
     'Load response',
-    'freq peak rs rl cap order',
+    'topology freq peak rs rl cap order',
     'g2 g3',
     'A sinusoidal source drives a parallel R–C load with additional current g₂v² + g₃v³. The residual checks current balance beyond the selected harmonic order.',
   ],
@@ -93,10 +121,11 @@ const modes = {
     'tangent',
     'A 2D electrostatic solution with a thin strip and an ideal return plane. Copper thickness affects loss only. The 50 Ω sweep includes impedance steps and estimated skin and dielectric loss.',
   ],
+  fields: ['3D fields'],
   thermal: [
     'Thermal',
     'Warm-up',
-    'heater power time ambient limit',
+    'boardModel heater power time ambient limit',
     'boardW boardH boardT patch conductivity convection capacity junction',
     'A square heat source at the centre of a uniform plate. Both faces cool by convection. Junction temperature includes a static junction-to-board resistance.',
   ],
@@ -129,6 +158,13 @@ function metrics(c, r) {
       ['Residual EVM', r.distortion, '%'],
       ['Power in R', 1e3 * r.p1, 'mW'],
       ['Sample rate', r.fs * 1e-6, 'MS/s'],
+    ];
+  if (c.mode === 'thermal' && c.boardModel === 'layers')
+    return [
+      ['Peak junction', r.temperature, '°C'],
+      ['Steady state', r.steady, '°C'],
+      ['Steady load', r.steadyPower, 'W'],
+      ['Heat imbalance', r.balanceError, 'W'],
     ];
   if (c.mode === 'thermal')
     return [
@@ -163,6 +199,17 @@ function details(c, r) {
       ' mV · ' +
       r.iterations +
       ' Newton steps</p>' +
+      (r.loads.length === 2
+        ? '<p>Load A ' +
+          fmt(r.loads[0] * 1000) +
+          ' mW · load B ' +
+          fmt(r.loads[1] * 1000) +
+          ' mW · coupling ' +
+          fmt(r.bridgePower * 1000) +
+          ' mW · power balance error ' +
+          fmt(r.balanceError) +
+          ' W</p>'
+        : '') +
       (r.truncation > 1
         ? '<p class="error">Increase the harmonic order. The residual exceeds 1% of the drive current.</p>'
         : '') +
@@ -205,7 +252,19 @@ function details(c, r) {
       ' W · ' +
       (exceeded ? 'Over limit at equilibrium by ' : 'Steady-state margin ') +
       fmt(Math.abs(c.limit - r.steady)) +
-      ' °C</p><h3>Board temperature at ' +
+      ' °C</p>' +
+      (r.loads
+        ? table(
+            ['Source', 'Power · W', 'Patch · °C', 'Junction · °C'],
+            r.loads.map((s, i) => [i ? 'B' : 'A', fmt(s.watts), fmt(s.board), fmt(s.junction)]),
+          ) +
+          '<p>Solver residual ' +
+          fmt(r.residual) +
+          ' W · energy error ' +
+          fmt(r.energyError) +
+          ' J</p>'
+        : '') +
+      '<h3>Board temperature at ' +
       fmt(c.time) +
       ' s</h3><canvas class="ph-map" aria-label="Board temperature map"></canvas><p>Coolest ' +
       fmt(Math.min(...r.map)) +
@@ -225,7 +284,17 @@ function details(c, r) {
   return (
     '<h3>OFDM receiver</h3><div class="ph-compare">' +
     table(['Path', 'RX EVM', 'BER', 'Errors'], rows) +
-    '</div><p>The drive sets the RMS magnitude of the complex envelope. The load precedes the OFDM front end. Both paths use the same seeded noise at the same absolute level.</p>'
+    '</div>' +
+    (r.adjacent
+      ? '<p>Combined adjacent bands · ' +
+        fmt(r.adjacent.input) +
+        ' dBc before, ' +
+        fmt(r.adjacent.output) +
+        ' dBc after. Each band is ' +
+        fmt(r.adjacent.bandwidth / 1e6) +
+        ' MHz wide.</p>'
+      : '<p>To compare spectral regrowth, reduce occupied bandwidth below one third of the sample rate and use up to 4,096 FFT bins.</p>') +
+    '<p>The drive sets the RMS magnitude of the complex envelope. The load precedes the OFDM front end. Both paths use the same seeded noise at the same absolute level.</p>'
   );
 }
 export function mount(root, api) {
@@ -243,7 +312,8 @@ export function mount(root, api) {
  <div class="ph-nav" role="group" aria-label="Physical model">${Object.entries(modes)
    .map(([m, [label]]) => '<button type="button" data-physics="' + m + '">' + label + '</button>')
    .join('')}</div>
- <div class="split">
+ <div class="split ph-3d" hidden></div>
+ <div class="split ph-standard">
   <article class="card stack">
    <p role="alert" class="error" hidden></p>
    <div class="ph-result stack" hidden>
@@ -271,7 +341,8 @@ export function mount(root, api) {
     '<button class="ph-csv" disabled>Export CSV</button><button class="ph-s2p" hidden>Touchstone</button>';
   const csv = api.actions.querySelector('.ph-csv'),
     s2p = api.actions.querySelector('.ph-s2p');
-  let task,
+  let fullwave,
+    task,
     result,
     routes = [],
     alive = true;
@@ -319,9 +390,29 @@ export function mount(root, api) {
     );
   }
   function controls() {
-    const [, , primary, more, info] = modes[c.mode];
+    let [, , primary, more, info] = modes[c.mode];
     for (const button of root.querySelectorAll('[data-physics]'))
       button.setAttribute('aria-pressed', String(c.mode === button.dataset.physics));
+    fullwave?.();
+    fullwave = null;
+    $('.ph-standard').hidden = csv.hidden = c.mode === 'fields';
+    $('.ph-3d').hidden = c.mode !== 'fields';
+    if (c.mode === 'fields') {
+      s2p.hidden = true;
+      fullwave = mountFullWave($('.ph-3d'), c, api);
+      return;
+    }
+    if (c.mode === 'harmonic' && c.topology === 'pair') {
+      more += ' bridge rl2 cap2 quadratic2 cubic2';
+      info =
+        'Two nonlinear R–C shunts coupled by a series resistor. Output voltage is measured across load B. Power includes both shunts and the coupling resistor.';
+    }
+    if (c.mode === 'thermal' && c.boardModel === 'layers') {
+      if (c.heater === 'custom') primary += ' secondPower';
+      more = 'boardW boardH boardT patch coreK convection capacity junction copper viaCount tcr';
+      info =
+        'Two square heat sources on top copper, with vias at A. Core thickness excludes copper. TCR models constant-current dissipation relative to ambient. Set it to zero for fixed watts.';
+    }
     form.innerHTML =
       fields(primary) +
       '<details><summary>Model parameters</summary>' +
@@ -363,7 +454,7 @@ export function mount(root, api) {
         'dB',
       );
     } else if (c.mode === 'thermal') {
-      chart(plot, readout, r.warmup, 's', ['Patch', 'Junction'], '°C');
+      chart(plot, readout, r.warmup, 's', r.loads ? ['A', 'B'] : ['Patch', 'Junction'], '°C');
       thermalMap($('.ph-map'), r);
     } else if (c.mode === 'harmonic') chart(plot, readout, r.wave, 'ns', ['Source', 'Load'], 'V');
     else chart(plot, readout, r.samples, 'µs', ['Source', 'Load'], 'V');
@@ -380,7 +471,14 @@ export function mount(root, api) {
       )
       .join('');
     $('.ph-title h2').textContent = modes[c.mode][1];
-    const legend = c.mode === 'thermal' ? ['Patch', 'Junction'] : c.mode === 'line' ? [] : ['Source', 'Load'];
+    const legend =
+      c.mode === 'thermal'
+        ? r.loads
+          ? ['A', 'B']
+          : ['Patch', 'Junction']
+        : c.mode === 'line'
+          ? []
+          : ['Source', 'Load'];
     $('.ph-title span').innerHTML = legend.map((l) => '<span>' + l + '</span>').join('');
     plot.setAttribute('aria-label', modes[c.mode][1]);
     plot.onpointermove = null;
@@ -402,6 +500,8 @@ export function mount(root, api) {
   function run(board, match = false) {
     task?.terminate();
     result = null;
+    task = null;
+    if (c.mode === 'fields') return;
     alert.hidden = true;
     if (output.dataset.model !== c.mode) output.hidden = true;
     output.dataset.model = c.mode;
@@ -498,6 +598,12 @@ export function mount(root, api) {
   };
   csv.onclick = () => {
     const [file, header, rows] = exportData[c.mode];
+    if (c.mode === 'thermal' && result.loads)
+      return api.download(
+        file,
+        ['Time_s,Junction_A_C,Junction_B_C', ...rows(result).map((row) => row.join(','))].join('\n') + '\n',
+        'text/csv',
+      );
     api.download(file, [header, ...rows(result).map((row) => row.join(','))].join('\n') + '\n', 'text/csv');
   };
   s2p.onclick = () => api.download('microstrip.s2p', touchstone(result));
@@ -509,6 +615,7 @@ export function mount(root, api) {
   run();
   return () => {
     alive = false;
+    fullwave?.();
     task?.terminate();
     observer.disconnect();
     themeObserver.disconnect();

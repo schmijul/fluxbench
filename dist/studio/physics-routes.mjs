@@ -4,7 +4,7 @@ import { cascade } from './network-core.mjs';
 
 // Keep only the route records. Copper artwork, labels and embedded assets
 // are untrusted metadata and never forwarded to the solver.
-export function parseRoutes(text) {
+export function boardRecords(text, keep) {
   if (typeof text !== 'string' || text.length > 2e6) throw Error('Choose a KiCad PCB file up to 2 MB.');
   const invalid = () => {
     throw Error('Expected KiCad PCB S-expressions.');
@@ -26,15 +26,18 @@ export function parseRoutes(text) {
     } else if (token === ')') {
       if (stack.length < 2) invalid();
       stack.pop();
-      if (stack.length === 2 && !['segment', 'net', 'via', 'arc'].includes(parent[0])) stack[1].pop();
+      if (stack.length === 2 && !keep.includes(parent[0])) stack[1].pop();
     } else parent.push(token[0] === '"' ? token.slice(1, -1) : token);
   }
   if (stack.length !== 1 || root.length !== 1 || root[0][0] !== 'kicad_pcb') invalid();
+  return root[0].filter(Array.isArray);
+}
+
+export function parseRoutes(text) {
   const nets = new Map(),
     skip = new Set(),
     names = new Map();
-  for (const node of root[0]) {
-    if (!Array.isArray(node)) continue;
+  for (const node of boardRecords(text, ['segment', 'net', 'via', 'arc'])) {
     if (node[0] === 'net') {
       names.set(node[1], node[2]);
       continue;

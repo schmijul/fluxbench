@@ -1,3 +1,4 @@
+import { spectrum } from './signal-instruments.mjs';
 import { defaults as modemDefaults, simulate } from './ofdm.mjs';
 
 export const tau = 2 * Math.PI;
@@ -54,37 +55,64 @@ function dot(row, x) {
 // Project the instantaneous nonlinear KCL and its Jacobian onto a real Fourier
 // basis. More than 4H points integrates the cubic times each test basis exactly.
 export function harmonic(c) {
-  const { freq, rs, rl, peak, g3, g, b } = stage(c);
-  const g2 = check(c.g2, -500, 500, 'Quadratic coefficient') * 1e-3;
-  if (g2 * g2 > (3 * g3) / rl)
-    throw Error('Use a smaller quadratic term to keep the load conductance nonnegative.');
+  const first = stage(c),
+    { freq, rs, peak } = first;
+  const nodes = [{ ...first, g2: check(c.g2, -500, 500, 'Quadratic coefficient') * 1e-3 }];
+  const bridge = c.topology === 'pair' ? 1 / check(c.bridge, 1, 1e5, 'Coupling resistance') : 0;
+  if (bridge)
+    nodes.push({
+      ...stage({ ...c, rl: c.rl2, g3: c.cubic2, cap: c.cap2 }),
+      g2: check(c.quadratic2, -500, 500, 'Second quadratic coefficient') * 1e-3,
+    });
+  for (const { g2, g3, rl } of nodes)
+    if (g2 * g2 > (3 * g3) / rl)
+      throw Error('Use a smaller quadratic term to keep the load conductance nonnegative.');
   const h = check(c.order, 1, 15, 'Harmonic order');
   if (!Number.isInteger(h)) throw Error('Choose a whole number of harmonics.');
-  const n = 2 * h + 1,
+  const block = 2 * h + 1,
+    n = nodes.length * block,
     m = 4 * h + 4;
   const basisRows = Array.from({ length: m }, (_, i) => basis(h, (tau * i) / m));
   function kcl(x, jacobian = false) {
     const f = vec(n),
       jac = jacobian ? Array.from({ length: n }, () => vec(n)) : null;
     f[1] = -peak / rs;
-    for (let i = 1; i <= h; i++) {
-      const a = 2 * i - 1;
-      f[a] += i * b * x[a + 1];
-      f[a + 1] -= i * b * x[a];
-      if (jac) {
-        jac[a][a + 1] = i * b;
-        jac[a + 1][a] = -i * b;
+    // Each shunt has its own harmonics. The coupling resistor contributes
+    // equal and opposite currents at every frequency, including DC.
+    for (const [index, { g2, g3, rl, b }] of nodes.entries()) {
+      const offset = index * block,
+        vectors = x.subarray(offset, offset + block);
+      for (let i = 1; i <= h; i++) {
+        const a = offset + 2 * i - 1;
+        f[a] += i * b * x[a + 1];
+        f[a + 1] -= i * b * x[a];
+        if (jac) {
+          jac[a][a + 1] = i * b;
+          jac[a + 1][a] = -i * b;
+        }
       }
-    }
-    for (const row of basisRows) {
-      const v = dot(row, x),
-        current = v * (g + v * (g2 + g3 * v)),
-        derivative = g + v * (2 * g2 + 3 * g3 * v);
-      for (let i = 0; i < n; i++) {
-        const weight = (row[i] * (i === 0 ? 1 : 2)) / m;
-        f[i] += weight * current;
-        if (jac) for (let j = 0; j < n; j++) jac[i][j] += weight * derivative * row[j];
+      const g = 1 / rl + (index === 0 ? 1 / rs : 0);
+      for (const row of basisRows) {
+        const v = dot(row, vectors),
+          current = v * (g + v * (g2 + g3 * v)),
+          derivative = g + v * (2 * g2 + 3 * g3 * v);
+        for (let i = 0; i < block; i++) {
+          const weight = (row[i] * (i === 0 ? 1 : 2)) / m;
+          f[offset + i] += weight * current;
+          if (jac)
+            for (let j = 0; j < block; j++) jac[offset + i][offset + j] += weight * derivative * row[j];
+        }
       }
+      if (bridge)
+        for (let i = 0; i < block; i++) {
+          const a = offset + i,
+            b = block - offset + i;
+          f[a] += bridge * (x[a] - x[b]);
+          if (jac) {
+            jac[a][a] += bridge;
+            jac[a][b] -= bridge;
+          }
+        }
     }
     return { f, jac, norm: Math.hypot(...f) };
   }
@@ -109,10 +137,11 @@ export function harmonic(c) {
   }
   if (!(residual < (1e-10 * peak) / rs))
     throw Error('Harmonic balance did not converge. Reduce drive or nonlinearity.');
-  const fundamental = Math.hypot(x[1], x[2]);
+  const out = x.subarray(n - block);
+  const fundamental = Math.hypot(out[1], out[2]);
   const harmonics = Array.from({ length: h + 1 }, (_, i) => {
-    const a = i ? x[2 * i - 1] : x[0],
-      q = i ? -x[2 * i] : 0,
+    const a = i ? out[2 * i - 1] : out[0],
+      q = i ? -out[2 * i] : 0,
       amp = Math.hypot(a, q);
     return {
       hz: i * freq,
@@ -121,36 +150,56 @@ export function harmonic(c) {
       relative: amp > 0 ? 20 * Math.log10(amp / fundamental) : null,
     };
   });
-  // Check the *unprojected* residual at higher time resolution. A solved
-  // truncated expansion can still leave significant out-of-band current.
-  const wave = [];
+  // Unprojected KCL and source power are independent checks of truncation.
+  const wave = [],
+    loads = nodes.map(() => 0);
   let mismatch = 0,
-    dissipation = 0;
+    bridgePower = 0,
+    sourceLoss = 0;
   for (let i = 0; i < 256; i++) {
     const t = (tau * i) / 256,
-      vs = peak * Math.cos(t);
-    const v = dot(basis(h, t), x);
-    let derivative = 0;
-    for (let j = 1; j <= h; j++)
-      derivative += j * (x[2 * j] * Math.cos(t * j) - x[2 * j - 1] * Math.sin(t * j));
-    const load = v * (1 / rl + v * (g2 + v * g3));
-    const error = (vs - v) / rs - load - b * derivative;
-    mismatch += error * error;
-    dissipation += (v * load) / 256;
-    wave.push([(1e9 * i) / (256 * freq), vs, v]);
+      vs = peak * Math.cos(t),
+      row = basis(h, t);
+    const v1 = dot(row, x),
+      v2 = dot(row, out);
+    const input = (vs - v1) / rs,
+      branch = (v1 - v2) * bridge;
+    bridgePower += ((v1 - v2) * branch) / 256;
+    sourceLoss += (input * input * rs) / 256;
+    for (const [k, { rl, g2, g3, b }] of nodes.entries()) {
+      const v = k ? v2 : v1,
+        offset = k * block;
+      let derivative = 0;
+      for (let j = 1; j <= h; j++)
+        derivative += j * (x[offset + 2 * j] * Math.cos(t * j) - x[offset + 2 * j - 1] * Math.sin(t * j));
+      const load = v * (1 / rl + v * (g2 + v * g3));
+      const error = (k ? branch : input - branch) - load - b * derivative;
+      mismatch += error * error;
+      loads[k] += (v * load) / 256;
+    }
+    wave.push([(1e9 * i) / (256 * freq), vs, v2]);
   }
+  const dissipation = loads.reduce((s, v) => s + v, bridgePower);
+  const sourcePower = (peak * (peak - x[1])) / (2 * rs);
+  const balanceError = Math.abs(sourcePower - sourceLoss - dissipation);
+  if (!Number.isFinite(balanceError) || balanceError > 1e-8 * Math.max(1e-8, sourcePower))
+    throw Error('Harmonic solution failed the energy check.');
   return {
     harmonics,
     wave,
     iterations,
     residual,
     dissipation,
-    dc: x[0],
+    loads,
+    bridgePower,
+    sourceLoss,
+    balanceError,
+    dc: out[0],
     fundamental,
     truncation: (100 * Math.sqrt(mismatch / 128) * rs) / peak,
     thd: (100 * Math.hypot(...harmonics.slice(2).map((h) => h.peak))) / fundamental,
-    p1: fundamental ** 2 / (2 * rl),
-    sourcePower: (peak * (peak - x[1])) / (2 * rs),
+    p1: fundamental ** 2 / (2 * nodes.at(-1).rl),
+    sourcePower,
   };
 }
 
@@ -158,13 +207,16 @@ export function harmonic(c) {
 // Backward Euler with an implicit, monotone scalar amplitude equation per step.
 export function envelope(c, signal = {}) {
   const { freq, rs, rl, peak, g3, g, b, cap } = stage(c);
-  let fs, source, gain, reference;
+  let fs, source, gain, reference, bandwidth, fft;
   if (c.excitation === 'ofdm') {
     const config = { ...modemDefaults, ...signal };
     if ((config.fft + config.cp) * (config.symbols + 2) > 65536)
       throw Error('Reduce the OFDM frame to at most 65,536 pairs.');
     const result = simulate(config);
     fs = result.config.sampleRate;
+    fft = result.config.fft;
+    bandwidth =
+      ((2 * Math.max(...result.pilots.map(Math.abs), ...result.carriers.map(Math.abs)) + 1) * fs) / fft;
     reference = result.metrics;
     let rms = 0;
     for (const v of result.tx) rms += v * v;
@@ -226,7 +278,8 @@ export function envelope(c, signal = {}) {
   }
   // Preserve insertion loss by converting the output with the source scale.
   // The same noise sequence, SNR reference, payload and receiver are reused.
-  let received = null;
+  let received = null,
+    adjacent = null;
   if (reference) {
     const converted = new Float32Array(source.length);
     for (let n = 0; n < samples.length; n++) {
@@ -234,6 +287,22 @@ export function envelope(c, signal = {}) {
       converted[2 * n + 1] = samples[n][4] / gain;
     }
     received = simulate(signal, null, null, () => converted).metrics;
+    // Do not report regrowth when either adjacent channel aliases.
+    if (3 * bandwidth < fs && fft <= 4096) {
+      const leakage = (iq) => {
+        const bins = spectrum(iq, fft);
+        let occupied = 0,
+          neighbours = 0;
+        for (let i = 0; i < fft; i++) {
+          const offset = (Math.abs(i - fft / 2) * fs) / fft,
+            p = 10 ** (bins[i] / 10);
+          if (offset < bandwidth / 2) occupied += p;
+          else if (offset < 1.5 * bandwidth) neighbours += p;
+        }
+        return 10 * Math.log10(neighbours / occupied);
+      };
+      adjacent = { bandwidth, input: leakage(source), output: leakage(converted) };
+    }
   }
   return {
     samples,
@@ -242,6 +311,7 @@ export function envelope(c, signal = {}) {
     imag,
     reference,
     received,
+    adjacent,
     p1: outEnergy / (2 * rl * samples.length),
     gain: 20 * Math.log10(Math.hypot(real, imag)),
     distortion: 100 * Math.sqrt(residual / fitPower),
