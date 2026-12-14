@@ -2,7 +2,6 @@
 import { spawn } from 'node:child_process';
 import { access, constants, readFile, stat } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
-import { createInterface } from 'node:readline';
 import { setTimeout as pause } from 'node:timers/promises';
 import { isAbsolute } from 'node:path';
 import { format, profile, reviewTrace, schedule, slotRate } from '../../dist/studio/radio-session-core.mjs';
@@ -29,14 +28,16 @@ export function validateTopology(spec) {
   )
     error('Expected the dedicated ten-service RFsimulator topology.');
   for (const net of Object.values(spec.networks))
-    if (!net?.internal || net.external || net.name || (net.driver && net.driver !== 'bridge'))
+    if (net?.internal !== true || net.external || net.name || (net.driver && net.driver !== 'bridge'))
       error('Use private internal bridge networks only.');
   for (const volume of Object.values(spec.volumes ?? {}))
     if (volume?.external || volume?.name || volume?.driver_opts) error('Use project-scoped volumes only.');
   for (const name of roles) {
     const s = spec.services[name];
-    if (!s || !pinned.test(s.image ?? '')) error('Pin the ' + name + ' image by SHA-256.');
+    if (!s || typeof s.image !== 'string' || !pinned.test(s.image))
+      error('Pin the ' + name + ' image by SHA-256.');
     if (
+      Array.isArray(s.environment) ||
       s.privileged ||
       s.ports ||
       s.external_links ||
@@ -192,10 +193,22 @@ export function telemetry(trace) {
       } catch {
         error('Unreadable 5G telemetry.');
       }
-      if (e.runId !== trace.runId) error('Mismatched 5G observer run.');
+      if (e?.runId !== trace.runId) error('Mismatched 5G observer run.');
+      if (trace.end) error('Evidence arrived after final receipt.');
+      if (!trace.observedProfile && e.type !== 'cell') error('Missing observed radio profile.');
       switch (e.type) {
+        case 'cell':
+          if (trace.observedProfile || e.profile !== profile) error('Unexpected cell profile.');
+          trace.observedProfile = e.profile;
+          break;
+        case 'armed':
+          if (trace.armed || e.firstSlot !== trace.firstSlot || clock >= trace.firstSlot)
+            error('Observer failed to arm the requested interval.');
+          trace.armed = true;
+          break;
         case 'clock':
-          if (!Number.isSafeInteger(e.slot) || e.slot < clock) error('Observer clock moved backwards.');
+          if (!Number.isSafeInteger(e.slot) || e.slot < clock || (clock >= 0 && e.slot - clock > 100))
+            error('Observer clock moved backwards.');
           clock = e.slot;
           break;
         case 'event':
@@ -203,6 +216,7 @@ export function telemetry(trace) {
           trace.events.push(e.value);
           break;
         case 'grant':
+          if (!trace.armed) error('Data grant outside the armed interval.');
           if (trace.grants.length >= 320000) error('Session grant limit exceeded.');
           trace.grants.push(e.value);
           break;
@@ -222,6 +236,19 @@ export function telemetry(trace) {
   };
 }
 
+export function expectedDigest(runId, ue, period) {
+  const hash = createHash('sha256');
+  for (let i = 0; i < 128; i++) {
+    const header = Buffer.alloc(4);
+    header.writeUInt32BE(i);
+    const packet = createHash('shake256', { outputLength: 996 })
+      .update([runId, ue, period, i].join('-'))
+      .digest();
+    hash.update(header).update(packet);
+  }
+  return hash.digest('hex');
+}
+
 export async function trial(config, signal, progress) {
   const runId = randomUUID(),
     project = 'fbsa-' + runId;
@@ -237,10 +264,9 @@ export async function trial(config, signal, progress) {
     payloads: [],
   };
   const source = structuredClone(config.spec);
-  source.services['fluxbench-observer'].environment = {
-    ...source.services['fluxbench-observer'].environment,
-    FLUXBENCH_RUN_ID: runId,
-  };
+  for (const service of Object.values(source.services)) {
+    service.environment = { ...service.environment, FLUXBENCH_RUN_ID: runId };
+  }
   // Feed the validated in-memory configuration on stdin. No project controls a file path.
   const input = JSON.stringify(source).replaceAll('$', '$$$$');
   const compose = (args, options = {}) =>
@@ -328,6 +354,8 @@ export async function trial(config, signal, progress) {
       const data = await receipt;
       if (failure) throw failure;
       const received = JSON.parse(data);
+      if (sent.bytes !== 128000 || sent.sha256 !== expectedDigest(runId, ue, period.index))
+        error('Unexpected endpoint payload.');
       trace.payloads.push({
         period: period.index,
         ue,
@@ -364,6 +392,7 @@ export async function trial(config, signal, progress) {
     trace.firstSlot = clock.slot + slotRate * 2;
     const observer = (...args) => exec('fluxbench-observer', '/opt/observer/control', ...args);
     await observer('arm', String(trace.firstSlot));
+    await wait(() => trace.armed, 8000, 'observer confirmation');
     for (const period of schedule()) {
       await wait(() => clock.slot >= trace.firstSlot + period.start, 45000, 'the next interval');
       await Promise.all([...period.active].map((ue) => exchange(period, ue)));
@@ -386,6 +415,7 @@ export async function trial(config, signal, progress) {
     await wait(() => released() === 4, 25000, 'the second clean release');
     await observer('finish');
     await wait(() => trace.end, 10000, 'the final scheduler receipt');
+    if (fault) throw fault;
     trace.grants.sort((a, b) => a[0] - b[0]);
     trace.events.sort((a, b) => a.slot - b.slot);
   } finally {

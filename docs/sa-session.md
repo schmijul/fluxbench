@@ -43,6 +43,8 @@ To run through the UI, start Fluxbench Local from the same configured environmen
 
 | Type | Payload |
 | --- | --- |
+| cell | The `profile` observed by the instrumentation must be `n78-40MHz-30kHz-106PRB-TDD-1L`. This is the first record. |
+| armed | `firstSlot` acknowledges measurement arming before that slot arrives. |
 | clock | `slot` is an unwrapped monotonic absolute slot. Emit at least every 100 slots, including idle time. |
 | event | `value` contains `slot`, `ue` and `kind`. A PDU event also contains integer `rnti` and IPv4 `ip`. |
 | grant | `value` is the ten-element array below. Emit one record per data attempt after correlating actual ACK or CRC feedback. |
@@ -55,10 +57,30 @@ Grant fields are `[absoluteSlot, rnti, direction, firstPrb, count, mcs, harqPid,
 
 Every UL and DL sequence uses four 20,000-slot windows, first A, then both, then B, then idle. The built-in endpoint probe sends 128 indexed 1,000-byte UDP datagrams per active UE and period. Both endpoints hash the ordered payload independently. Traffic must drain within its interval. The transfer fails on missing data, duplicate indices or mismatched hashes. This is a fixed workload, not a maximum throughput benchmark. Three runs share a 1,180-second deadline. A hard host failure can interrupt teardown. Check for remaining dedicated session resources before retrying.
 
+## Reference observer and integration hooks
+
+The [observer](../native/sa/observer.py) consumes build-specific OAI observations, parses the [gNB downlink](https://github.com/OPENAIRINTERFACE/openairinterface5g/blob/develop/openair2/LAYER2/NR_MAC_gNB/gNB_scheduler_dlsch.c) and [uplink](https://github.com/OPENAIRINTERFACE/openairinterface5g/blob/develop/openair2/LAYER2/NR_MAC_gNB/gNB_scheduler_ulsch.c) scheduling lines, checks the air frame and slot modulo the 1,024-frame SFN cycle and joins CRC or ACK results by slot, direction, RNTI and HARQ process. Unsupported formats or missing feedback stop the trial. A new upstream release may need a new parser.
+
+Build the observer on the provisioning host using a reviewed and digest-pinned Python base. Store the resulting immutable registry digest in the operator topology.
+
+```sh
+docker build --build-arg PYTHON_BASE="$PINNED_PYTHON_IMAGE" -t fluxbench-observer:local native/sa
+```
+
+Mount a fresh, per-project named volume at `/trace` in the observer and the trusted instrumentation. The runner injects `FLUXBENCH_RUN_ID` in every service. The observer publishes `arm.json` and `finish.json` there and tails `events.jsonl`. A single instrumentation writer must append one newline-terminated JSON object per event, including the current `runId`. The control files are requests. Only observed events count as evidence. The following adapter hooks belong to the selected OAI images and are **not provided by stock images**.
+
+- Read the configured cell and emit `type=cell` and `profile`, followed by `type=clock` records with an absolute `slot`. Correlate actual radio, RRC and NAS observations to produce `type=event` with top-level `ue`, `slot`, `kind`, and the session IP and RNTI where applicable.
+- On `arm.json`, validate the test clock, duration and identity, arm the channel impairment, and emit `type=armed` and `firstSlot`. Apply bounded loss to one active data attempt in RFsimulator and record actual absolute `start` and `end` slots as `type=loss`.
+- For user data in the armed interval, emit a `grant` with absolute `slot` and its raw scheduler `line`. Emit a matching `feedback` with `slot` of the original air allocation, integer `rnti`, `direction`, `pid` and boolean `ack`. Use the actual PUSCH air slot when extracting an uplink grant. A diagnostic allocation alone cannot establish successful delivery.
+- On `finish.json`, drain pending acknowledgements and send `type=end` with the total number of recorded grant `rows`. Leave the observer running until Compose teardown.
+
+Until these image-specific hooks and the complete deployment pass an actual trial, 5G software acceptance remains open.
+
 ## Regression tests
 
 ```sh
 node --test tests/sa/*.test.mjs
+python3 -B tests/sa/observer.py
 python tests/browser/sa_session.py --browser chromium
 python tests/browser/sa_session.py --browser firefox
 ```

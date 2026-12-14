@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rehearsal } from '../../dist/studio/radio-session-demo.mjs';
 import { reviewTrace } from '../../dist/studio/radio-session-core.mjs';
-import { telemetry, validateTopology } from '../../native/sa/controller.mjs';
+import { telemetry, validateTopology, expectedDigest } from '../../native/sa/controller.mjs';
 import { runSession } from '../../scripts/sa-session.mjs';
 
 const original = await rehearsal();
@@ -58,7 +58,11 @@ test('5G telemetry separates runs and rejects a truncated observer stream', () =
   const send = (message) => collector.read('FB5G ' + JSON.stringify({ runId: 'mine', ...message }));
   collector.read('info: startup');
   assert.throws(() => send({ type: 'clock', slot: 1, runId: 'other' }), /Mismatched/);
+  assert.throws(() => send({ type: 'clock', slot: 101 }), /profile/);
+  send({ type: 'cell', profile: original.profile });
   send({ type: 'clock', slot: 101 });
+  trace.firstSlot = 4000;
+  send({ type: 'armed', firstSlot: 4000 });
   assert.equal(collector.slot, 101);
   assert.throws(() => send({ type: 'clock', slot: 100 }), /backwards/);
   send({ type: 'grant', value: original.grants[0] });
@@ -121,4 +125,12 @@ test('the mandatory 5G release gate writes an unavailable report instead of a sy
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('controller checks a Python-generated 128-datagram SHAKE-256 reference independently', () => {
+  assert.equal(
+    expectedDigest('test', 'A', 0),
+    '568b2e686ac6635f38e8951eae3ff6b9b1ce7394c22358f43d8c7d5557147f7e',
+  );
+  assert.notEqual(expectedDigest('test', 'A', 0), expectedDigest('test', 'B', 0));
 });
