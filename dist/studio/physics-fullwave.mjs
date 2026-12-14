@@ -60,7 +60,7 @@ export function mountFullWave(view, c, api) {
   <button data-board>Import KiCad coupon…</button><input type="file" accept=".kicad_pcb" hidden>
   <button data-sample>Use reference coupon</button>
   <details><summary>Geometry requirements</summary>
-   <p>Use a rectangular, two-layer coupon with a specified core, one horizontal or vertical top route, right-angle bends and optional ground vias. Remove pads and zones. Port 1 starts at the first free track endpoint in file order.</p>
+   <p>Use a rectangular, two-layer coupon with a specified core, one horizontal or vertical top route, right-angle bends and optional ground vias. Remove pads and other copper. Port 1 starts at the first open endpoint in file order unless PORT_1 and PORT_2 labels mark the ends. A rectangular GND zone on B.Cu may follow the board outline.</p>
   </details>
   <label class="row"><input type="checkbox">Verify ports and solid return plane</label>
   <button class="primary" data-run disabled>Run openEMS</button><p class="muted" role="status">Requires Fluxbench Local and openEMS. Four solves check both port directions at two mesh densities.</p>
@@ -102,6 +102,8 @@ export function mountFullWave(view, c, api) {
     cancel();
     section.hidden = error.hidden = true;
     result = null;
+    message.textContent =
+      'Requires Fluxbench Local and openEMS. Four solves check both port directions at two mesh densities.';
     api.status('Review geometry');
   }
   function layout() {
@@ -119,7 +121,10 @@ export function mountFullWave(view, c, api) {
       b.tangent +
       ' · ' +
       b.vias.length +
-      ' ground vias';
+      ' ground vias · ' +
+      (b.zone ? 'B.Cu GND zone' : 'Assumed B.Cu plane') +
+      ' · ' +
+      (b.markers ? 'Labelled ports' : 'Endpoint ports');
   }
   const picker = $('[type=file]');
   $('[data-board]').onclick = () => picker.click();

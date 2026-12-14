@@ -134,3 +134,18 @@ test('Uniform-layer means match the through-board resistance network without via
     close(solved.steadyLayers[i], dt + config.ambient, 1e-5),
   );
 });
+
+test('Reviewed B.Cu plane and labelled launch orientation survive import', () => {
+  const marked =
+    board.slice(0, -1) +
+    `
+  (zone (net 2)(layer "B.Cu")(polygon (pts (xy 100 100)(xy 100 112)(xy 124 112)(xy 124 100))))
+  (gr_text "PORT_2" (at 106 106 0)(layer "Dwgs.User"))
+  (gr_text "PORT_1" (at 118 106)(layer "Dwgs.User")))`;
+  const c = coupon(importCoupon(marked));
+  assert.equal(c.reference, 'B.Cu GND zone');
+  assert.equal(c.ports[0].x, 18);
+  assert.throws(() => importCoupon(marked.replace('xy 124 112', 'xy 122 112')), /B.Cu GND/);
+  assert.throws(() => importCoupon(marked.replace('at 118', 'at 116')), /labels/);
+  assert.throws(() => importCoupon(marked.replace('PORT_2', 'PORT_1')), /exactly one/);
+});

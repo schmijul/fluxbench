@@ -90,13 +90,45 @@ export function coupon(c) {
       throw Error('A ground via touches the RF track.');
     return { at, size: diameter };
   });
+  for (const [
+    i,
+    {
+      at: [x, y],
+      size: a,
+    },
+  ] of vias.entries()) {
+    if (
+      vias
+        .slice(0, i)
+        .some(({ at: [u, v], size: b }) => Math.max(Math.abs(x - u), Math.abs(y - v)) <= (a + b) / 2)
+    )
+      throw Error('Use separated ground vias.');
+  }
   const ports = [ordered[0], ordered.at(-1)].map((t, i) => {
     const [x, y] = i ? t.b : t.a;
     const dx = t.a[0] === t.b[0] ? t.width / 2 : 0,
       dy = dx ? 0 : t.width / 2;
     return { x, y, dx, dy };
   });
-  return { size, height: c.height, er: c.er, tangent: c.tangent, tracks: ordered, vias, ports };
+  if (c.markers) {
+    const labels = c.markers;
+    if (!Array.isArray(labels) || labels.length !== 2)
+      throw Error('Use PORT_1 and PORT_2 at the two RF endpoints.');
+    if (coord(pair(labels[0]), point)) ports.reverse();
+    if (ports.some(({ x, y }, i) => !coord([x, y], pair(labels[i]))))
+      throw Error('Align both port labels with the RF endpoints.');
+  }
+  return {
+    size,
+    height: c.height,
+    er: c.er,
+    tangent: c.tangent,
+    tracks: ordered,
+    vias,
+    ports,
+    reference: c.zone === true ? 'B.Cu GND zone' : 'Assumed B.Cu plane',
+    portSource: c.markers ? 'KiCad labels' : 'Open endpoints',
+  };
 }
 export function importCoupon(text) {
   const nodes = boardRecords(text, [
@@ -111,10 +143,15 @@ export function importCoupon(text) {
     'gr_line',
     'gr_arc',
     'gr_poly',
+    'gr_circle',
+    'gr_curve',
+    'gr_text',
   ]);
   const all = (n, k) => n.filter((x) => Array.isArray(x) && x[0] === k);
   const arg = (n, k) => all(n, k)[0]?.[1];
   const xy = (n, k) => pair(all(n, k)[0]?.slice(1).map(Number));
+  if (nodes.some((n) => n[0].startsWith('gr_') && arg(n, 'layer')?.endsWith('.Cu')))
+    throw Error('Remove graphics on copper layers.');
   const outlines = nodes.filter((n) => arg(n, 'layer') === 'Edge.Cuts');
   if (outlines.length !== 1 || outlines[0][0] !== 'gr_rect')
     throw Error('Use one rectangular Edge.Cuts outline.');
@@ -141,8 +178,7 @@ export function importCoupon(text) {
     signal === ground ||
     segments.some((n) => arg(n, 'net') !== signal || arg(n, 'layer') !== 'F.Cu') ||
     all(nodes, 'arc').length ||
-    all(nodes, 'footprint').length ||
-    all(nodes, 'zone').length
+    all(nodes, 'footprint').length
   )
     throw Error(
       'Export an isolated F.Cu signal coupon without pads, zones or arcs. B.Cu is modeled as a continuous reference plane.',
@@ -165,6 +201,46 @@ export function importCoupon(text) {
     tracks,
     vias,
   };
+  const zones = all(nodes, 'zone');
+  if (zones.length) {
+    const z = zones[0],
+      polygons = all(z, 'polygon'),
+      pts = all(polygons[0] || [], 'pts')[0];
+    const corners = all(pts || [], 'xy').map((n) => n.slice(1).map(Number));
+    if (corners.length === 5 && coord(corners[0], corners[4])) corners.pop();
+    const [x, y] = start,
+      [u, v] = end;
+    if (
+      zones.length !== 1 ||
+      arg(z, 'net') !== ground ||
+      arg(z, 'layer') !== 'B.Cu' ||
+      all(z, 'keepout').length ||
+      polygons.length !== 1 ||
+      corners.length !== 4 ||
+      [
+        [x, y],
+        [u, y],
+        [u, v],
+        [x, v],
+      ].some((pt) => !corners.some((q) => coord(pt, q))) ||
+      corners.some(([a, b], i) => {
+        const [m, n] = corners[(i + 1) % 4];
+        return a !== m && b !== n;
+      })
+    )
+      throw Error('Only solid B.Cu GND zones covering the rectangular outline are supported.');
+    config.zone = true;
+  }
+  const labels = all(nodes, 'gr_text').filter((n) => ['PORT_1', 'PORT_2'].includes(n[1]));
+  if (labels.length) {
+    const points = ['PORT_1', 'PORT_2'].map((label) => labels.find((n) => n[1] === label));
+    if (labels.length !== 2 || points.some((n) => !n)) throw Error('Use exactly one PORT_1 and one PORT_2.');
+    config.markers = points.map((n) =>
+      pair(all(n, 'at')[0]?.slice(1, 3).map(Number)).map(
+        (v, i) => +(v - Math.min(start[i], end[i])).toFixed(6),
+      ),
+    );
+  }
   coupon(config);
   return config;
 }
