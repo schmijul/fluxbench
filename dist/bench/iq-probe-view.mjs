@@ -1,7 +1,7 @@
 import {serializeProject} from '../project/codec.js';
 import {makeStockUhdObservation,readStockUhdFrames} from './stock-uhd-observation.mjs';
 import {componentLabel} from '../component-names.js';
-import {catalog,pinInfo} from '../data.js';
+import {catalog,pinInfo,rfCableModel} from '../data.js';
 import {exampleSc16,MAX_BYTES,SAMPLE_RATE} from '../rf-link/uhd-replay.mjs';
 import {createWorkbenchIqSession,encodeWorkbenchProbeSc16,workbenchIqDbfs,workbenchIqSpectrum} from './workbench-iq.mjs';
 
@@ -16,13 +16,14 @@ async function sc16Fingerprint(input) {
   return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
 }
 
-export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpen}) {
+export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpen,onEditCable}) {
   const ui=id=>document.getElementById(id);
   const controls=ui('iqControls'), source=ui('iqSourceTx'), file=ui('iqSourceFile'), rate=ui('iqSourceRate');
   const useBundled=ui('iqUseBundled');
   const start=ui('iqStart'), pause=ui('iqPause'), stop=ui('iqStop'), status=ui('iqStatus');
   const content=ui('iqProbe'), time=ui('iqTime'), spectrum=ui('iqSpectrum'), size=ui('iqFftSize'), windowType=ui('iqWindow');
   const chart=ui('iqChart'), axis=ui('iqAxis'), panel=ui('measurementPanel');
+  const cableModelButton=ui('iqCableModel');
   const exportButton=ui('iqExportSc16'), exportInfo=ui('iqExportInfo'), exportStatus=ui('iqExportStatus');
   const uhdUrl = action => new URL('/__usrp_virtual/'+action, location.href);
   const uhdButton=ui('iqStockUhdRun'), uhdStatus=ui('iqStockUhdStatus');
@@ -161,6 +162,8 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
     exportButton.disabled=true;
     if(!sampled){last=undefined;return;}
     setText(ui('iqLocation'),ui('measurementLabel').textContent);
+    const model = rfCableModel(point.wire);
+    setText(cableModelButton, model ? 'Edit cable model' : 'Add cable model');
     const windowSize=Number(size.value);
     if(!lastRead || lastRead.cursor!==s.cursor || lastRead.wire!==point.wire
       || lastRead.fraction!==point.fraction || lastRead.size!==windowSize) {
@@ -174,7 +177,9 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
       last=undefined;
       return;
     }
-    setText(ui('iqProbeNote'),`${reading.distanceM.toFixed(2)} m from source · ${reading.lossDb.toFixed(2)} dB cable loss`);
+    setText(ui('iqProbeNote'), model
+      ? `${reading.distanceM.toFixed(2)} m from source · ${reading.lossDb.toFixed(2)} dB cable loss · ${model.lengthM.toFixed(2)} m total`
+      : 'Ideal connection · 0 dB loss');
     setText(ui('iqCarrierLabel'),`Relative to ${formatFrequency(reading.carrierHz)} carrier`);
     ui('iqCarrierLabel').hidden=mode!=='spectrum';
     ui('iqPlotContent').hidden=false;
@@ -182,6 +187,7 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
     setText(exportInfo,`${reading.samples.length} pairs · ${reading.sampleRate.toLocaleString('en-US')} samples/s. Exports the plotted samples, not FFT bins.`);
     renderChart(reading);
   }
+  cableModelButton.addEventListener('click', () => onEditCable(getPoint()?.wire));
   exportButton.addEventListener('click',()=>{
     render();
     if(exportButton.disabled)return;

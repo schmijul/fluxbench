@@ -170,6 +170,9 @@ test("the RF demo exports the exact configured loss and leaves unspecified lengt
   const tx = project.wires.find((wire) => wire.from[1] === "TX");
   tx.lengthM = 5;
   tx.lossPerM = 0.3;
+  const output = project.wires.find((wire) => wire.from[1] === "OUT");
+  delete output.lengthM;
+  delete output.lossPerM;
   const rows = csvRows(wiringCsv(project));
   assert.equal(rows.length, project.wires.length);
   const source = rows.find((row) => row.from_logical_pin === "TX");
@@ -177,6 +180,7 @@ test("the RF demo exports the exact configured loss and leaves unspecified lengt
   assert.equal(source.total_loss_db, "1.5");
   assert.equal(source.domain, "rf");
   assert.equal(rows.find((row) => row.from_logical_pin === "OUT").length_m, "");
+  assert.equal(rows.find((row) => row.from_logical_pin === "OUT").total_loss_db, "");
 });
 
 test("the free-space link exports two RF cables without implying physical link connectors", async () => {

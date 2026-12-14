@@ -1,5 +1,5 @@
 import { componentLabel, customComponentName } from '../component-names.js';
-import { catalog, pinInfo } from '../data.js';
+import { catalog, pinInfo, rfCableModel } from '../data.js';
 import { formatDbm, isMeasurementPointPresent, readMeasurement } from './measurement.js';
 
 const samePoint = (a, b) => !!a && !!b && a.kind === b.kind && (a.kind === 'wire'
@@ -7,7 +7,7 @@ const samePoint = (a, b) => !!a && !!b && a.kind === b.kind && (a.kind === 'wire
 const text = (node, next) => { if (node.textContent !== next) node.textContent = next; };
 
 /** Purely observational UI; selection and pinning are not project state. */
-export function mountMeasurements({ panel, readouts, target, position, positionRow, positionValue, onChange, onMeasure }) {
+export function mountMeasurements({ panel, readouts, target, position, positionRow, positionValue, onChange, onMeasure, onEditCable }) {
   const title = panel.querySelector('#measurementLabel');
   const currentValue = panel.querySelector('#measurementCurrent');
   const pin = panel.querySelector('#measurementPin');
@@ -15,6 +15,8 @@ export function mountMeasurements({ panel, readouts, target, position, positionR
   const baselineLabel = panel.querySelector('#measurementBaselineLabel');
   const baselineValue = panel.querySelector('#measurementBaseline');
   const delta = panel.querySelector('#measurementDelta');
+  const cableDetails = panel.querySelector('#measurementCable');
+  const cableModelButton = panel.querySelector('#measurementCableModel');
   const badgeNodes = new Map();
   let current = null, baseline = null, frame, targets = [], targetSignature = '', selectedTargetValue = '';
 
@@ -29,7 +31,14 @@ export function mountMeasurements({ panel, readouts, target, position, positionR
   function label(point, compact = false) {
     if (point.kind === 'pin') return endpointName(point.id, point.pin, compact);
     const {from, to} = point.wire;
-    return `${endpointName(...from, compact)} → ${endpointName(...to, compact)} · ${Math.round(point.fraction * 100)}%`;
+    return `${endpointName(...from, compact)} → ${endpointName(...to, compact)}`;
+  }
+
+  function rfWire(point) {
+    if (point?.kind !== 'wire' || !isMeasurementPointPresent(frame.state, point)) return false;
+    const [id, pin] = point.wire.from;
+    const source = frame.state.parts.find(p => p.id === id);
+    return !!source && pinInfo(source.type, pin).domain === 'rf';
   }
 
   const isSameTarget = (a, b) => a && b && (a.kind === 'wire' && b.kind === 'wire'
@@ -61,16 +70,23 @@ export function mountMeasurements({ panel, readouts, target, position, positionR
     if (!frame) return;
     updateTargets();
     panel.hidden = !current;
-    const source = current?.kind === 'wire' && frame.state.parts.find(p => p.id === current.wire.from[0]);
-    const adjustable = source && pinInfo(source.type, current.wire.from[1]).domain === 'rf'
-      && isMeasurementPointPresent(frame.state, current);
-    positionRow.hidden = !adjustable;
-    if (adjustable) {
-      const percent = Math.round(current.fraction * 100);
-      if (position.valueAsNumber !== percent) position.value = String(percent);
-      text(positionValue, `${percent}%`);
-    }
+    const cable = rfWire(current);
+    const model = cable ? rfCableModel(current.wire) : null;
+    positionRow.hidden = !model;
+    cableDetails.hidden = cableModelButton.hidden = !cable;
     if (!current) return;
+    if (cable) {
+      text(cableModelButton, model ? 'Edit cable model' : 'Add cable model');
+      if (model) {
+        const distance = `${(current.fraction * model.lengthM).toFixed(2)} / ${model.lengthM.toFixed(2)} m`;
+        const loss = `${(current.fraction * model.lossDb).toFixed(2)} / ${model.lossDb.toFixed(2)} dB loss`;
+        text(cableDetails, `${distance} from source · ${loss}`);
+        const percent = Math.round(current.fraction * 100);
+        if (position.valueAsNumber !== percent) position.value = String(percent);
+        position.setAttribute('aria-valuetext', distance + ' from source');
+        text(positionValue, distance);
+      } else text(cableDetails, 'Ideal connection · 0 dB loss');
+    }
     const now = readMeasurement(frame.state, frame.result, frame.outputs, frame.running, current);
     text(title, label(current, true));
     text(currentValue, now.text);
@@ -83,7 +99,9 @@ export function mountMeasurements({ panel, readouts, target, position, positionR
     // show its marker or previous value. The comparison remains live.
     if (baseline) {
       const reading = readMeasurement(frame.state, frame.result, frame.outputs, frame.running, baseline);
-      text(baselineLabel, label(baseline, true));
+      const pinnedModel = rfWire(baseline) ? rfCableModel(baseline.wire) : null;
+      const pinnedDistance = pinnedModel ? ` · ${(baseline.fraction * pinnedModel.lengthM).toFixed(2)} m` : '';
+      text(baselineLabel, label(baseline, true) + pinnedDistance);
       text(baselineValue, reading.text);
       baselineValue.dataset.status = reading.status;
       delta.hidden = now.status !== 'rf' || reading.status !== 'rf';
@@ -103,6 +121,9 @@ export function mountMeasurements({ panel, readouts, target, position, positionR
   panel.querySelector('#measurementClear').addEventListener('click', () => {
     clear();
     onChange();
+  });
+  cableModelButton.addEventListener('click', () => {
+    if (rfWire(current)) onEditCable(current.wire);
   });
   position.addEventListener('input', () => {
     if (!positionRow.hidden && current?.kind === 'wire') {

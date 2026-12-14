@@ -197,3 +197,7 @@ body>header .brand {font-size:21px}
   #studioNav a:last-child {color:#6151c8;background:#eeecff}
   .labHistory button {line-height:20px;padding:2px 6px}
 }
+
+#measurementCable:not([hidden]) { display: block; margin-top: 4px; }
+.cable-model-action:not([hidden]) { margin-top: 6px; }
+#wireError:empty { display: none; }

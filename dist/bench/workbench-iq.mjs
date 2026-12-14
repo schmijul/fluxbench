@@ -1,4 +1,4 @@
-import { catalog } from '../data.js';
+import { catalog, rfCableModel } from '../data.js';
 import { fftRadix2, parseIqSc16 } from '../fpga/iq.js';
 
 const MAX_WIRES = 16;
@@ -9,7 +9,6 @@ const key = (partId, pin) => JSON.stringify([partId, pin]);
 const isPort = (endpoint, pin) => endpoint?.[0] === pin[0] && endpoint[1] === pin[1];
 const props = part => ({ ...catalog[part.type].props, ...part.props });
 const amplitude = db => 10 ** (db / 20);
-const finiteOr = (value, fallback) => Number.isFinite(Number(value)) ? Number(value) : fallback;
 
 function checkedDb(value, label, min = 0, max = 120) {
   const number = Number(value);
@@ -90,7 +89,7 @@ function compileRoute(state, scalar, txId, carrierHz, sampleRate, total) {
     const accepted = scalar.rfWireSignals.get(wire);
     if (!accepted) throw new Error('The Workbench did not accept the selected RF cable.');
     const lossDb = checkedDb(accepted.lossDb, 'Total cable loss', 0, 240);
-    const lengthM = Math.max(0, finiteOr(wire.lengthM, 1));
+    const lengthM = rfCableModel(wire)?.lengthM ?? 0;
     const stage = {wire, lossDb, lengthM, gain: amplitude(-lossDb), values: new Float64Array(total * 2)};
     stages.push(stage);
     const [targetId, port] = wire.to;

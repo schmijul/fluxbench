@@ -150,9 +150,9 @@ def workbench_filter(page, url):
     page.locator('#run').click()
     page.locator('#consoleDrawer summary').click()
     for name, value in [
-        ('RF Bandpass Filter #2 · IN', '-0.3 dBm'),
-        ('RF Bandpass Filter #2 · OUT', '-40.3 dBm'),
-        ('USRP B200mini #4 · RX', '-20.9 dBm'),
+        ('RF Bandpass Filter #2 · IN', '0.0 dBm'),
+        ('RF Bandpass Filter #2 · OUT', '-40.0 dBm'),
+        ('USRP B200mini #4 · RX', '-20.0 dBm'),
     ]:
         expect(page.locator('#panel tr').filter(has_text=name).locator('td').nth(1)).to_have_text(value)
 

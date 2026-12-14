@@ -98,6 +98,7 @@ def exercise(page, url, viewport):
     page.keyboard.press('ArrowUp')
     expect(choice).to_have_value('0')
     expect(page.locator('#measurementCurrent')).to_contain_text(re.compile(r'[-−]18\.5 dBm'))
+    expect(page.locator('#measurementCable')).to_have_text('3.50 / 7.00 m from source · 3.50 / 7.00 dB loss')
     position=page.locator('#measurementPosition')
     position.focus()
     page.keyboard.press('Home')
@@ -127,6 +128,42 @@ def exercise(page, url, viewport):
     rx_pin=choice.locator('option').filter(has_text=re.compile(r'^USRP B200mini #4 · RX$'))
     choice.select_option(label=rx_pin.text_content())
     expect(page.locator('#measurementCurrent')).to_contain_text('No signal')
+
+def exercise_ideal_cable(page, url, viewport):
+    page.goto(url)
+    circuit = rf_fixture()
+    del circuit['wires'][0]['lengthM']
+    del circuit['wires'][0]['lossPerM']
+    open_fixture(page, circuit)
+    page.locator('#run').click()
+    current = page.locator('#measurementCurrent')
+    details = page.locator('#measurementCable')
+    touch = viewport['width'] < 500
+    for location in (.2, .8):
+        measure_cable(page, RF_SENT, touch, location)
+        expect(current).to_have_text('-15.0 dBm')
+        expect(details).to_have_text('Ideal connection · 0 dB loss')
+    page.locator('#benchToolsDrawer summary').click()
+    expect(page.locator('#measurementPositionRow')).to_be_hidden()
+    page.get_by_role('button', name='Add cable model', exact=True).click()
+    expect(page.locator('#lengthM')).to_have_value('')
+    page.locator('#lengthM').fill('4')
+    page.locator('#lossPerM').fill('2')
+    page.locator('#wireForm button[type=submit]').click()
+    slider = page.locator('#measurementPosition')
+    slider.focus()
+    page.keyboard.press('End')
+    expect(current).to_have_text('-23.0 dBm')
+    expect(details).to_have_text('4.00 / 4.00 m from source · 8.00 / 8.00 dB loss')
+    page.locator('#save').click()
+    page.reload()
+    page.locator('#run').click()
+    measure_cable(page, RF_SENT, touch)
+    expect(details).to_contain_text('/ 8.00 dB loss')
+    page.get_by_role('button', name='Edit cable model', exact=True).click()
+    page.locator('#removeCableModel').click()
+    expect(current).to_have_text('-15.0 dBm')
+    expect(details).to_have_text('Ideal connection · 0 dB loss')
 
 def exercise_gpio(page, url, viewport):
     touch=viewport['width'] < 500
@@ -211,7 +248,7 @@ def main():
     with static_server() as url, sync_playwright() as playwright:
         with getattr(playwright, config.browser).launch(executable_path=config.executable) as browser:
             for viewport in VIEWPORTS:
-                for scenario in (exercise, exercise_gpio, exercise_gpio_truth):
+                for scenario in (exercise, exercise_ideal_cable, exercise_gpio, exercise_gpio_truth):
                     with browser.new_context(viewport=viewport, has_touch=viewport['width'] < 500) as context:
                         page = context.new_page()
                         errors = []

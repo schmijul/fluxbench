@@ -7,6 +7,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 from blink_bench import static_server
+from click_measure import open_fixture, rf_fixture
 
 VIEWPORTS = ({"width": 1440, "height": 1000}, {"width": 390, "height": 850})
 
@@ -81,6 +82,21 @@ def exercise(page, viewport):
     expect(page.locator("#viewFpga")).to_be_visible()
     page.locator("#viewBreadboard").click()
     expect(button).to_be_visible()
+
+    # A previously mounted Arduino demo must stay out of an RF project.
+    page.locator("#viewBench").click()
+    project = rf_fixture()
+    open_fixture(page, project)
+    page.locator("#save").click()
+    page.locator("#viewBreadboard").click()
+    expect(page.locator("#breadboardEmpty")).to_contain_text("No breadboard in this project")
+    expect(button).to_be_hidden()
+    page.locator("#openBreadboardDemo").click()
+    expect(button).to_be_visible()
+    page.locator("#viewBench").click()
+    page.reload()
+    expect(page.locator("#projectTitle")).to_have_text(project["name"])
+    expect(page.locator("#linkcount")).to_have_text(str(len(project["wires"])))
 
 
 def exercise_retry(page, url):

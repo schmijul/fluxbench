@@ -121,8 +121,8 @@ const DEMO = {
   wires: [
     { from: ["uno", "D7"], to: ["amp", "EN"], color: "#f5c451" },
     { from: ["uno", "GND"], to: ["amp", "GND"], color: "#64748b" },
-    { from: ["usrp", "TX"], to: ["amp", "IN"], color: "#22d3ee" },
-    { from: ["amp", "OUT"], to: ["splitter", "IN"], color: "#a78bfa" },
+    { from: ["usrp", "TX"], to: ["amp", "IN"], color: "#22d3ee", lengthM: 1, lossPerM: 0.3 },
+    { from: ["amp", "OUT"], to: ["splitter", "IN"], color: "#a78bfa", lengthM: 1, lossPerM: 0.3 },
   ],
   selected: null,
   code: `// Arduino Uno: toggle the RF amplifier once per second
@@ -483,10 +483,12 @@ function transformRfLevel(part, inputLevel, frequencyHz) {
   return inputLevel;
 }
 
-function cableLoss(wire) {
-  const lengthM = Math.max(0, finite(wire?.lengthM, 1));
-  const lossPerM = Math.max(0, finite(wire?.lossPerM, 0.3));
-  return lengthM * lossPerM;
+export function rfCableModel(wire) {
+  if (wire.lengthM == null && wire.lossPerM == null) return null;
+  // Early projects could store only one cable setting.
+  const lengthM = Math.max(0, finite(wire.lengthM ?? 1, 1));
+  const lossPerM = Math.max(0, finite(wire.lossPerM ?? 0.3, 0.3));
+  return { lengthM, lossPerM, lossDb: lengthM * lossPerM };
 }
 
 function connectionKey(wire) {
@@ -591,7 +593,7 @@ export function solve(state, outputs = {}) {
       // A path may terminate at the RX of the same USRP that originated it;
       // RX has no outgoing transition and therefore cannot close a cycle.
       if (!target || (signal.visited.has(target.id) && target.type !== "usrp")) continue;
-      const lossDb = cableLoss(wire);
+      const lossDb = rfCableModel(wire)?.lossDb ?? 0;
       const inputLevel = signal.level - lossDb;
       if (!Number.isFinite(inputLevel) || !Number.isFinite(signal.level)) continue;
       rfWireSignals.set(wire, { launchDbm: signal.level, lossDb });
