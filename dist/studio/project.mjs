@@ -1,6 +1,9 @@
 import { parseProject, serializeProject } from '../project/codec.js';
 
-export const key = 'fluxbench.workspace.1';
+import { baseband, checkExperiment } from './signal-path.mjs';
+
+export const key = 'fluxbench.workspace.2';
+export const v1Key = 'fluxbench.workspace.1';
 export const legacyKey = 'fluxbench.studio.1';
 export const modules = [
   'signal',
@@ -18,7 +21,8 @@ export const modules = [
 export const maxBytes = 12_000_000;
 export const create = (lab = { name: 'Untitled bench', parts: [], wires: [], scripts: {} }) => ({
   format: 'fluxbench-studio',
-  version: 1,
+  version: 2,
+  experiment: baseband(),
   lab,
   modules: {},
 });
@@ -39,13 +43,26 @@ export function decode(text) {
   if (new TextEncoder().encode(text).length > maxBytes) throw new Error('Studio projects must fit in 12 MB.');
   const doc = JSON.parse(text);
   if (doc?.format === 'fluxbench') return create(parseProject(text));
-  if (doc?.format !== 'fluxbench-studio' || doc.version !== 1 || !record(doc.modules))
-    throw new Error('Expected a Fluxbench or Studio v1 project.');
+  if (doc?.format !== 'fluxbench-studio' || ![1, 2].includes(doc.version) || !record(doc.modules))
+    throw new Error('Expected a Fluxbench or Studio v1 or v2 project.');
   for (const [name, value] of Object.entries(doc.modules)) {
     if (!modules.includes(name) || !record(value)) throw new Error('Invalid Studio tool settings.');
   }
   check(doc.modules);
-  return { ...create(parseProject(JSON.stringify(doc.lab))), modules: doc.modules };
+  const project = create(parseProject(JSON.stringify(doc.lab)));
+  if (doc.version === 2) {
+    check(doc.experiment);
+    checkExperiment(doc.experiment);
+    const pin = doc.experiment.pinned;
+    if (pin?.lab) {
+      const { parts, wires } = parseProject(JSON.stringify({ format: 'fluxbench', version: 1, ...pin.lab }));
+      pin.lab = { parts, wires };
+    }
+    if (doc.experiment.path.kind === 'network' && !doc.modules.network)
+      throw Error('Missing RF network in this project.');
+    project.experiment = doc.experiment;
+  }
+  return { ...project, modules: doc.modules };
 }
 export function encode(project) {
   const text = JSON.stringify({ ...project, lab: JSON.parse(serializeProject(project.lab)) }, null, 2);
@@ -53,13 +70,15 @@ export function encode(project) {
   return text + '\n';
 }
 export function restore(storage) {
-  const raw = storage.getItem(key);
+  const raw = storage.getItem(key) ?? storage.getItem(v1Key);
   if (raw) return decode(raw);
   const old = storage.getItem(legacyKey);
   return old ? create(JSON.parse(serializeProject(JSON.parse(old)))) : create();
 }
 export function persist(storage, project) {
-  storage.setItem(key, JSON.stringify({ ...project, lab: JSON.parse(serializeProject(project.lab)) }));
+  const raw = JSON.stringify({ ...project, lab: JSON.parse(serializeProject(project.lab)) });
+  if (new TextEncoder().encode(raw).length > maxBytes) throw Error('Studio projects must fit in 12 MB.');
+  storage.setItem(key, raw);
 }
 // Immutable snapshots. Unchanged modules are shared between history entries.
 export function timeline(initial) {

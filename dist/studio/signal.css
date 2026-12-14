@@ -440,3 +440,23 @@
     margin-top: 16px;
   }
 }
+.sg-selected {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+.sg-sidebar .sg-selected button {
+  width: auto;
+  flex: none;
+  padding: 3px 7px;
+  margin-left: auto;
+  font-size: 12px;
+}
+.sg-pin-issue {
+  margin-top: 12px;
+  color: var(--bad);
+}

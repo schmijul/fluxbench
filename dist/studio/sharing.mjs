@@ -8,14 +8,23 @@ export function reconcile(base, local, remote, active, choice) {
   const conflicts = [];
   function pick(name, prev, here, other) {
     if (same(other, prev) || same(here, other)) return here;
-    if (name !== active && same(here, prev)) return other;
+    const dependency = active === 'signal' && local.experiment.path.kind === name;
+    if (name !== active && !dependency && same(here, prev)) return other;
     conflicts.push(name);
     return choice === 'saved' ? other : here;
   }
   const lab = pick('lab', base.lab, local.lab, remote.lab);
   const merged = { ...local, lab, modules: {} };
+  // Signal settings, path and pin are a single experiment. Taking just the
+  // seed or path from a concurrent edit could invalidate a comparison.
+  const signal = (doc) => ({ settings: doc.modules.signal, experiment: doc.experiment });
   for (const name of modules) {
-    const value = pick(name, base.modules[name], local.modules[name], remote.modules[name]);
+    let value;
+    if (name === 'signal') {
+      const picked = pick(name, signal(base), signal(local), signal(remote));
+      merged.experiment = picked.experiment;
+      value = picked.settings;
+    } else value = pick(name, base.modules[name], local.modules[name], remote.modules[name]);
     if (value !== undefined) merged.modules[name] = value;
   }
   return { merged, conflicts };
@@ -51,7 +60,7 @@ export function sharedWorkspace({ initial, read, active, replace, report }) {
       base = write ? restore(localStorage) : latest;
       bar.hidden = true;
       paused = false;
-      if (changed) replace(merged, choice === 'saved' && conflicts.includes(active()));
+      if (changed) replace(merged, choice === 'saved' && conflicts.length > 0);
       report('');
       return true;
     } catch (e) {

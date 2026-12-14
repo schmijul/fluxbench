@@ -1,21 +1,21 @@
 import { evaluateBackoff } from './assessment.mjs';
-import { simulate } from './ofdm.mjs';
+import { capturePath, evaluateSignal } from './signal-engine.mjs';
 import { readCapture } from './stream-files.mjs';
 
-self.onmessage = async ({ data: { config, files, requirements } }) => {
+self.onmessage = async ({ data: { config, files, requirements, inputs } }) => {
   try {
     if (files) {
       const { sampleRate, samples } = await readCapture(files);
       if (sampleRate && sampleRate !== config.sampleRate)
         throw Error('Sample rate differs from OFDM settings.');
-      const { metrics } = simulate(config, samples);
+      const path = await capturePath(samples, config.sampleRate);
+      const { metrics } = evaluateSignal(config, { path, capture: samples });
       if (!Number.isFinite(metrics.evm)) throw Error('No usable EVM in this capture.');
-      const digest = crypto.subtle ? await crypto.subtle.digest('SHA-256', samples) : null;
-      const hash =
-        digest && Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, '0')).join('');
-      postMessage({ metrics, hash });
+      postMessage({ metrics, hash: path.sha256 });
     } else {
-      postMessage(evaluateBackoff(config, requirements, (i, n) => postMessage({ progress: i + ' / ' + n })));
+      postMessage(
+        evaluateBackoff(config, requirements, (i, n) => postMessage({ progress: i + ' / ' + n }), inputs),
+      );
     }
   } catch (e) {
     postMessage({ error: e.message });

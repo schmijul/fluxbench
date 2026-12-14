@@ -13,7 +13,7 @@ def immediate_save(context, url):
         document.querySelector('#projectMenu').click();
         document.querySelector('#loadBlinkExample').click();
         document.querySelector('#save').click();
-        return JSON.parse(localStorage.getItem('fluxbench.workspace.1'));
+        return JSON.parse(localStorage.getItem('fluxbench.workspace.2'));
     }""")
     assert snapshot['lab']['name'] == page.locator('#projectTitle').text_content()
     assert snapshot['lab']['parts']
@@ -33,7 +33,7 @@ def exercise(context, url):
         expect(p.locator('.sg-metrics')).to_contain_text('EVM')
 
     def saved():
-        return json.loads(a.evaluate("localStorage.getItem('fluxbench.workspace.1')"))
+        return json.loads(a.evaluate("localStorage.getItem('fluxbench.workspace.2')"))
 
     a.locator('.sg-actions select').select_option('Two paths')
     expect(b.locator('#workspaceChanges')).to_be_visible()

@@ -1,4 +1,5 @@
 import { restore, create, timeline, decode, encode, maxBytes } from './project.mjs';
+import { baseband } from './signal-path.mjs';
 import { sharedWorkspace } from './sharing.mjs';
 import { mountReview } from './review.mjs';
 const $ = (selector) => document.querySelector(selector);
@@ -35,8 +36,8 @@ const pages = {
   ],
   radio: [
     'Wireless PHY',
-    'Generate a wireless frame and check the receiver.',
-    'WLAN IEEE 802.11a Wi-Fi 5G NR SSB PBCH synchronization',
+    'Check a wireless frame or run a 5G session.',
+    'WLAN IEEE 802.11a Wi-Fi 5G session NR SSB PBCH PDSCH PUSCH synchronization',
   ],
   physics: [
     'RF & PCB',
@@ -130,10 +131,24 @@ function change(next) {
   log.push(next);
   sync();
 }
-function update(module, settings) {
-  if (JSON.stringify(settings) === JSON.stringify(log.value.modules[module] ?? {})) return;
-  change({ ...log.value, modules: { ...log.value.modules, [module]: structuredClone(settings) } });
-  review.changed();
+function update(module, settings, experiment = log.value.experiment) {
+  const changed = JSON.stringify(settings) !== JSON.stringify(log.value.modules[module] ?? {});
+  if (
+    !changed &&
+    (experiment === log.value.experiment ||
+      JSON.stringify(experiment) === JSON.stringify(log.value.experiment))
+  )
+    return;
+  change({
+    ...log.value,
+    experiment: experiment === log.value.experiment ? experiment : structuredClone(experiment),
+    modules: {
+      ...(experiment.path.kind === 'network' ? { network: {} } : {}),
+      ...log.value.modules,
+      [module]: structuredClone(settings),
+    },
+  });
+  if (changed && current === module) review.changed();
 }
 async function render() {
   const turn = ++revision;
@@ -161,6 +176,13 @@ async function render() {
       get,
       save: (settings) => {
         if (turn === revision) update(current, settings);
+      },
+      experiment: () => structuredClone(log.value.experiment),
+      saveExperiment: (settings, experiment) => {
+        if (turn === revision && current === 'signal') update('signal', settings, experiment);
+      },
+      saveNetwork: (settings) => {
+        if (turn === revision) update('network', settings);
       },
       lab: () => structuredClone(log.value.lab),
       actions,
@@ -208,7 +230,7 @@ $('#name').onchange = (e) => {
 };
 $('.dismiss').onclick = () => files.close();
 $('#reset').onclick = () => {
-  update(current, {});
+  update(current, {}, current === 'signal' ? baseband() : log.value.experiment);
   files.close();
   render();
 };

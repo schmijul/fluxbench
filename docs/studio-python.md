@@ -20,13 +20,14 @@ NumPy files and array experiments.
 
 ## Replay a project
 
-Use a Studio v1 export with the corresponding tool settings saved, or use a
+Use a Studio v2 or v1 export with the corresponding tool settings saved, or use a
 JSON file containing just those settings. For example, `{"channel":"ideal"}`
 selects the OFDM reference channel. An omitted setting uses the
 [engine default](../dist/studio/ofdm.mjs). No JS or Python code in an imported
 project runs in these commands.
 
 ```sh
+python -m fluxbench ofdm dist/examples/filter.fluxbench-studio.json
 python -m fluxbench ofdm bench.json --network bench.json
 python -m fluxbench --html measured.html capture bench.json rx.sigmf-data
 python -m fluxbench --html limits.html hardware bench.json
@@ -42,6 +43,35 @@ long recordings first. A capture replaces the simulated channel. Its SNR
 field is empty. The network option applies complex S21 to each FFT bin
 around the network's marker frequency. This model assumes no intersymbol
 interference. A capture and an S21 attachment are mutually exclusive.
+
+## Select the signal path
+
+Both `run_ofdm` and `sweep_ofdm` use the saved v2 signal path. V1 and plain
+settings default to baseband. The returned `engine` and `path` identify the
+model and measurement point. For a saved capture, supply `capture=` or use
+`ofdm bench.json --capture rx.cf32`. The bridge verifies the rate and the
+SHA-256 of decoded CF32 pairs before evaluating. A missing probe, mismatched
+recording or unsupported engine fails the run. Sweeps require a simulated path.
+
+| Selection | Python option | Terminal option |
+|---|---|---|
+| Saved reference | `path="pinned"` | `--path pinned` |
+| Lab endpoint | `path={"kind":"lab","probe":"rx/RX"}` | `--probe rx/RX` |
+| Saved network | `path="network"` | `--path network` |
+| Baseband | `path="baseband"` | `--path baseband` |
+
+Omit `grid` or `--grid` to repeat the SNR points stored in a project.
+An explicit grid can vary rate, seed, PA back-off or other settings.
+The same evaluator rebuilds the Lab response or Touchstone bins for each frame.
+
+```python
+from fluxbench import sweep_ofdm
+
+bench = "dist/examples/filter.fluxbench-studio.json"
+for row in sweep_ofdm(bench, grid={"sampleRate": [500000, 1000000]}):
+    print(row["path"]["probe"], row["metrics"]["evm"], row["metrics"]["errors"])
+# Receiver rx/RX gives 1.427% and 14.25% RMS EVM, with 0 and 2 bit errors.
+```
 
 ## Batch experiments
 

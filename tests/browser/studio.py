@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 from blink_bench import VIEWPORTS, static_server
+from studio_signal import replay_signal
 
 
 def exercise(page, url, viewport, screenshots):
@@ -170,6 +171,8 @@ def exercise(page, url, viewport, screenshots):
     data=downloaded.value.path().read_bytes()
     project=json.loads(data)
     assert project['lab']['name']=='RF Spectrum Probe'
+    assert project['version'] == 2
+    assert project['experiment']['path'] == {'kind':'lab', 'probe':'rx/RX'}
     assert project['modules']['arrays']['elements'] == 4
     assert set(project['modules'])=={'signal','stream','circuit','network','hardware', 'flow', 'instruments', 'radio', 'physics', 'receiver', 'arrays'}
     loc('#project').click()
@@ -184,8 +187,6 @@ def exercise(page, url, viewport, screenshots):
     loc('#project').click()
     loc('#example').click()
     expect(loc('h1')).to_have_text('OFDM lab')
-    loc('.sg-lab summary').click()
-    loc('.sg-path').click()
     expect(loc('.sg-note')).to_contain_text('Receiver')
     expect(loc('.sg-metrics')).to_contain_text('1.427%')
     expect(loc('.sg-details')).to_contain_text('0 errors in 2,688 bits')
@@ -209,5 +210,6 @@ if __name__=='__main__':
         for viewport in VIEWPORTS:
             with browser.new_context(viewport=viewport) as context:
                 exercise(context.new_page(),base,viewport,args.screenshots)
+                replay_signal(context.new_page(),base)
                 print('Passed',args.browser,viewport)
         browser.close()

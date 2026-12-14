@@ -3,6 +3,7 @@ import { encodeCapture } from './stream-files.mjs';
 import { zeroErrorBound } from './assessment.mjs';
 import { risingEdge } from './signal-instruments.mjs';
 import { fromLab } from './stream-core.mjs';
+import { activeInputs } from './signal-path.mjs';
 import { draw, titles, asCsv } from './signal-plots.mjs';
 
 const presets = {
@@ -231,6 +232,14 @@ function template() {
         </form>
         <div class="card sg-options">
           <h3>Experiments</h3>
+          <div class="sg-selected" hidden>
+            <span class="sg-route"></span>
+            <button type="button" class="sg-bypass">Use baseband</button>
+          </div>
+          <div class="sg-pin-issue" hidden>
+            <p></p><button type="button" class="sg-pin-load">Reattach reference</button>
+            <button type="button" class="sg-pin-remove">Remove reference</button>
+          </div>
           <details><summary>SNR sweep</summary>
             <p>Reuse one seed across noise levels. Values in dB.</p>
             <div class="sg-range">${['Start', 'End', 'Step'].map((l, i) => `<label class="field">${l}<input type="number" value="${[0, 36, 3][i]}" step="any" required></label>`).join('')}</div>
@@ -247,7 +256,7 @@ function template() {
             <button type="button" class="sg-path">Run through probe</button>
           </details>
           <details><summary>PA back-off sweep</summary>
-            <p>Find the lowest tested Rapp input back-off meeting the <a href="#hardware">SDR targets</a> for this frame. Same seed and noise settings, without S21. Default limits are 5% EVM and 0.0001 observed BER.</p>
+            <p>Find the lowest tested Rapp input back-off meeting the <a href="#hardware">SDR targets</a> for this frame. Uses the active path, seed and noise settings. Default limits are 5% EVM and 0.0001 observed BER.</p>
             <button type="button" class="sg-opt">Sweep 1–16 dB</button>
             <p class="sg-best" role="status"></p>
             <button type="button" hidden class="sg-apply">Apply &amp; run</button>
@@ -290,6 +299,34 @@ export function mount(root, api) {
     disposed = false,
     runNumber = 0,
     active = 0;
+  const experiment = api.experiment();
+  let selectedFiles, runSnapshot;
+  function inputs(path) {
+    return activeInputs(
+      path,
+      path.kind === 'lab' && api.lab(),
+      path.kind === 'network' && api.get('network'),
+    );
+  }
+  function saveSettings() {
+    delete experiment.snrs;
+    api.saveExperiment(config, experiment);
+  }
+  function pathControls() {
+    const { path } = experiment;
+    const captured = path.kind === 'capture';
+    $('.sg-selected').hidden = path.kind === 'baseband';
+    $('.sg-route').textContent = captured
+      ? 'RX · ' + path.sha256.slice(0, 10)
+      : path.kind === 'lab'
+        ? 'Lab · ' + path.probe
+        : 'Network · S21';
+    $('.sg-load').textContent = captured ? 'Reattach RX file' : 'Load RX file';
+    $('.sg-sweep').disabled = $('.sg-opt').disabled = captured;
+    $('.sg-pin').textContent = experiment.pinned ? 'Unpin' : 'Pin run';
+    $('.sg-pin').setAttribute('aria-pressed', !!experiment.pinned);
+    if (!experiment.pinned) $('.sg-pin-issue').hidden = true;
+  }
   const chartSlots = all('.sg-chart').map((card, i) => {
     const selector = card.querySelector('select');
     const canvas = card.querySelector('canvas'),
@@ -415,7 +452,9 @@ export function mount(root, api) {
         ]
           .filter(Boolean)
           .join(' · ')) +
-      (pinned ? ' · pinned #' + pinned.number : '');
+      (pinned
+        ? ' · pinned ' + (pinned.number ? '#' + pinned.number : num(pinned.config.sampleRate / 1e6) + ' MS/s')
+        : '');
     $('.sg-details').textContent = [
       m.errors + ' errors in ' + m.bits.toLocaleString('en-US') + ' bits',
       ...(m.errors === 0
@@ -430,18 +469,30 @@ export function mount(root, api) {
     ].join(' · ');
     for (const slot of chartSlots) slot.render();
   }
-  $('.sg-pin').onclick = (e) => {
-    pinned = pinned ? null : result;
-    e.currentTarget.setAttribute('aria-pressed', !!pinned);
-    e.currentTarget.textContent = pinned ? 'Unpin' : 'Pin run';
+  $('.sg-pin').onclick = () => {
+    if (experiment.pinned) {
+      pinned = null;
+      delete experiment.pinned;
+    } else {
+      pinned = result;
+      experiment.pinned = runSnapshot;
+    }
+    api.saveExperiment(config, experiment);
+    pathControls();
     render();
   };
+  $('.sg-pin-remove').onclick = () => $('.sg-pin').click();
   $('.sg-report').onclick = () => {
     const rows = ['field,value'];
     for (const [group, obj] of Object.entries({
+      path: { engine: result.engine, ...result.path },
       settings: result.config,
       metrics: result.metrics,
-      ...(pinned && { reference: pinned.metrics, referenceSettings: pinned.config }),
+      ...(pinned && {
+        reference: pinned.metrics,
+        referenceSettings: pinned.config,
+        referencePath: { engine: pinned.engine, ...pinned.path },
+      }),
     })) {
       for (const [key, val] of Object.entries(obj)) rows.push(group + '.' + key + ',' + (val ?? ''));
     }
@@ -503,7 +554,8 @@ export function mount(root, api) {
     worker = null;
     go.textContent = $('.sg-mobile-run').textContent = 'Run OFDM';
     host.setAttribute('aria-busy', false);
-    for (const b of all('.sg-options button')) b.disabled = false;
+    for (const b of all('.sg-options button, .sg-pin')) b.disabled = false;
+    pathControls();
   }
   function configure() {
     for (const field of form.elements)
@@ -576,7 +628,7 @@ export function mount(root, api) {
         $('.sg-apply').hidden = false;
         $('.sg-apply').onclick = () => {
           loadConfig({ ...config, backoff: first.backoff });
-          api.save({ ...config });
+          saveSettings();
           showStage(1);
           run();
         };
@@ -584,17 +636,32 @@ export function mount(root, api) {
     };
     task.postMessage({
       config,
+      inputs: { path: experiment.path, ...inputs(experiment.path) },
       requirements: api.get('hardware').requirements ?? { evmPct: 5, ber: 0.0001 },
     });
   };
-  function run(extra = {}) {
+  function run({ path = experiment.path, files, snrs, pinFiles } = {}) {
     resetSweep();
     stop();
     if (!configure()) return;
+    if (path?.kind === 'capture') {
+      files ??= selectedFiles;
+      if (!files) {
+        $('.sg-load').closest('details').open = true;
+        return fail('Reattach the RX capture with SHA-256 ' + path.sha256 + ' or choose Use baseband.');
+      }
+    }
+    const attached = path ? inputs(path) : {};
+    const pin = experiment.pinned;
+    let reference;
+    if (pin && !pinned) {
+      if (pin.path.kind === 'capture' && pin.path.sha256 === path?.sha256) pinFiles ??= files;
+      reference = { ...pin, files: pinFiles };
+    }
     alert.hidden = true;
     go.textContent = $('.sg-mobile-run').textContent = 'Cancel';
     host.setAttribute('aria-busy', true);
-    for (const b of all('.sg-options button')) b.disabled = true;
+    for (const b of all('.sg-options button, .sg-pin')) b.disabled = true;
     api.status('Simulating…');
     try {
       const task = new Worker(new URL('./signal-worker.mjs', import.meta.url), { type: 'module' });
@@ -610,7 +677,24 @@ export function mount(root, api) {
           fail(data.error);
           return;
         }
-        result = { ...data.result, note: data.note, number: ++runNumber };
+        result = { ...data.result, number: ++runNumber };
+        selectedFiles = files;
+        runSnapshot = { engine: result.engine, config: result.config, path: result.path, ...attached };
+        if (snrs) runSnapshot.snrs = snrs;
+        // A failed path selection must never replace a previously working project.
+        const changed =
+          JSON.stringify([experiment.path, experiment.snrs]) !== JSON.stringify([result.path, snrs]);
+        experiment.path = result.path;
+        if (snrs) experiment.snrs = snrs;
+        else delete experiment.snrs;
+        if (changed) api.saveExperiment(config, experiment);
+        if (data.pinned) pinned = data.pinned;
+        $('.sg-pin-issue').hidden = !data.pinError;
+        if (data.pinError) {
+          $('.sg-pin-issue p').textContent = 'Pinned run unavailable. ' + data.pinError;
+          $('.sg-pin-load').hidden = pin.path.kind !== 'capture';
+        }
+        pathControls();
         if (result.sweep) chartSlots[1].selector.value = 'sweep';
         dirty = false;
         render();
@@ -623,7 +707,7 @@ export function mount(root, api) {
         stop();
         fail(e.message || 'The OFDM worker could not start. Serve FluxBench over HTTP.');
       };
-      task.postMessage({ config, ...extra });
+      task.postMessage({ config, path, ...attached, files, snrs, pinned: reference });
     } catch (e) {
       stop();
       fail(e.message);
@@ -659,12 +743,12 @@ export function mount(root, api) {
           : value;
     preset.value = '';
     showStage(active);
-    api.save({ ...config });
+    saveSettings();
   };
   preset.onchange = () => {
     loadConfig({ ...defaults, ...presets[preset.value] });
     dirty = true;
-    api.save({ ...config });
+    saveSettings();
     render();
     run();
   };
@@ -675,22 +759,31 @@ export function mount(root, api) {
     const hint = $('.sg-lab-hint');
     try {
       const { nodes } = fromLab(api.lab(), config.sampleRate);
-      for (const node of nodes) select.add(new Option(node.label, node.id));
-      select.selectedIndex = nodes.length - 1;
+      for (const node of nodes) select.add(new Option(node.label, node.probe));
+      if (nodes.some((n) => n.probe === experiment.path.probe)) select.value = experiment.path.probe;
+      else select.selectedIndex = nodes.length - 1;
       hint.textContent = api.lab().name;
     } catch {
       hint.textContent = 'In Lab, open Project → Load RF spectrum probe or wire a USRP TX.';
     }
     select.hidden = $('.sg-path').hidden = !select.options.length;
   };
-  $('.sg-path').onclick = () => run({ lab: api.lab(), point: $('.sg-point').value });
-  $('.sg-s21').onclick = () => run({ network: api.get('network') ?? {} });
+  $('.sg-path').onclick = () => run({ path: { kind: 'lab', probe: $('.sg-point').value } });
+  $('.sg-s21').onclick = () => run({ path: { kind: 'network' } });
+  $('.sg-bypass').onclick = () => run({ path: { kind: 'baseband' } });
   const upload = $('input[type=file]');
-  $('.sg-load').onclick = () => upload.click();
-  upload.onchange = () => {
-    if (upload.files.length) run({ files: Array.from(upload.files) });
-    upload.value = '';
-  };
+  function pickCapture(reference) {
+    upload.onchange = () => {
+      const files = Array.from(upload.files);
+      upload.value = '';
+      if (!files.length) return;
+      if (reference) run({ pinFiles: files, snrs: experiment.snrs });
+      else run({ files, path: experiment.path.kind === 'capture' ? experiment.path : null });
+    };
+    upload.click();
+  }
+  $('.sg-load').onclick = () => pickCapture(false);
+  $('.sg-pin-load').onclick = () => pickCapture(true);
   $('.sg-sweep').onclick = () => {
     const [start, end, step] = all('.sg-range input').map((f) => f.valueAsNumber);
     const length = Math.floor((end - start) / step + 1e-8) + 1;
@@ -715,7 +808,14 @@ export function mount(root, api) {
   });
   $('.sg-results').hidden = true;
   loadConfig(api.read() || {});
-  run();
+  if (experiment.snrs) {
+    const snrs = experiment.snrs;
+    const values = [snrs[0], snrs.at(-1), +(snrs[1] - snrs[0]).toFixed(10)];
+    all('.sg-range input').forEach((input, i) => {
+      input.value = values[i];
+    });
+  }
+  run({ snrs: experiment.snrs });
   return () => {
     disposed = true;
     optimizer?.terminate();

@@ -1,6 +1,10 @@
 {
   "format": "fluxbench-studio",
-  "version": 1,
+  "version": 2,
+  "experiment": {
+    "engine": "ofdm-2",
+    "path": { "kind": "lab", "probe": "rx/RX" }
+  },
   "lab": {
     "format": "fluxbench",
     "version": 1,
@@ -130,6 +134,7 @@
       "equalizer": "zf",
       "estimator": "preamble",
       "code": "none",
+      "decoding": "hard",
       "jitter": 0,
       "memory": 0,
       "amPm": 0,
