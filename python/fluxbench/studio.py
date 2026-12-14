@@ -24,7 +24,7 @@ Project = Union[Mapping[str, Any], str, os.PathLike[str]]
 def _request(action, *, repo_root=None, node="node", timeout=60, **fields):
     _check_rf_run_options(node, timeout)
     root = Path(repo_root).expanduser().resolve() if repo_root is not None else Path(__file__).resolve().parents[2]
-    script = root / "cli" / "studio-json.mjs"
+    script = root / "cli" / ("radio-json.mjs" if action == "radio" else "studio-json.mjs")
     if not script.is_file():
         raise FluxBenchError("Studio checkout not found. Pass repo_root.")
     try:
@@ -54,9 +54,64 @@ def _config(settings, key="signal"):
     obj = _read_project({} if settings is None else settings, limit=12_000_000)
     if "modules" not in obj:
         return obj
-    if obj.get("version") != 1 or not isinstance(obj["modules"], dict) or not isinstance(obj["modules"].get(key), dict):
-        raise ValueError(f"Expected a version 1 Studio project containing {key}")
+    if obj.get("version") not in (1, 2) or not isinstance(obj["modules"], dict) or not isinstance(obj["modules"].get(key), dict):
+        raise ValueError(f"Expected a Studio v1 or v2 project containing {key}")
     return obj["modules"][key]
+
+
+def _experiment(settings, path, *, network=None, capture=False):
+    """Resolve the saved path before reducing a Studio project to its module settings."""
+    project = _read_project({} if settings is None else settings, limit=12_000_000)
+    config = _config(project)
+    modules = project.get("modules", {})
+    saved = {}
+    if "modules" in project and project.get("version") == 2:
+        saved = project.get("experiment")
+        if not isinstance(saved, dict) or not isinstance(saved.get("path"), dict) or not saved.get("engine"):
+            raise ValueError("Missing Studio v2 signal path or engine")
+    fields = {}
+    if path == "pinned":
+        saved = saved.get("pinned")
+        if not isinstance(saved, dict) or not isinstance(saved.get("config"), dict) or not saved.get("engine"):
+            raise ValueError("No pinned experiment in this project")
+        config = saved["config"]
+        project = modules = saved
+        path = saved.get("path")
+        if not isinstance(path, dict):
+            raise ValueError("Missing pinned signal path")
+    if "engine" in saved:
+        fields["engine"] = saved["engine"]
+    if isinstance(path, str):
+        path = {"kind": path}
+    if path is None:
+        if network is not None:
+            path = {"kind": "network"}
+        elif capture:
+            # An explicit recording can replace a simulated path. A saved
+            # recording, on the other hand, must be the same CF32 data.
+            if saved.get("path", {}).get("kind") != "capture":
+                return config, fields, None
+            path = saved["path"]
+        else:
+            path = saved.get("path", {"kind": "baseband"})
+    if not isinstance(path, Mapping) or path.get("kind") not in ("baseband", "lab", "network", "capture"):
+        raise ValueError("Choose baseband, lab, network, capture or pinned")
+    kind = path["kind"]
+    if capture != (kind == "capture"):
+        raise ValueError("Reattach the saved RX capture or select a simulated path without a recording")
+    if network is not None and kind != "network":
+        raise ValueError("Choose either a network or another path")
+    if kind == "network":
+        fields["network"] = modules.get("network") if network is None else _config(network, "network")
+        if not isinstance(fields["network"], dict):
+            raise ValueError("Missing RF network in this project")
+    if kind == "lab":
+        lab = project.get("lab")
+        if not isinstance(lab, dict):
+            raise ValueError("Expected Lab wiring in this project")
+        fields["lab"] = {"parts": lab.get("parts"), "wires": lab.get("wires")}
+    fields["path"] = dict(path)
+    return config, fields, saved.get("snrs")
 
 
 def _checked(values, limit=_MAX_IQ):
@@ -193,13 +248,15 @@ def write_iq(path: str | os.PathLike[str], samples: Iterable[complex], *, sample
 def run_ofdm(
     settings: Project | None = None, *, traces: bool = False,
     capture: Iterable[complex] | str | os.PathLike[str] | None = None,
-    network: Project | None = None,
+    network: Project | None = None, path: str | Mapping | None = None,
     channel: Callable[[list[complex], dict], Iterable[complex]] | None = None,
     receiver: Callable[[list[complex], dict], Iterable[int]] | None = None,
     repo_root=None, node="node", timeout=60,
 ) -> dict[str, Any]:
     """Run the same seeded OFDM frame as Signal, optionally with a local channel or receiver.
 
+    A Studio v2 project uses its saved signal path by default. Choose path="pinned"
+    for the reference run, path="baseband" for a bypass, or supply a path descriptor.
     A capture replaces the channel. The transmitter settings and seed must match.
     Channel and receiver callbacks run in the calling Python process. The receiver
     receives samples plus configuration and returns one binary decision per TX bit.
@@ -207,14 +264,15 @@ def run_ofdm(
     if sum(x is not None for x in (capture, channel, network)) > 1:
         raise ValueError("Choose a capture, Python channel or network")
     opts = dict(repo_root=repo_root, node=node, timeout=timeout)
-    config = _config(settings)
+    if channel is not None and path is not None:
+        raise ValueError("Choose either a Python channel or an experiment path")
+    config, fields, _ = _experiment(settings, path, network=network, capture=capture is not None or channel is not None)
     if channel is not None:
         base = run_ofdm(config, traces=True, **opts)
         capture = channel(base["tx"], base["config"].copy())
         if capture is None or isinstance(capture, (str,os.PathLike)):
             raise ValueError("Python channel must return samples")
         del base
-    fields = {} if network is None else {"network":_config(network,"network")}
     if capture is not None:
         if isinstance(capture, (str,os.PathLike)):
             if Path(capture).suffix.lower() == ".sigmf-data":
@@ -245,15 +303,19 @@ def run_ofdm(
         if traces:
             result["customBits"] = observed
         else:
-            result = {k:result[k] for k in ("schemaVersion","source","config","metrics","custom","cf32Sha256") if k in result}
+            result = {k:result[k] for k in ("schemaVersion","source","path","engine","config","metrics","custom","cf32Sha256") if k in result}
     return result
 
 
 def sweep_ofdm(
-    settings: Project | None = None, *, grid: Mapping[str, Iterable[Any]], repo_root=None,
-    node="node", timeout=60,
+    settings: Project | None = None, *, grid: Mapping[str, Iterable[Any]] | None = None,
+    path: str | Mapping | None = None, network: Project | None = None,
+    repo_root=None, node="node", timeout=60,
 ) -> list[dict[str,Any]]:
-    """Cartesian sweep over 1–512 frames in one process. Include seed for Monte Carlo."""
+    """Sweep 1–512 frames through one path. Omit grid to replay a saved SNR sweep."""
+    base, fields, snrs = _experiment(settings, path, network=network)
+    if grid is None and snrs:
+        grid = {"snr": snrs}
     if not isinstance(grid, Mapping) or not grid:
         raise ValueError("Pass at least one sweep axis")
     axes = []
@@ -263,9 +325,8 @@ def sweep_ofdm(
         axes.append(list(itertools.islice(axis,513)))
         if not axes[-1] or math.prod(map(len,axes)) > 512:
             raise ValueError("Expected 1–512 sweep cases")
-    base = _config(settings)
     configs = [{**base, **dict(zip(grid,row))} for row in itertools.product(*axes)]
-    return _request("sweep", configs=configs, repo_root=repo_root, node=node, timeout=timeout)
+    return _request("sweep", configs=configs, **fields, repo_root=repo_root, node=node, timeout=timeout)
 
 
 def compare_hardware(

@@ -62,6 +62,9 @@ def main():
         cmd = sub.add_parser(name)
         cmd.add_argument("project",type=Path, nargs="?" if name in ("ofdm","network","sweep") else None,
                          help="Studio project or module JSON")
+        if name in ("ofdm", "sweep"):
+            cmd.add_argument("--path", choices=["pinned", "baseband", "network"], help="Override the saved OFDM path")
+            cmd.add_argument("--probe", help="Run through a Lab endpoint, e.g. rx/RX")
         if name == "ofdm":
             group = cmd.add_mutually_exclusive_group()
             group.add_argument("--capture", type=Path, help="Override RX with a recording")
@@ -71,11 +74,15 @@ def main():
         if name == "capture":
             cmd.add_argument("recording",type=Path)
         if name == "sweep":
-            cmd.add_argument("--grid",type=Path,required=True,help="JSON mapping keys to arrays")
+            cmd.add_argument("--grid",type=Path,help="JSON grid, defaults to the saved SNR sweep")
         if name == "circuit":
             cmd.add_argument("--ngspice",action="store_true",help="Run local ngspice DC operating point")
     args = parser.parse_args()
     opts = dict(repo_root=args.repo_root)
+    if args.action in ("ofdm", "sweep"):
+        if args.probe and args.path:
+            parser.error("Choose --path or --probe")
+        opts["path"] = {"kind":"lab", "probe":args.probe} if args.probe else args.path
     try:
         if args.action == "ofdm":
             traces = bool(args.tx or args.rx)
@@ -83,9 +90,9 @@ def main():
             for key, path in (("tx",args.tx), ("rx",args.rx)):
                 if path:
                     write_iq(path,run[key],sample_rate=run["config"]["sampleRate"])
-            result = {k:run[k] for k in ("schemaVersion","config","source","metrics","cf32Sha256") if k in run}
+            result = {k:run[k] for k in ("schemaVersion","config","source","engine","path","metrics","cf32Sha256") if k in run}
         elif args.action == "sweep":
-            result = sweep_ofdm(args.project,grid=_read_project(args.grid),**opts)
+            result = sweep_ofdm(args.project,grid=_read_project(args.grid) if args.grid else None,**opts)
         elif args.action == "capture":
             result = compare_capture(args.project,args.recording,**opts)
         elif args.action == "hardware":

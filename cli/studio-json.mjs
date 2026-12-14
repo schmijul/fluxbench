@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 // Local one-shot bridge, no file paths or code from project files are executed.
 import { endianness } from 'node:os';
+import { capturePath, evaluateSignal } from '../dist/studio/signal-engine.mjs';
+import { signalEngine } from '../dist/studio/signal-path.mjs';
+import { defaults } from '../dist/studio/ofdm.mjs';
 
 const object = (value) => value && typeof value === 'object' && !Array.isArray(value);
 const encode = (data) => {
@@ -21,17 +24,18 @@ function decode(capture) {
   return rx;
 }
 
-function run({ simulate, defaults }, config, capture, traces, transfer = null) {
+function run(config, inputs, traces) {
   if (!object(config)) throw Error('Expected OFDM configuration');
   for (const [k, v] of Object.entries(config)) {
     if (!Object.hasOwn(defaults, k) || typeof v !== typeof defaults[k]) throw Error('Invalid option ' + k);
   }
-  const rx = capture === undefined ? null : decode(capture);
-  const r = simulate(config, rx, transfer);
+  const r = evaluateSignal(config, inputs);
   const out = {
     config: r.config,
     metrics: r.metrics,
-    source: rx ? 'capture' : transfer ? 'network' : 'simulation',
+    source: r.path.kind === 'baseband' ? 'simulation' : r.path.kind,
+    path: r.path,
+    engine: r.engine,
   };
   if (traces) {
     for (const key of ['tx', 'rx', 'rxBits', 'txBits']) out[key] = encode(r[key]);
@@ -55,29 +59,33 @@ function run({ simulate, defaults }, config, capture, traces, transfer = null) {
 async function execute(request) {
   if (request?.schemaVersion !== 1) throw Error('Expected schemaVersion 1');
   switch (request.action) {
-    case 'ofdm': {
-      const model = await import('../dist/studio/ofdm.mjs');
-      let transfer = null;
-      if (request.network !== undefined) {
-        const { networkResponse, networkCenter } = await import('../dist/studio/network-core.mjs');
-        const center = networkCenter(request.network);
-        const { fft, sampleRate } = { ...model.defaults, ...request.config };
-        if (!model.choices.fft.includes(fft)) throw Error('Unsupported FFT size');
-        const frequencies = Array.from(
-          { length: fft },
-          (_, i) => center + ((i < fft / 2 ? i : i - fft) * sampleRate) / fft,
-        );
-        transfer = networkResponse(request.network, frequencies);
-      }
-      return run(model, request.config, request.capture, request.traces === true, transfer);
-    }
+    case 'ofdm':
     case 'sweep': {
+      if (request.engine !== undefined && request.engine !== signalEngine)
+        throw Error('Unsupported OFDM engine version.');
+      let { path, network, lab } = request;
+      let capture;
+      if (request.capture !== undefined) {
+        if (
+          request.action === 'sweep' ||
+          network !== undefined ||
+          lab !== undefined ||
+          (path && path.kind !== 'capture')
+        )
+          throw Error('Choose a capture or a simulated path.');
+        capture = decode(request.capture);
+        path = await capturePath(capture, request.config?.sampleRate ?? defaults.sampleRate, path);
+      }
+      if (path === undefined) path = { kind: network !== undefined ? 'network' : 'baseband' };
+      if ((lab !== undefined && path?.kind !== 'lab') || (network !== undefined && path?.kind !== 'network'))
+        throw Error('Unexpected input for the selected signal path.');
+      const inputs = { path, lab, network, capture };
+      if (request.action === 'ofdm') return run(request.config, inputs, request.traces === true);
       if (!Array.isArray(request.configs) || !request.configs.length || request.configs.length > 512)
         throw Error('Expected 1–512 configurations');
-      const model = await import('../dist/studio/ofdm.mjs');
       return request.configs.map((config, i) => {
         try {
-          return run(model, config);
+          return run(config, inputs);
         } catch (e) {
           throw Error('Case ' + i + ': ' + e.message);
         }

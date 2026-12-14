@@ -253,7 +253,7 @@ export function fromLab(lab, fs, outputs = {}) {
   for (const tx of lab.parts.filter((p) => p.type === 'usrp')) {
     if (!lab.wires.some((w) => w.from[0] === tx.id && w.from[1] === 'TX' && result.rfWireSignals.has(w)))
       continue;
-    const id = add({ kind: 'source', rate: fs, label: (tx.name || tx.id) + ' · TX' });
+    const id = add({ kind: 'source', rate: fs, probe: tx.id + '/TX', label: (tx.name || tx.id) + ' · TX' });
     queue.push({ id, part: tx.id, carrier: tx.props?.frequencyHz ?? catalog.usrp.props.frequencyHz });
   }
   if (!nodes.length) throw Error('No active RF cables. Connect a USRP TX in Lab and try again.');
@@ -266,7 +266,7 @@ export function fromLab(lab, fs, outputs = {}) {
         props = { ...catalog[p.type].props, ...p.props };
       const name = p.name || p.id,
         label = name + ' · ' + w.to[1];
-      const input = path(id, label, { gain: -edge.lossDb });
+      const input = path(id, label, { gain: -edge.lossDb, probe: w.to.join('/') });
       if (!result.active[p.id] || ['antenna', 'usrp'].includes(p.type)) continue;
       let output;
       if (p.type === 'rfFilter')
@@ -292,7 +292,10 @@ export function fromLab(lab, fs, outputs = {}) {
             delay: Math.round((air.distanceM * fs) / 299792458),
           });
       }
-      if (output) queue.push({ id: output, part: p.id, carrier });
+      if (output) {
+        nodes.at(-1).probe = p.id + '/OUT';
+        queue.push({ id: output, part: p.id, carrier });
+      }
       if (nodes.length > 64) throw Error('Select a smaller Lab graph (up to 64 probes).');
     }
   }
@@ -304,7 +307,11 @@ export function fromLab(lab, fs, outputs = {}) {
 // to the downstream receiver. Keep the end-to-end delay for the report.
 export function labFrame(lab, rate, point, frame) {
   const { nodes, warnings } = fromLab(lab, rate);
-  const target = nodes.find((n) => n.id === point);
+  // The graph uses short local IDs. Project files use stable physical endpoints
+  // so another source or a reordered branch cannot retarget a saved probe.
+  const matches = nodes.filter((n) => n.id === point || n.probe === point);
+  if (matches.length > 1) throw Error('The saved Lab probe is ambiguous.');
+  const target = matches[0];
   if (!target) throw Error('Choose a Lab probe on an active path.');
   const route = [];
   for (let n = target; n; n = nodes.find((p) => p.id === n.inputs?.[0])) route.unshift(n);
@@ -325,7 +332,7 @@ export function labFrame(lab, rate, point, frame) {
     block.set(frame.subarray(2 * start, 2 * start + block.length));
     graph.push({ [route[0].id]: block });
     if (start + block.length / 2 <= delay) continue;
-    const { samples } = graph.probe(point, block.length / 2);
+    const { samples } = graph.probe(target.id, block.length / 2);
     output.set(samples.subarray(2 * Math.max(0, delay - start)), 2 * Math.max(0, start - delay));
   }
   return { output, delay, label: target.label, warnings };
