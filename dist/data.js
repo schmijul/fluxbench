@@ -24,7 +24,7 @@ export const catalog = {
     name: "USRP B200mini",
     category: "RF Modules",
     pins: ["TX", "RX", "GND", "FP0.0", "FP0.1", "FP0.2", "FP0.3", "FP0.4", "FP0.5", "FP0.6", "FP0.7"],
-    props: { frequencyHz: 915000000, bandwidthHz: 20000000, txPower: 0 },
+    props: { frequencyHz: 915000000, bandwidthHz: 20000000, txPower: 0, noiseFigureDb: 8, rxFullScaleDbm: -20 },
     description: "Compact USRP B200mini radio with separate RF paths and eight 3.3 V FP0 GPIO pins for firmware SIL.",
   },
   amp: {

@@ -456,3 +456,7 @@ from .radio import run_radio
 from .session import run_5g_session
 
 __all__ += ["run_radio", "run_5g_session"]
+
+from .rfiq import run_rf_iq_project, run_rf_iq_many
+
+__all__ += ["run_rf_iq_project", "run_rf_iq_many"]
