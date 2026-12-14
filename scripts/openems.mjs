@@ -224,5 +224,16 @@ export async function openems(input) {
   }
   const [coarse, sweep] = sweeps;
   const checks = quality(coarse, sweep);
-  return { sweep, checks, runs, model, version, z0: 50, frequencyMHz: input.frequencyMHz };
+  const assumptions = {
+    solver: 'openEMS 3D FDTD, SSE',
+    calibration: 'Simulated, no calibration or de-embedding',
+    portReference: 'Vertical 50 ohm lumped ports at the two track endpoints',
+    lengthUnit: 'mm',
+    metal: 'Zero-thickness PEC strip and ground plane with square PEC ground posts',
+    dielectric: 'Constant conductivity derived from centre-frequency loss tangent',
+    walls: 'Mur sides and top, PEC bottom',
+    maxSteps: 70000,
+    energyCriterion: 1e-4,
+  };
+  return { sweep, checks, runs, model, assumptions, version, z0: 50, frequencyMHz: input.frequencyMHz };
 }

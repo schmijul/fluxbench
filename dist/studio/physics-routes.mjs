@@ -2,13 +2,14 @@ import { check } from './physics-rf.mjs';
 import { microstrip } from './physics-board.mjs';
 import { cascade } from './network-core.mjs';
 
+const invalid = () => {
+  throw Error('Expected KiCad PCB S-expressions.');
+};
+
 // Keep only the route records. Copper artwork, labels and embedded assets
 // are untrusted metadata and never forwarded to the solver.
 export function boardRecords(text, keep) {
   if (typeof text !== 'string' || text.length > 2e6) throw Error('Choose a KiCad PCB file up to 2 MB.');
-  const invalid = () => {
-    throw Error('Expected KiCad PCB S-expressions.');
-  };
   const root = [],
     stack = [root];
   let count = 0;

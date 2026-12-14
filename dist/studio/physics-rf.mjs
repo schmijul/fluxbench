@@ -152,6 +152,7 @@ export function harmonic(c) {
   });
   // Unprojected KCL and source power are independent checks of truncation.
   const wave = [],
+    firstNode = [],
     loads = nodes.map(() => 0);
   let mismatch = 0,
     bridgePower = 0,
@@ -177,6 +178,7 @@ export function harmonic(c) {
       mismatch += error * error;
       loads[k] += (v * load) / 256;
     }
+    firstNode.push(v1);
     wave.push([(1e9 * i) / (256 * freq), vs, v2]);
   }
   const dissipation = loads.reduce((s, v) => s + v, bridgePower);
@@ -187,6 +189,7 @@ export function harmonic(c) {
   return {
     harmonics,
     wave,
+    firstNode,
     iterations,
     residual,
     dissipation,

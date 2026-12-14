@@ -5,6 +5,7 @@ import { fullwaveTouchstone } from '../../dist/studio/physics-fullwave.mjs';
 import { geometry, quality, openems } from '../../scripts/openems.mjs';
 import { parseTouchstone } from '../../dist/studio/network-core.mjs';
 import { microstrip } from '../../dist/studio/physics-board.mjs';
+import { line, parseRoutes } from '../../dist/studio/physics-routes.mjs';
 import { layered } from '../../dist/studio/physics-thermal.mjs';
 import { defaults } from '../../dist/studio/physics.mjs';
 import { harmonic, envelope } from '../../dist/studio/physics-rf.mjs';
@@ -20,6 +21,7 @@ const input = { board: sampleCoupon, frequencyMHz: 2400 };
 const close = (a, b, tol = 1e-8) => assert.ok(Math.abs(a - b) < tol, a + ' vs ' + b);
 test('The reviewed KiCad coupon maps local ports and ground posts to numeric XML', () => {
   assert.deepEqual(importCoupon(board), sampleCoupon);
+  assert.throws(() => parseRoutes(board.replace('106 106', '106 NaN')), /Expected KiCad/);
   const c = importCoupon(board.slice(0, -1) + '(via (at 109 103)(layers "F.Cu" "B.Cu")(size 0.6)(net 2)))');
   assert.deepEqual(c.vias, [{ at: [9, 3], size: 0.6 }]);
   const model = geometry({ ...input, board: c }, 2, 0);
@@ -100,4 +102,35 @@ test('Layered transient and feedback conserve energy and reject runaway', () => 
   assert.throws(() => layered({ ...defaults, power: 20 }), /runaway/);
   const zero = layered({ ...defaults, power: 0, secondPower: 0 });
   close(zero.steady, defaults.ambient);
+});
+
+test(
+  'Width-step 3D transmission agrees with the independent quasi-TEM cascade',
+  { skip: !process.env.FLUXBENCH_OPENEMS },
+  async () => {
+    const stepped = board.replace(
+      '(end 118 106)(width 1.6)',
+      '(end 112 106)(width 1.6)(net 1)(layer "F.Cu")) (segment (start 112 106)(end 118 106)(width 2.4)',
+    );
+    const result = await openems({ ...input, board: importCoupon(stepped) });
+    const predicted = line({ ...defaults, freq: 2400, route: parseRoutes(stepped)[0] });
+    const [, r, i, x, y] = result.sweep[50],
+      [, a, b, u, v] = predicted.sweep[50];
+    close(Math.hypot(r, i), Math.hypot(a, b), 0.12);
+    close(Math.hypot(x, y), Math.hypot(u, v), 0.08);
+    close(Math.atan2(y, x), Math.atan2(v, u), 0.2);
+  },
+);
+
+test('Uniform-layer means match the through-board resistance network without vias', () => {
+  const config = { ...defaults, viaCount: 0, tcr: 0 };
+  const solved = layered(config);
+  // Integrate over each plane. Lateral conduction cancels at insulated edges.
+  const resistance = (config.boardT * 1e-3) / config.coreK + (config.copper * 1e-6) / 385;
+  const flux = (config.power + config.secondPower) / (config.boardW * config.boardH * 1e-6);
+  const bottom = flux / config.convection / (2 + resistance * config.convection);
+  const top = bottom * (1 + resistance * config.convection);
+  [top, (top + bottom) / 2, bottom].forEach((dt, i) =>
+    close(solved.steadyLayers[i], dt + config.ambient, 1e-5),
+  );
 });

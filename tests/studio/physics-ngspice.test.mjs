@@ -23,7 +23,7 @@ for (const topology of ['single', 'pair'])
 R4 node2 0 75
 C2 node2 0 2p
 B2 node2 0 I=0.001*V(node2)*V(node2)+0.006*V(node2)*V(node2)*V(node2)
-.save v(node2)`
+.save v(out) v(node2)`
             : '.save v(out)';
         const deck = `Nonlinear RF load
 V1 input 0 sin(0 2 915Meg 0 0 90)
@@ -42,17 +42,21 @@ ${extra}
           env: { PATH: process.env.PATH, HOME: cwd, LC_ALL: 'C', SPICE_ASCIIRAWFILE: '1' },
         });
         const [{ variables, rows }] = readPlots(await readFile(path.join(cwd, 'rf.raw'), 'utf8'), 50000);
-        const column = variables.indexOf(topology === 'pair' ? 'v(node2)' : 'v(out)');
-        assert.ok(column > 0);
+        const columns = [variables.indexOf('v(out)')];
+        if (topology === 'pair') columns.push(variables.indexOf('v(node2)'));
+        assert.ok(columns.every((x) => x > 0));
         let k = 1,
           maxError = 0;
-        for (const [ns, , value] of harmonic({ ...defaults, topology, order: 15 }).wave) {
+        const result = harmonic({ ...defaults, topology, order: 15 });
+        for (const [i, [ns, , value]] of result.wave.entries()) {
           const t = period * 3 + ns * 1e-9;
           while (rows[k][0] < t) k++;
           const a = rows[k - 1],
             b = rows[k];
-          const sample = a[column] + ((b[column] - a[column]) * (t - a[0])) / (b[0] - a[0]);
-          maxError = Math.max(maxError, Math.abs(sample - value));
+          for (const [j, column] of columns.entries()) {
+            const sample = a[column] + ((b[column] - a[column]) * (t - a[0])) / (b[0] - a[0]);
+            maxError = Math.max(maxError, Math.abs(sample - (j ? value : result.firstNode[i])));
+          }
         }
         assert.ok(maxError < 2e-5, 'Peak mismatch ' + maxError + ' V');
       } finally {

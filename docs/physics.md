@@ -70,8 +70,9 @@ Run the numerical fixtures from the repository root.
 node --test tests/studio/physics*.mjs
 FLUXBENCH_NGSPICE=/usr/bin/ngspice node --test tests/studio/physics-ngspice.test.mjs
 FLUXBENCH_OPENEMS=/usr/bin/openEMS node --test tests/studio/physics-3d.test.mjs
+FLUXBENCH_OPENEMS=/usr/bin/openEMS python tests/browser/physics_local.py --native
 ```
 
 The fixtures cover RC phasors and power, cubic balance, OFDM insertion loss, a near-50 Ω microstrip, width synthesis, passive KiCad cascades, Touchstone round trips and closed-form plate heating. With ngspice available, a separate fixed nonlinear transient compares all 256 load-voltage samples against the order-15 Fourier solution within 20 µV for the 915 MHz fixture. That tolerance applies to this fixture only.
 
-The openEMS fixture also compares centre-frequency transmission against the quasi-TEM model within 0.05 in magnitude and 0.15 rad in phase. The coupled-load ngspice fixture compares both nodes. The multilayer tests check power balance, transient energy, the temperature law and runaway detection. Set both engine paths to include native references.
+The openEMS fixture also compares centre-frequency transmission against the quasi-TEM model within 0.05 in magnitude and 0.15 rad in phase. For a 1.6 to 2.4 mm width step, the centre-frequency limits relative to a quasi-TEM cascade are 0.12 in reflection magnitude, 0.08 in transmission magnitude and 0.2 rad in transmission phase. The coupled-load ngspice fixture compares both nodes. Without vias, steady temperature averages across the three planes must agree with the through-board resistance network within 10 µK. The multilayer tests check power balance, transient energy, the temperature law and runaway detection. Set both engine paths to include native references.

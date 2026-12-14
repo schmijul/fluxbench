@@ -194,6 +194,10 @@ export function layered(c) {
     temperature: end.peak,
     loads: end.loads,
     steadyLoads: equilibrium.loads,
+    steadyLayers: [0, 1, 2].map(
+      (layer) =>
+        ambient + steadyState.subarray(layer * slab, (layer + 1) * slab).reduce((a, b) => a + b, 0) / slab,
+    ),
     boardPeak: Math.max(...map),
     power: end.power,
     steadyPower: equilibrium.power,
