@@ -83,6 +83,8 @@ node --test tests/sa/*.test.mjs
 python3 -B tests/sa/observer.py
 python tests/browser/sa_session.py --browser chromium
 python tests/browser/sa_session.py --browser firefox
+python tests/browser/sa_session.py --offline Fluxbench.html --browser chromium
+python tests/browser/sa_session.py --offline Fluxbench.html --browser firefox
 ```
 
-These tests verify a deterministic rehearsal, the trace validator, rejection of missing runtime prerequisites, offline review and navigation. The live gate remains separate.
+These tests verify a deterministic rehearsal, the trace validator, rejection of missing runtime prerequisites, offline review and navigation. The offline checks disable networking and exercise the Fluxbench Local guard. Where a managed browser prohibits file URLs, add `--in-memory` for a diagnostic run with the same HTML served from memory. Record that result separately from a file URL test. The live gate remains separate.

@@ -1,15 +1,17 @@
 """Test the transparent 5G rehearsal and evidence review without an OAI installation."""
 import argparse
 import json
+from contextlib import nullcontext
+from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 from blink_bench import VIEWPORTS, static_server
 
 
-def exercise(page, base):
+def exercise(page, url, offline):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
-    page.goto(base + "studio.html#radio")
+    page.goto(url)
     page.locator("#rd-mode").select_option("nr")
     expect(page.locator(".rd-verdict")).to_contain_text("CRC passed")
     page.locator("#rd-mode").select_option("sa")
@@ -38,6 +40,10 @@ def exercise(page, base):
     page.reload()
     expect(page.locator(".sa-source")).to_have_value("oai")
     expect(page.locator(".sa-state")).to_have_text("Ready")
+    if offline:
+        page.locator(".sa-start").click()
+        expect(page.locator(".sa-alert")).to_contain_text("Fluxbench Local")
+        expect(page.locator(".sa-export")).to_be_disabled()
     page.get_by_role("button", name="Back to frames").click()
     expect(page.locator("#rd-mode")).to_have_value("nr")
     assert not errors, errors
@@ -47,11 +53,20 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--browser", choices=("chromium", "firefox"), default="chromium")
     parser.add_argument("--executable")
+    parser.add_argument("--offline", type=Path)
+    parser.add_argument("--in-memory", action="store_true", help="Diagnostic mode for managed Chromium")
     args = parser.parse_args()
-    with static_server() as base, sync_playwright() as pw:
+    site = nullcontext(args.offline.resolve().as_uri()) if args.offline else static_server()
+    if args.in_memory:
+        if not args.offline:
+            parser.error("--in-memory needs --offline")
+        site = nullcontext("https://fluxbench.invalid/Fluxbench.html")
+    with site as base, sync_playwright() as pw:
         browser = getattr(pw, args.browser).launch(executable_path=args.executable)
         for viewport in VIEWPORTS:
-            with browser.new_context(viewport=viewport) as context:
-                exercise(context.new_page(), base)
+            with browser.new_context(viewport=viewport, offline=bool(args.offline), service_workers="block") as context:
+                if args.in_memory:
+                    context.route(base, lambda route: route.fulfill(path=args.offline, content_type="text/html; charset=utf-8"))
+                exercise(context.new_page(), base + ("#radio" if args.offline else "studio.html#radio"), bool(args.offline))
                 print("Passed 5G session review", args.browser, viewport["width"], flush=True)
         browser.close()
