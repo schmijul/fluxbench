@@ -148,7 +148,7 @@ def exercise(page, url, viewport, screenshots):
     tool('Compare SDRs')
     libresdr = loc('.hw-list [data-id="libresdr-b220-mini"]')
     expect(libresdr).to_contain_text('LibreSDR B220 Mini · AD9361')
-    expect(libresdr.locator('summary')).to_contain_text('Missing data')
+    expect(libresdr.locator(':scope > summary')).to_contain_text('Missing data')
     loc('.from').click()
     expect(loc('.hw-targets [name=bandwidthMHz]')).to_have_value('16.015625')
     expect(loc('.hw-list summary').first).to_contain_text('Missing data')
