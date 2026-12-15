@@ -1,14 +1,12 @@
 # FluxBench
 
-**Test a Python modem, trace an RF signal or debug a circuit before you connect hardware.**
+**Build a circuit, send a packet and probe the result before connecting hardware.**
 
-Send your own complex I/Q samples through virtual radios and a propagation model. Inspect the waveform at each stage, then replay a failed packet with the same random seed. The browser Workbench also lets you wire circuits, probe GPIO and check an FPGA design against a reference.
+[Watch the 20-second preview](docs/videos/fluxbench-20s.mp4) · [Run your first experiment](#run-your-first-experiment) · [RF World for Python](docs/world.md) · [Documentation](docs/README.md)
 
-[Build an RF link in 34 seconds (MP4)](docs/videos/rf-lab-build.mp4) · [RF World for Python](docs/world.md) · [Browser quickstart](#run-your-first-experiment) · [Documentation](docs/README.md)
+[<img src="docs/screenshots/fluxbench-20s.gif" width="600" alt="Two virtual USRPs exchange an OFDM message. A separate tunnel simulation shows the ranging error falling as line of sight returns. A temperature slider triggers an Arduino alarm.">](docs/videos/fluxbench-20s.mp4)
 
-[<img src="docs/screenshots/rf-lab-build.gif" alt="Dragging two USRPs into an empty Lab, connecting TX to RX, sending Hello FluxBench as OFDM and verifying the decoded text and spectrum." width="800">](docs/videos/rf-lab-build.mp4)
-
-*Drag two USRPs onto the Workbench. Connect TX to RX, enter a message under I/Q source and [send an OFDM packet](docs/iq-packet.md). The receiver displays the text after checking the CRC.*
+[Watch the full RF build (34 s)](docs/videos/rf-lab-build.mp4) to see how the receiver verifies “Hello FluxBench” over a virtual cable. The [tunnel comparison](docs/tunnel.md) uses a separate Python simulation. The [Arduino alarm](docs/sensors.md) runs the same wired sketch in the Workbench and from Python.
 
 ## Test your Python modem in RF World
 
