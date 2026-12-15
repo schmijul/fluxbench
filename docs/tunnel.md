@@ -2,7 +2,7 @@
 
 **Replay the example** by opening [Tunnel.html](../Tunnel.html) from your checkout and pressing **Play**. The file contains the recorded results for both tunnels and works offline.
 
-**Recompute the experiment** on Linux or macOS from the root of `feature/rf-world` with one command.
+**Recompute the experiment** on Linux or macOS from the repository root on `main` with one command.
 
 ```sh
 ./tunnel
@@ -16,10 +16,10 @@ The moving virtual USRP sends a request to a fixed USRP at the tunnel entrance. 
 
 ```bash
 python -m pip install -e 'python[world]'
-python examples/python/tunnel_rtt.py --html tunnel.html > tunnel-rtt.csv
+python examples/python/tunnel_rtt.py --html tunnel-report.html > tunnel-rtt.csv
 ```
 
-Open `tunnel.html` in a browser. Use **Play** or the position slider to follow the same approach through both geometries. The HTML contains the computed results and works offline.
+Open `tunnel-report.html` in a browser. Use **Play** or the position slider to follow the same approach through both geometries. The HTML contains the computed results and works offline.
 
 ![At the first snapshot the straight tunnel has line of sight, while the bend causes an 18.21 m ranging error.](screenshots/tunnel-rtt.png)
 

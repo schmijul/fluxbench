@@ -4,7 +4,7 @@
 
 [Watch the 20-second preview](docs/videos/fluxbench-20s.mp4) · [Run your first experiment](#run-your-first-experiment) · [RF World for Python](docs/world.md) · [Documentation](docs/README.md)
 
-[Download the interactive tunnel replay](https://github.com/schmijul/fluxbench/raw/refs/heads/main/Tunnel.html) or open `Tunnel.html` in the repository root. Press **Play** to explore the recorded Python results offline. No installation required. For a fresh simulation on Linux or macOS, run [`./tunnel`](docs/tunnel.md) from this branch.
+[Download the interactive tunnel replay](https://github.com/schmijul/fluxbench/raw/refs/heads/main/Tunnel.html) or open `Tunnel.html` in the repository root. Press **Play** to explore the recorded Python results offline. No installation required. To recompute both tunnel scenarios on Linux or macOS, run [`./tunnel`](docs/tunnel.md) from the repository root on `main`.
 
 [<img src="docs/screenshots/fluxbench-20s.gif" width="600" alt="Two virtual USRPs exchange an OFDM message. A separate tunnel simulation shows the ranging error falling as line of sight returns. A temperature slider triggers an Arduino alarm.">](docs/videos/fluxbench-20s.mp4)
 

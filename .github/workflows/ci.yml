@@ -100,6 +100,9 @@ jobs:
       - name: Exercise the Blink bench
         run: |
           "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/blink_bench.py --browser "${{ matrix.browser }}"
+      - name: Exercise the Uno sensor bench
+        run: |
+          "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/sensor_lab.py --browser "${{ matrix.browser }}"
       - name: Exercise the integrated breadboard
         run: |
           "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/breadboard_product.py --browser "${{ matrix.browser }}"

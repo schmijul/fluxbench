@@ -24,6 +24,7 @@ def exercise(page, url):
     controls.locator('input[type="range"]').press('ArrowLeft')
     expect(controls).to_contain_text('Active buzzer #4 off')
     expect(page.locator('#status')).to_have_text('Running')
+    page.locator('#run').click()  # Stop timer updates before asserting the save notification.
     page.locator('#save').click()
     expect(page.locator('#footstatus')).to_contain_text('saved')
     page.reload()
