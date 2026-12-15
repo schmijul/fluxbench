@@ -1,12 +1,12 @@
 # FluxBench
 
-**Debug a circuit before you have the hardware.**
+**Build a circuit, send a packet and probe the result before connecting hardware.**
 
-Your sketch is running, but the LED stays dark. Is it the code or the wiring? In FluxBench, check D13, fix the missing ground, and see the LED follow the signal. The browser workbench gives you the same loop for other experiments: **wire it, run it, probe the point you care about.**
+[Watch the 20-second preview](docs/videos/fluxbench-20s.mp4) · [Run your first experiment](#run-your-first-experiment) · [Python API](docs/python-api.md)
 
-[Run your first experiment](#run-your-first-experiment) · [Explore RF and FPGA](#choose-an-experiment) · [Run UHD without a radio](native/usrp/README.md#use-real-uhd-in-the-local-workbench) · [Python API](docs/python-api.md)
+[<img src="docs/screenshots/fluxbench-20s.gif" width="600" alt="Two virtual USRPs exchange an OFDM message. A separate tunnel simulation shows the ranging error falling as line of sight returns. A temperature slider triggers an Arduino alarm.">](docs/videos/fluxbench-20s.mp4)
 
-<img src="docs/screenshots/workbench-blink-diagnosis.gif" alt="FluxBench Workbench: D13 is HIGH while the LED is off, then reconnecting ground makes the LED follow D13." width="800">
+**Preview from [`feature/rf-world`](https://github.com/schmijul/fluxbench/tree/feature/rf-world).** The three experiments shown above are available on that branch. [Send an OFDM message](https://github.com/schmijul/fluxbench/blob/eee3a01d4bc7fe21d7ad687cfce423116af6e830/docs/iq-packet.md), [measure range around a bend in Python](https://github.com/schmijul/fluxbench/blob/eee3a01d4bc7fe21d7ad687cfce423116af6e830/docs/tunnel.md) or [test an Arduino temperature alarm](https://github.com/schmijul/fluxbench/blob/eee3a01d4bc7fe21d7ad687cfce423116af6e830/docs/sensors.md). The exercises below run on `main`.
 
 ## Try the OFDM lab
 
@@ -27,6 +27,8 @@ Open [localhost:8000](http://localhost:8000), then:
 1. Choose **Project → Load Arduino Blink**.
 2. Select **Start simulation → Probe D13**. The pin toggles; the LED stays dark.
 3. Choose **Connect GND to LED K**, then start again. The LED now follows D13.
+
+<img src="docs/screenshots/workbench-blink-diagnosis.gif" alt="FluxBench Workbench: D13 is HIGH while the LED is off, then reconnecting ground makes the LED follow D13." width="800">
 
 No account, cloud service, or physical board is required. [Build your own button-and-LED circuit](docs/getting-started.md#build-a-button-and-led-circuit) or try the guided **Breadboard** tab to see what happens when you move a ground jumper across a split rail.
 
@@ -50,7 +52,7 @@ No account, cloud service, or physical board is required. [Build your own button
 
 The local [Python API](docs/python-api.md) can rerun supported digital projects and evaluate Workbench RF power budgets using the same logic as the browser. For example, [open the directional link](dist/examples/free-space-link.fluxbench.json) in the Workbench, then pass that same file to `run_rf_power_project` to repeat the power calculation in a script.
 
-<!-- README media: actual Workbench runs from the main tree at 1481e808. -->
+<!-- Blink and directional link captured on main at 1481e808. Preview uses the RF World branch at eee3a01. -->
 
 ## Know what you're measuring
 
