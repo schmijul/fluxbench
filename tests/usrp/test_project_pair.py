@@ -48,13 +48,14 @@ class ProjectOptions(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get('FLUXBENCH_UHD_RUNTIME'), 'no local pinned UHD runtime')
 class RealProjectPair(unittest.TestCase):
-    def run_pair(self, project, tx=TX, rx=RX, tx_id='tx', window=None):
+    def run_pair(self, project, tx=TX, rx=RX, tx_id='tx', window=None, rate=None):
         with tempfile.TemporaryDirectory() as d:
             saved = Path(d) / 'project.fluxbench.json'
             saved.write_text(json.dumps(project))
             return cli(Path(os.environ['FLUXBENCH_UHD_RUNTIME']), 'run-pair',
                        '--tx-source', tx, '--rx-source', rx, '--project', saved, '--tx-id', tx_id,
-                       *(() if window is None else ('--rx-window', window)))
+                       *(() if window is None else ('--rx-window', window)),
+                       *(() if rate is None else ('--sample-rate', str(rate))))
 
     def test_invalid_transmitter_reports_a_project_error_before_compiling(self):
         project = json.loads(FIXTURE.read_text())
@@ -239,6 +240,63 @@ class RealProjectPair(unittest.TestCase):
             self.assertEqual(code, 2, rejected)
             self.assertIn('scheduled RX must arm no later than the first signal sample',
                           rejected['error'])
+
+    def test_two_msps_timed_receive_and_mismatched_client_rate(self):
+        project = json.loads(FIXTURE.read_text())
+        rx_source = RX.read_text().replace('    auto rx =',
+            '    u->set_rx_rate(2e6);\n    if (u->get_rx_rate() != 2e6) return 22;\n    auto rx =').replace('to_ticks(1e6)', 'to_ticks(2e6)').replace('STREAM_MODE_START_CONTINUOUS',
+                                           'STREAM_MODE_NUM_SAMPS_AND_DONE')
+        rx_source = rx_source.replace('    s.stream_now = true;',
+            '    u->set_time_now(uhd::time_spec_t(.125));\n'
+            '    s.stream_now = false;\n    s.num_samps = 512;\n'
+            '    s.time_spec = uhd::time_spec_t(.22555025);')
+        rx_source = rx_source.replace('!= static_cast<int64_t>(seen)',
+                                      '!= 451101 + static_cast<int64_t>(seen)')
+        rx_source = rx_source.replace('        seen += count;',
+            '        seen += count;\n        if (md.end_of_burst != (seen == 512)) return 8;')
+        # The local provider bounds each read to 100 ms. A temporary timeout
+        # while the graph processes a packet is not the end of a finite burst.
+        rx_source = rx_source.replace('    size_t seen = 0;',
+                                      '    size_t seen = 0;\n    unsigned timeouts = 0;')
+        rx_source = rx_source.replace(
+            'md.error_code == uhd::rx_metadata_t::ERROR_CODE_TIMEOUT) break;',
+            'md.error_code == uhd::rx_metadata_t::ERROR_CODE_TIMEOUT) {\n'
+            '            if (seen == 512 || ++timeouts == 12) break;\n'
+            '            continue;\n        }')
+        rx_source = rx_source.replace('return capture ? 0 : 6;', 'return capture && seen == 512 ? 0 : 6;')
+        tx_source = TX.read_text().replace('    auto tx =',
+            '    u->set_tx_rate(2e6);\n    if (u->get_tx_rate() != 2e6) return 21;\n'
+            '    u->set_time_now(uhd::time_spec_t(.040));\n    auto tx =').replace(
+            '        md.end_of_burst',
+            '        md.has_time_spec = first == 0;\n'
+            '        md.time_spec = uhd::time_spec_t(.140);\n        md.end_of_burst')
+        with tempfile.TemporaryDirectory() as d:
+            tx, rx = Path(d) / 'timed-tx.cpp', Path(d) / 'window-rx.cpp'
+            tx.write_text(tx_source)
+            rx.write_text(rx_source)
+            code, filtered = self.run_pair(project, tx=tx, rx=rx, window='1101:512', rate=2_000_000)
+            self.assertEqual(code, 0, filtered)
+            self.assertEqual(filtered['sampleRate'], 2_000_000)
+            self.assertEqual((filtered['txPairs'], filtered['rxStartSample'], filtered['rxPairs']),
+                             (SAMPLES, 1101, 512))
+
+            project['parts'][1]['props'].update(passbandMHz=2, insertionLoss=0)
+            project['parts'][2]['props']['gain'] = 0
+            for wire in project['wires']:
+                wire['lossPerM'] = 0
+            code, bypass = self.run_pair(project, tx=tx, rx=rx, window='1101:512', rate=2_000_000)
+            self.assertEqual(code, 0, bypass)
+            wave = bytearray()
+            for sample in range(1101, 1613):
+                phi = math.tau * (sample % 50) / 50
+                wave.extend(struct.pack('<hh', round(2400*math.cos(phi) + 1200*math.cos(11*phi)),
+                                        round(2400*math.sin(phi) + 1200*math.sin(11*phi))))
+            self.assertEqual(bypass['rxSha256'], hashlib.sha256(wave).hexdigest())
+            self.assertNotEqual(bypass['rxSha256'], filtered['rxSha256'])
+            rx.write_text(rx_source.replace('set_rx_rate(2e6)', 'set_rx_rate(1e6)'))
+            code, rejected = self.run_pair(project, tx=tx, rx=rx, window='1101:512', rate=2_000_000)
+            self.assertEqual(code, 2, rejected)
+            self.assertIn('configured 2 MS/s rate', rejected['error'])
 
     def test_timed_rx_checks_the_declared_workbench_sample_range(self):
         project = json.loads(FIXTURE.read_text())

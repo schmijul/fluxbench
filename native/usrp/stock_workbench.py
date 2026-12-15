@@ -20,11 +20,13 @@ HERE=Path(__file__).resolve().parent
 PROJECT_LIMIT=65536
 MAX_FRAME=96*1024
 
-def command(runtime, fixture, sources, rx_window):
+def command(runtime, fixture, sources, rx_window, sample_rate):
     # The sandbox compiler can see one fixed source; vendor binaries and input
     # are read-only and the vendor's output stays in bounded disposable tmpfs.
     argv=uhd.client_jail(runtime,HERE/'stock_supervisor.cpp')
     mount_at=argv.index('--chdir')
+    if sample_rate != 1_000_000:
+        argv[mount_at:mount_at]=["--setenv","FLUXBENCH_PAIR_SAMPLE_RATE",str(sample_rate)]
     if rx_window is not None:
         argv[mount_at:mount_at]=['--setenv','FLUXBENCH_RX_WINDOW','%d:%d' % rx_window]
     if sources:
@@ -71,7 +73,9 @@ def take(stream, n, deadline):
 def publish(value):
     print(json.dumps(value,separators=(',',':')),flush=True)
 
-def execute(runtime, project_bytes, tx_id, *, clients=None, observe=None, rx_window=None):
+def execute(runtime, project_bytes, tx_id, *, clients=None, observe=None, rx_window=None, sample_rate=1_000_000):
+    if sample_rate not in (1_000_000, 2_000_000) or (sample_rate != 1_000_000 and not clients):
+        raise uhd.Unavailable("Unsupported sample rate for this UHD run mode.")
     uhd.verify_manifest(runtime)
     node=uhd.find_node()
     with tempfile.TemporaryDirectory(prefix='fluxbench-uhd-workbench-') as name:
@@ -82,7 +86,7 @@ def execute(runtime, project_bytes, tx_id, *, clients=None, observe=None, rx_win
         fixture=None
         reference=None
         if clients:
-            preflight=subprocess.run([node,HERE/'stock_graph.mjs',project,tx_id,'check-project'],
+            preflight=subprocess.run([node,HERE/'stock_graph.mjs',project,tx_id,'check-project',str(sample_rate)],
                                      capture_output=True,text=True,timeout=5)
             if preflight.returncode:
                 detail=next((line for line in preflight.stderr.splitlines() if line.startswith(
@@ -101,10 +105,10 @@ def execute(runtime, project_bytes, tx_id, *, clients=None, observe=None, rx_win
                 raise RuntimeError('Stock UHD input did not match the pinned fixture.')
         graph_args=[node,HERE/'stock_graph.mjs',project,tx_id]
         if sources:
-            graph_args.append('local-pair')
+            graph_args.extend(['local-pair', str(sample_rate)])
         ceiling=4*uhd.MAX_CAPTURE_SAMPLES
         wall=uhd.CLIENT_WALL_SECONDS if sources else 12
-        with tempfile.TemporaryFile() as logs, subprocess.Popen(command(runtime,fixture,sources,rx_window),stdin=subprocess.PIPE,
+        with tempfile.TemporaryFile() as logs, subprocess.Popen(command(runtime,fixture,sources,rx_window,sample_rate),stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,stderr=logs,bufsize=0,start_new_session=True) as peers, subprocess.Popen(
             graph_args,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,bufsize=0,
             start_new_session=True) as graph:
@@ -150,7 +154,7 @@ def execute(runtime, project_bytes, tx_id, *, clients=None, observe=None, rx_win
                     if len(line)>MAX_FRAME or not line.endswith(b'\n'):
                         raise RuntimeError('Invalid Workbench observation.')
                     frame=json.loads(line)
-                    if frame.get('kind')!='frame' or frame.get('first')!=len(incoming)//4 or frame.get('end')!=len(incoming)//4+n:
+                    if frame.get('sampleRate')!=sample_rate or frame.get('kind')!='frame' or frame.get('first')!=len(incoming)//4 or frame.get('end')!=len(incoming)//4+n:
                         raise RuntimeError('Misaligned Workbench observation.')
                     incoming.extend(raw)
                     forwarded.extend(output)
@@ -175,6 +179,7 @@ def execute(runtime, project_bytes, tx_id, *, clients=None, observe=None, rx_win
                 if rx_window is not None:
                     result['rxStartSample']=rx_window[0]
                 if sources:
+                    result['sampleRate']=sample_rate
                     result['txSha256']=hashlib.sha256(incoming).hexdigest()
                 return result
             except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as error:
@@ -188,7 +193,7 @@ def execute(runtime, project_bytes, tx_id, *, clients=None, observe=None, rx_win
                 cancel()
                 signal.signal(signal.SIGTERM,old)
 
-def run_project_pair(runtime, project, tx_id, clients, *, rx_window=None):
+def run_project_pair(runtime, project, tx_id, clients, *, rx_window=None, sample_rate=1_000_000):
     if not 1<=len(tx_id)<=100:
         raise uhd.Unavailable('Select one transmitter id.')
     fd=os.open(project,os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
@@ -199,7 +204,7 @@ def run_project_pair(runtime, project, tx_id, clients, *, rx_window=None):
         payload=f.read(PROJECT_LIMIT+1)
     if not payload or len(payload)!=info.st_size:
         raise uhd.Unavailable('Workbench project size changed while reading.')
-    return execute(runtime,payload,tx_id,clients=clients,rx_window=rx_window)
+    return execute(runtime,payload,tx_id,clients=clients,rx_window=rx_window,sample_rate=sample_rate)
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)

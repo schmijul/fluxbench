@@ -28,7 +28,10 @@ namespace {
 constexpr size_t MAX_PAIRS = 2048;
 constexpr size_t LIVE_CAPACITY = 4096;
 constexpr size_t STREAM_MTU = 512;
-constexpr long long SAMPLE_NS = 1000;
+long long configuredPairRate() {
+ const char* rate=std::getenv("FLUXBENCH_PAIR_SAMPLE_RATE");
+ return rate && std::strcmp(rate,"2000000")==0 ? 2000000 : 1000000;
+}
 constexpr long long MAX_TIME_NS = 9'000'000'000'000'000LL;
 struct State {
  int dir;
@@ -79,6 +82,8 @@ class Bench final:public Device{
  const bool peer=std::getenv("FLUXBENCH_PAIR_ROLE")!=nullptr;
  const bool directPair=std::getenv("FLUXBENCH_DIRECT_PAIR")!=nullptr;
  const Window rxWindow=expectedWindow();
+ const long long sampleRate=peer ? configuredPairRate() : 1000000;
+ const long long sampleNs=1000000000/sampleRate;
  long long now=0;
  const bool live=[] {
   const char* mode=std::getenv("FLUXBENCH_LIVE_LOOPBACK");
@@ -106,10 +111,10 @@ public:
   return {"CS16"};
  }
  std::string getNativeStreamFormat(int,size_t,double&scale)const override{scale=32768;return "CS16";}
- std::vector<double> listSampleRates(int,size_t)const override{return {1e6};}
- RangeList getSampleRateRange(int,size_t)const override{return {Range(1e6,1e6)};}
- double getSampleRate(int,size_t)const override{return 1e6;}
- void setSampleRate(int,size_t,double hz) override{if(hz!=1e6)throw std::runtime_error("FluxBench supports 1 MS/s only");}
+ std::vector<double> listSampleRates(int,size_t)const override{return {double(sampleRate)};}
+ RangeList getSampleRateRange(int,size_t)const override{return {Range(sampleRate,sampleRate)};}
+ double getSampleRate(int,size_t)const override{return sampleRate;}
+ void setSampleRate(int,size_t,double hz) override{if(hz!=sampleRate)throw std::runtime_error(sampleRate==1000000 ? "FluxBench supports 1 MS/s only" : "FluxBench requires the configured 2 MS/s rate");}
  std::vector<std::string> listFrequencies(int,size_t)const override{return {"RF"};}
  void setFrequency(int d,size_t,const std::string&,double hz,const Kwargs&)override{if(hz!=915e6)throw std::runtime_error("FluxBench supports 915 MHz metadata only");freq[d]=hz;}
  double getFrequency(int d,size_t,const std::string&)const override{return freq[d];}
@@ -122,7 +127,7 @@ public:
   if(name!="VIRTUAL")throw std::runtime_error("FluxBench supports the VIRTUAL antenna only");
  }
  std::vector<std::string>listAntennas(int,size_t)const override{return {"VIRTUAL"};}
- double getMasterClockRate()const override{return 1e6;}
+ double getMasterClockRate()const override{return sampleRate;}
  bool hasHardwareTime(const std::string& what)const override{return what.empty();}
  long long getHardwareTime(const std::string& what)const override{
   if(!what.empty())throw std::runtime_error("FluxBench has no PPS or timed tuning clock");
@@ -240,7 +245,7 @@ public:
    if(timed && v.peerStarted)return SOAPY_SDR_NOT_SUPPORTED;
    if(timed && (!validTime(t) || t<now))return SOAPY_SDR_TIME_ERROR;
    const auto start=timed?t:now;
-   const auto duration=SAMPLE_NS*static_cast<long long>(n);
+   const auto duration=sampleNs*static_cast<long long>(n);
    if(start>MAX_TIME_NS-duration)return SOAPY_SDR_TIME_ERROR;
    const int ready=waitPeer(v.peer,POLLOUT,timeout);
    if(ready<0)return ready;
@@ -287,11 +292,11 @@ public:
    if(!streamChanged.wait_for(guard,std::chrono::microseconds(std::clamp<long>(timeout,0,100'000)),
        [&]{return rxEpoch!=epoch || n<=LIVE_CAPACITY-depth;}))return SOAPY_SDR_TIMEOUT;
    if(rxEpoch!=epoch || !v.active)return SOAPY_SDR_STREAM_ERROR;
-   if(now>MAX_TIME_NS-SAMPLE_NS*static_cast<long long>(n))return SOAPY_SDR_TIME_ERROR;
+   if(now>MAX_TIME_NS-sampleNs*static_cast<long long>(n))return SOAPY_SDR_TIME_ERROR;
    if(depth==0)firstQueued=now;
    const auto* raw=static_cast<const unsigned char*>(b[0]);
    for(size_t i=0;i<n;++i)std::memcpy(&queue[(head+depth+i)%LIVE_CAPACITY],raw+4*i,4);
-   depth+=n;now+=SAMPLE_NS*static_cast<long long>(n);
+   depth+=n;now+=sampleNs*static_cast<long long>(n);
    streamChanged.notify_all();
    return int(n);
   }
@@ -310,9 +315,9 @@ public:
   }
   if(n>MAX_PAIRS-v.pos)return SOAPY_SDR_STREAM_ERROR;
   v.next=std::max(v.next,now);
-  if(v.next>MAX_TIME_NS-SAMPLE_NS*static_cast<long long>(n))return SOAPY_SDR_TIME_ERROR;
+  if(v.next>MAX_TIME_NS-sampleNs*static_cast<long long>(n))return SOAPY_SDR_TIME_ERROR;
   size_t m=std::fwrite(b[0],4,n,v.f);
-  v.pos+=m;v.next+=SAMPLE_NS*static_cast<long long>(m);now=v.next;
+  v.pos+=m;v.next+=sampleNs*static_cast<long long>(m);now=v.next;
   return m==n?int(m):SOAPY_SDR_STREAM_ERROR;
  }
  int readStream(Stream*s,void*const*b,size_t n,int&flags,long long&t,long timeout)override{
@@ -343,10 +348,10 @@ public:
     }
     bytes-=static_cast<ssize_t>(prefix);
     if(bytes%4 || bytes>static_cast<ssize_t>(sizeof(v.peerPacket)))return SOAPY_SDR_STREAM_ERROR;
-    const auto span=SAMPLE_NS*(bytes/4);
+    const auto span=sampleNs*(bytes/4);
     if(v.next>MAX_TIME_NS-span || gap>static_cast<uint64_t>(MAX_TIME_NS-span-v.next))return SOAPY_SDR_TIME_ERROR;
     const auto first=v.next+static_cast<long long>(gap);
-    const auto skip=v.peerRxGate<=first?0:(v.peerRxGate-first+SAMPLE_NS-1)/SAMPLE_NS;
+    const auto skip=v.peerRxGate<=first?0:(v.peerRxGate-first+sampleNs-1)/sampleNs;
     // The Workbench graph is dense from its first sample. Verify the gate
     // against the independently declared offset before discarding any packet.
     if(!v.peerStarted && rxWindow.count && skip!=static_cast<long long>(rxWindow.first)){
@@ -365,7 +370,7 @@ public:
     v.peerSize=static_cast<size_t>(bytes)/4;
     v.peerOffset=std::min(v.peerSize,static_cast<size_t>(skip));
     v.peerStarted=true;
-    v.next=first+static_cast<long long>(v.peerOffset)*SAMPLE_NS;
+    v.next=first+static_cast<long long>(v.peerOffset)*sampleNs;
     if(v.peerOffset<v.peerSize){
      v.peerRxGate=-1;
      std::memcpy(v.peerPacket.data(),packet.data()+prefix,static_cast<size_t>(bytes));
@@ -378,7 +383,7 @@ public:
    }
    size_t count=std::min(n,v.peerSize-v.peerOffset);
    if(v.finiteRx)count=std::min(count,v.remaining);
-   if(v.next>MAX_TIME_NS-SAMPLE_NS*static_cast<long long>(count))return SOAPY_SDR_TIME_ERROR;
+   if(v.next>MAX_TIME_NS-sampleNs*static_cast<long long>(count))return SOAPY_SDR_TIME_ERROR;
    const auto* payload=v.peerPacket.data()+v.peerOffset;
    if(v.floatHost){
     const auto* raw=reinterpret_cast<const unsigned char*>(payload);
@@ -391,7 +396,7 @@ public:
     }
    }else std::memcpy(b[0],payload,count*4);
    flags=SOAPY_SDR_HAS_TIME;t=v.next;
-   v.peerOffset+=count;v.next+=SAMPLE_NS*static_cast<long long>(count);now=v.next;
+   v.peerOffset+=count;v.next+=sampleNs*static_cast<long long>(count);now=v.next;
    if(v.finiteRx){
     v.remaining-=count;
     if(v.remaining==0){v.active=false;if(v.endRx)flags|=SOAPY_SDR_END_BURST;}
@@ -409,7 +414,7 @@ public:
    for(size_t i=0;i<count;++i)std::memcpy(raw+4*i,&queue[(head+i)%LIVE_CAPACITY],4);
    flags=SOAPY_SDR_HAS_TIME;t=firstQueued;
    head=(head+count)%LIVE_CAPACITY;depth-=count;
-   firstQueued+=SAMPLE_NS*static_cast<long long>(count);
+   firstQueued+=sampleNs*static_cast<long long>(count);
    streamChanged.notify_all();
    return int(count);
   }
@@ -421,7 +426,7 @@ public:
   if(v.finiteRx)count=std::min(count,v.remaining);
   if(!v.active)count=0;
   v.next=std::max(v.next,now);
-  if(v.next>MAX_TIME_NS-SAMPLE_NS*static_cast<long long>(count))return SOAPY_SDR_TIME_ERROR;
+  if(v.next>MAX_TIME_NS-sampleNs*static_cast<long long>(count))return SOAPY_SDR_TIME_ERROR;
   size_t m=count?std::fread(b[0],4,count,v.f):0;
   if(!m){
    if(std::ferror(v.f))return SOAPY_SDR_STREAM_ERROR;
@@ -430,7 +435,7 @@ public:
    return SOAPY_SDR_TIMEOUT;
   }
   flags=SOAPY_SDR_HAS_TIME;t=v.next;v.pos+=m;
-  v.next+=SAMPLE_NS*static_cast<long long>(m);now=v.next;
+  v.next+=sampleNs*static_cast<long long>(m);now=v.next;
   if(v.finiteRx){
    v.remaining-=m;
    if(v.remaining==0){v.active=false;if(v.endRx)flags|=SOAPY_SDR_END_BURST;}

@@ -332,9 +332,19 @@ the actual filtered capture. Use the same export with your own trusted source
 files once the example works.
 
 This opt-in path uses the same wired graph as the fixed Workbench examples.
-Use two virtual USRPs, one unbranched path, 915 MHz and 1 MS/s SC16. The TX
-must send one bounded run of 1–2,048 pairs. Both clients use ordinary UHD
-stream APIs with the virtual device arguments in `FLUXBENCH_UHD_ARGS`.
+Use two virtual USRPs, one unbranched path, and 915 MHz. The TX must send one
+bounded run of 1–2,048 pairs. Both clients use ordinary UHD stream APIs
+with the virtual device arguments in `FLUXBENCH_UHD_ARGS`.
+
+The default sample rate is 1 MS/s. For your own local source files, add
+`--sample-rate 2000000` to the `run-pair --project` command to use 2 MS/s.
+That fixes the rate for both radios and the circuit for the whole run.
+Configure both UHD clients at 2 MS/s (or read the configured rate from UHD);
+a request for a different rate fails. Use that same rate when converting
+timestamps to sample ticks. The RX example above assumes 1 MS/s in its
+timestamp check. The result reports `sampleRate`. Stock UHD runs and runs
+without `--project` remain at 1 MS/s; there is no resampling or rate change
+during a run.
 For verified receiver output, the RX program must write the raw little-endian
 SC16 samples it actually receives to `/run/rx.sc16` inside the disposable sandbox
 (create an empty file if no samples arrive). The summary compares that capture

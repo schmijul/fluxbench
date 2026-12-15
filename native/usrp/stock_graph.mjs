@@ -4,6 +4,7 @@ import {parseProject} from '../../dist/project/codec.js';
 import {parseIqSc16} from '../../dist/fpga/iq.js';
 import {createWorkbenchIqStream,encodeWorkbenchProbeSc16} from '../../dist/bench/workbench-iq.mjs';
 
+const sampleRate=Number(process.argv[5]??1_000_000);
 const checkOnly=process.argv[4]==='check-project';
 const state=parseProject(readFileSync(process.argv[2],'utf8'));
 const txId=process.argv[3];
@@ -11,7 +12,7 @@ const tx=state.parts.find(p=>p.id===txId&&p.type==='usrp');
 if(!tx)throw new Error('Select an existing virtual USRP transmitter id.');
 if(Number(tx.props.frequencyHz??915e6)!==915e6)
   throw new Error('This UHD runner requires a 915 MHz virtual TX.');
-const graph=createWorkbenchIqStream(state,solve(state),{txId,sampleRate:1000000});
+const graph=createWorkbenchIqStream(state,solve(state),{txId,sampleRate});
 const rxWire=state.wires.find(w=>w.to[1]==='RX'&&state.parts.some(p=>p.id===w.to[0]&&p.type==='usrp'&&p.id!==txId));
 if(state.parts.filter(p=>p.type==='usrp').length!==2)
   throw new Error('Connect exactly two virtual USRPs for this UHD runner.');
@@ -57,7 +58,7 @@ for(let h;(h=read(2));){
     const end=graph.read({kind:'wire',wire,fraction:1},1);
     wires.push({id:wire.id,lengthM:end.distanceM,lossDb:end.lossDb,iq:packed(p.samples)});
   }
-  write(2,Buffer.from(JSON.stringify({kind:'frame',first:cursor,end:cursor+count,sampleRate:1000000,carrierHz:915e6,wires})+'\n'));
+  write(2,Buffer.from(JSON.stringify({kind:'frame',first:cursor,end:cursor+count,sampleRate,carrierHz:915e6,wires})+'\n'));
   cursor+=count;
 }
 if(!cursor || (process.argv[4]!=='local-pair' && cursor!==2048))throw Error('Incomplete I/Q source');

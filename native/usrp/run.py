@@ -455,6 +455,8 @@ def main():
     parser.add_argument("--rx-source", type=Path, help="Local trusted receiver .cpp (run-pair only).")
     parser.add_argument("--project", type=Path, help="Local saved Workbench project (run-pair only).")
     parser.add_argument("--tx-id", help="Transmitter id in --project.")
+    parser.add_argument("--sample-rate", type=int, choices=(1_000_000, 2_000_000),
+                        help="Fixed sample rate for local custom run-pair with --project.")
     parser.add_argument("--rx-window", metavar="START:COUNT",
                         help="Expected zero-based timed RX slice of the graph (with --project).")
     args = parser.parse_args()
@@ -490,6 +492,8 @@ def main():
         parser.error("--capture-samples must be between 1 and 2048")
     if (args.source is not None) != (args.action == "run-source"):
         parser.error("run-source requires --source; other actions do not accept it")
+    if args.sample_rate is not None and not (args.action == "run-pair" and args.project is not None):
+        parser.error("--sample-rate requires run-pair with --project")
     if args.package_cache is not None and args.action != "prepare":
         parser.error("--package-cache is only for prepare")
     try:
@@ -524,7 +528,8 @@ def main():
             else:
                 from stock_workbench import run_project_pair
                 try:
-                    capture = run_project_pair(runtime, args.project.expanduser(), args.tx_id, clients, rx_window=rx_window)
+                    capture = run_project_pair(runtime, args.project.expanduser(), args.tx_id, clients, rx_window=rx_window,
+                                               sample_rate=args.sample_rate or 1_000_000)
                 except RuntimeError as error:
                     raise Unavailable(str(error)) from error
                 capture.pop("kind")
