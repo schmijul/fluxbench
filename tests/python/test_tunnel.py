@@ -51,3 +51,30 @@ class TunnelTest(unittest.TestCase):
         self.assertGreater(rows[0].range_bias_m, 15)
         self.assertLess(abs(rows[-1].range_bias_m), 3)
         self.assertLess(rows[-1].measured_rtt_s, rows[0].measured_rtt_s)
+
+    @unittest.skipUnless(sys.platform.startswith("linux") or sys.platform == "darwin",
+                         "The launcher uses a POSIX shell")
+    def test_launcher_writes_a_new_report_offline(self):
+        import os
+        import shutil
+        import subprocess
+        import tempfile
+
+        root = Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            for name in ("examples", "python"):
+                (folder / name).symlink_to(root / name, target_is_directory=True)
+            shutil.copy(root / "tunnel", folder)
+            (folder / "python3").write_text('#!/bin/sh\nexec "$TEST_PYTHON" "$@"\n')
+            (folder / "python3").chmod(0o755)
+            (folder / "open").write_text("#!/bin/sh\nexit 0\n")
+            (folder / "open").chmod(0o755)
+            env = dict(os.environ, PATH=work + os.pathsep + os.environ["PATH"],
+                       TEST_PYTHON=sys.executable,
+                       DISPLAY="", WAYLAND_DISPLAY="", PIP_NO_INDEX="1")
+            subprocess.run(["./tunnel", "--snapshots", "3"], cwd=folder, env=env,
+                           stdout=subprocess.PIPE, check=True)
+            output, = (folder / ".fluxbench").glob("tunnel-*/report.html")
+            self.assertNotIn("__TUNNEL_DATA__", output.read_text(encoding="utf-8"))
+            self.assertEqual(len(output.with_name("measurements.csv").read_text().splitlines()), 7)

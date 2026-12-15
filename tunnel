@@ -1,0 +1,31 @@
+#!/bin/sh
+# Recompute the tunnel comparison from the checkout and open the new report.
+set -eu
+cd "$(dirname "$0")"
+if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
+    echo "Usage: ./tunnel [--radius-m 60] [--speed-m-s 12] [--seed 42] ..."
+    echo "Runs examples/python/tunnel_rtt.py and opens its HTML report."
+    echo "If NumPy is missing, installs it in .fluxbench/tunnel-venv."
+    exit 0
+fi
+python=python3
+if ! "$python" -c 'import numpy' 2>/dev/null; then
+    python=.fluxbench/tunnel-venv/bin/python
+    if ! "$python" -c 'import numpy' 2>/dev/null; then
+        echo 'Setting up a local Python environment for NumPy...' >&2
+        if ! python3 -m venv .fluxbench/tunnel-venv; then
+            echo 'On Ubuntu, install python3-numpy or python3-venv, then retry ./tunnel.' >&2
+            exit 1
+        fi
+        "$python" -m pip install 'numpy>=1.23'
+    fi
+fi
+mkdir -p .fluxbench
+out=$(mktemp -d "$PWD/.fluxbench/tunnel-XXXXXXXX")
+"$python" examples/python/tunnel_rtt.py "$@" --html "$out/report.html" > "$out/measurements.csv"
+printf 'Report: %s/report.html\nCSV:    %s/measurements.csv\n' "$out" "$out"
+if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v xdg-open >/dev/null 2>&1; then
+    xdg-open "$out/report.html" || echo 'Open the report in your browser using the path above.' >&2
+elif [ "$(uname -s)" = Darwin ]; then
+    open "$out/report.html" || echo 'Open the report in your browser using the path above.' >&2
+fi

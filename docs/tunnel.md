@@ -1,6 +1,18 @@
 # Round-trip ranging in a tunnel
 
-This RF World example models a virtual mobile USRP sending a request to a fixed USRP at the tunnel entrance. The fixed USRP replies after a known turnaround interval. Run both geometries and save the measurements as CSV.
+**Replay the example** by opening [Tunnel.html](../Tunnel.html) from your checkout and pressing **Play**. The file contains the recorded results for both tunnels and works offline.
+
+**Recompute the experiment** on Linux or macOS from the root of `feature/rf-world` with one command.
+
+```sh
+./tunnel
+```
+
+The launcher uses Python 3.9+ and your existing NumPy installation. If NumPy is missing, it uses Python’s venv module to install NumPy in `.fluxbench/tunnel-venv` on first use. On Ubuntu, installing `python3-numpy` also works. Each run writes an HTML report and CSV to a fresh directory under `.fluxbench`, prints their paths and opens the report on a graphical desktop. Try `./tunnel --radius-m 60` to change the bend.
+
+## Python and CSV output
+
+The moving virtual USRP sends a request to a fixed USRP at the tunnel entrance. The fixed USRP replies after a known turnaround interval. To choose the output filenames yourself, run the underlying Python example.
 
 ```bash
 python -m pip install -e 'python[world]'

@@ -20,10 +20,17 @@ svg{display:block;width:100%;margin:12px 0;background:#f7f8fc;border-radius:10px
 dl{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:16px 0 0}
 dt{color:#56617b;font-size:13px}dd{font-size:clamp(19px,2.2vw,24px);font-weight:600;margin:0}
 footer{margin-top:22px;font-size:13px}svg text{font:13px system-ui;fill:#3f4862}
+@media(max-width:760px){
+  body{padding:14px}h1{font-size:23px}
+  .controls{position:sticky;top:0;background:#f6f7fb;padding:8px 0;z-index:1;margin:0 0 8px;gap:8px}
+  .controls output{width:100%;font-size:13px}
+  article{padding:13px}article:last-child{order:-1}
+  section{grid-template-columns:1fr}dl{gap:10px}
+}
 </style>
 <header><b>FluxBench &nbsp; / &nbsp; RF World</b><small id="config"></small></header>
 <h1>Round-trip ranging in a tunnel</h1>
-<p>Move the mobile radio toward the fixed radio. Compare the distance estimated from the packet exchange with the straight-line separation.</p>
+<p>Play the recorded simulation or drag the slider. Compare the RTT estimate with the straight-line distance.</p>
 <div class="controls">
 <button id="play">Play</button><input id="step" type="range" min="0" value="0" aria-label="Approach snapshot"><output id="position"></output>
 </div>
