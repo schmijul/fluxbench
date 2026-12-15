@@ -4,6 +4,8 @@
 
 [Watch the 20-second preview](docs/videos/fluxbench-20s.mp4) · [Run your first experiment](#run-your-first-experiment) · [Python API](docs/python-api.md)
 
+[Download the interactive tunnel replay](https://github.com/schmijul/fluxbench/raw/refs/heads/main/Tunnel.html) or open `Tunnel.html` in the repository root. Press **Play** to explore the recorded Python results offline. No installation required.
+
 [<img src="docs/screenshots/fluxbench-20s.gif" width="600" alt="Two virtual USRPs exchange an OFDM message. A separate tunnel simulation shows the ranging error falling as line of sight returns. A temperature slider triggers an Arduino alarm.">](docs/videos/fluxbench-20s.mp4)
 
 **Preview from [`feature/rf-world`](https://github.com/schmijul/fluxbench/tree/feature/rf-world).** The three experiments shown above are available on that branch. [Send an OFDM message](https://github.com/schmijul/fluxbench/blob/eee3a01d4bc7fe21d7ad687cfce423116af6e830/docs/iq-packet.md), [measure range around a bend in Python](https://github.com/schmijul/fluxbench/blob/eee3a01d4bc7fe21d7ad687cfce423116af6e830/docs/tunnel.md) or [test an Arduino temperature alarm](https://github.com/schmijul/fluxbench/blob/eee3a01d4bc7fe21d7ad687cfce423116af6e830/docs/sensors.md). The exercises below run on `main`.
