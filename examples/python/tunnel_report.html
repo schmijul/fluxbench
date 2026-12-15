@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FluxBench • Tunnel ranging</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:clamp(16px,4vw,48px);max-width:1120px;background:#f6f7fb;color:#181d35;font:15px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header,.controls,.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+b{color:#5541b5}h1{font-size:clamp(26px,4vw,38px);letter-spacing:-.04em;margin:8px 0}
+p,small,footer{color:#56617b}p{margin:0 0 20px}
+button{color:white;background:#523bb9;border:0;border-radius:8px;padding:10px 20px;font:inherit;min-width:100px;cursor:pointer}
+input{accent-color:#6049c9;flex:1;min-width:80px;cursor:pointer}
+.controls{margin:24px 0 16px}
+section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(345px,100%),1fr));gap:18px}
+article{border:1px solid #e0e3f0;background:white;box-shadow:0 3px 12px #25305107;border-radius:16px;padding:18px}
+h2{font-size:19px;margin:0}
+strong{font-size:12px;background:#e1f7f1;color:#12654d;border-radius:6px;padding:5px 10px}
+strong.blocked{color:#9e4513;background:#fff0d9}
+svg{display:block;width:100%;margin:12px 0;background:#f7f8fc;border-radius:10px}
+dl{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:16px 0 0}
+dt{color:#56617b;font-size:13px}dd{font-size:clamp(19px,2.2vw,24px);font-weight:600;margin:0}
+footer{margin-top:22px;font-size:13px}svg text{font:13px system-ui;fill:#3f4862}
+</style>
+<header><b>FluxBench &nbsp; / &nbsp; RF World</b><small id="config"></small></header>
+<h1>Round-trip ranging in a tunnel</h1>
+<p>Move the mobile radio toward the fixed radio. Compare the distance estimated from the packet exchange with the straight-line separation.</p>
+<div class="controls">
+<button id="play">Play</button><input id="step" type="range" min="0" value="0" aria-label="Approach snapshot"><output id="position"></output>
+</div>
+<section></section>
+<footer>Top view. The dashed line shows the geometric separation. Purple follows the tunnel centerline. Each snapshot uses two received bursts, calibrated turnaround and ideal clocks. The guided path around the bend is an approximation. The diagrams omit individual reflections.</footer>
+<script>
+const data = __TUNNEL_DATA__;
+const step = document.querySelector('#step'), play = document.querySelector('#play');
+step.max = data.straight.length - 1;
+document.querySelector('#config').textContent =
+  data.model + ' · ' + data.frequency / 1e9 + ' GHz · ' + data.rate / 1e6 + ' MS/s';
+const cards = ['straight','curved'].map((key,i) => {
+  const card = document.createElement('article');
+  card.innerHTML = '<div class="top"><h2></h2><strong></strong></div>' +
+    '<svg viewBox="0 0 400 230" role="img"></svg><dl>' +
+    ['Separation','RTT estimate','Range error','RTT incl. turnaround'].map(title =>
+      '<div><dt>'+title+'</dt><dd></dd></div>').join('') + '</dl>';
+  card.querySelector('h2').textContent = i ? 'Bend · R = '+data.radius+' m' : 'Straight tunnel';
+  document.querySelector('section').append(card);
+  const svg = card.querySelector('svg');
+  const start = data.straight[0].along;
+  const radius = i ? data.radius : null;
+  const angle = radius ? start/radius : 0;
+  // Orient the full arc symmetrically around the vertical axis.
+  const length = radius ? 2*radius*Math.sin(angle/2) : start;
+  const scale = 312 / (length + data.width);
+  const point = s => {
+    const theta = radius ? s/radius - angle/2 : 0;
+    return radius ? [200+radius*Math.sin(theta)*scale,115+radius*scale*((1+Math.cos(angle/2))/2-Math.cos(theta))]
+      : [200+(s-start/2)*scale,115];
+  };
+  const path = s => Array.from({length:101},(_,j)=>point(s*j/100).join(',')).join(' ');
+  const [x,y] = point(0);
+  return index => {
+    const row = data[key][index], [a,b] = point(row.along);
+    const status = card.querySelector('strong');
+    status.textContent = row.los ? 'LOS' : 'NLOS';
+    status.classList.toggle('blocked',!row.los);
+    const thickness = data.width*scale;
+    svg.setAttribute('aria-label',key+' tunnel, '+row.along+' m along centerline, '+status.textContent);
+    svg.innerHTML = `
+      <polyline points="${path(start)}" stroke="#b8bfd5" stroke-width="${thickness+3}" fill="none"/>
+      <polyline points="${path(start)}" stroke="#e2e6f0" stroke-width="${thickness}" fill="none"/>
+      <polyline points="${path(row.along)}" stroke="#7059cc" stroke-width="4" fill="none"/>
+      <line x1="${x}" y1="${y}" x2="${a}" y2="${b}" stroke="${row.los?'#186655':'#c26722'}" stroke-width="2" stroke-dasharray="6 4"/>
+      <circle cx="${x}" cy="${y}" r="6" fill="#192242"/><circle cx="${a}" cy="${b}" r="6" fill="#7658e7" stroke="white" stroke-width="2"/>
+      <text x="${x}" y="${y+28}" text-anchor="middle">Fixed</text>
+      <text x="${a}" y="${b-18}" text-anchor="middle">Mobile</text>`;
+    const fields = card.querySelectorAll('dd');
+    fields[0].textContent = row.separation.toFixed(2)+' m';
+    fields[1].textContent = row.range.toFixed(2)+' m';
+    fields[2].textContent = (row.bias>0?'+':'')+row.bias.toFixed(2)+' m';
+    fields[3].textContent = row.rtt.toFixed(4)+' µs';
+  };
+});
+function show() {
+  const index = step.valueAsNumber, row = data.straight[index];
+  document.querySelector('#position').textContent = row.time.toFixed(2)+' s · '+row.along.toFixed(1)+' m along tunnel';
+  cards.forEach(update => update(index));
+}
+let timer;
+function stop(){clearInterval(timer);timer=null;play.textContent='Play'}
+step.oninput=()=>{stop();show()};
+play.onclick=()=>{
+  if(timer){stop();return}
+  if(step.value===step.max){step.value=0;show()}
+  play.textContent='Pause';
+  timer=setInterval(()=>{
+    step.stepUp();show();
+    if(step.value===step.max)stop();
+  },Math.max(40,8500/Number(step.max)));
+};
+show();
+</script>
+</html>

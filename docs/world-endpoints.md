@@ -1,7 +1,7 @@
 # Radio endpoints
 
 `fluxbench.endpoints.open_radio` provides a single-channel interface for virtual
-USRP radios and physical radios using UHD or SoapySDR. Configure frequency in
+USRP and LibreSDR radios and physical radios using UHD or SoapySDR. Configure frequency in
 Hz, sample rate in samples per second, and gain in dB. `send(iq)` accepts
 one-dimensional complex baseband samples and returns the number of samples
 accepted. `receive(count)` returns a one-dimensional complex NumPy array.
@@ -25,7 +25,10 @@ samples = rx.receive(1024)
 ```
 
 The virtual URI returns the World radio itself. World controls virtual time,
-channel effects, and interactions between radios.
+channel effects, and interactions between radios. For a LibreSDR front end,
+use `virtual://libresdr/b210-mini` or `virtual://libresdr/b220-mini`.
+The [LibreSDR example](world-devices.md#libresdr-mini) shows how to combine
+two streams per side and when to select the extended tuning profile.
 
 ## UHD and SoapySDR
 

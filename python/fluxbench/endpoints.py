@@ -6,6 +6,7 @@ import math
 from numbers import Real
 import time
 
+from .devices import PROFILES
 from .instruments import acquire_soapy, acquire_uhd
 from .rfiq import run_rf_iq_project
 
@@ -33,8 +34,12 @@ def open_radio(uri, *, world=None, name=None, device=None, channel=0,
         raise ValueError("allow_tx must be a boolean")
     if scheme == "virtual":
         vendor, slash, model = address.partition("/")
-        if vendor != "usrp" or not slash or not model or "/" in model:
-            raise ValueError("virtual radio URI must have the form virtual://usrp/<model>")
+        if vendor not in ("usrp", "libresdr") or not slash or not model or "/" in model:
+            raise ValueError("virtual radio URI must have the form virtual://usrp/<model> or virtual://libresdr/<model>")
+        if vendor == "libresdr":
+            model = f"libresdr-{model}"
+            if model not in PROFILES:
+                raise ValueError(f"unknown LibreSDR virtual model {model!r}")
         if world is None:
             raise ValueError("virtual radio URI requires a World")
         if device is not None or channel != 0:

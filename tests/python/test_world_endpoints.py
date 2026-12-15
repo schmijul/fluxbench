@@ -23,6 +23,41 @@ class VirtualEndpointTest(unittest.TestCase):
             with self.subTest(uri=uri), self.assertRaises(ValueError):
                 open_radio(uri, world=world)
 
+    def test_libresdr_virtual_model_paths(self):
+        world = Mock()
+        for model in ("b210-mini", "b210-mini-extended", "b220-mini"):
+            with self.subTest(model=model):
+                with patch("fluxbench.endpoints.importlib.import_module") as driver_import:
+                    radio = open_radio(f"virtual://libresdr/{model}", world=world, name="sender")
+                world.add_radio.assert_called_with(f"libresdr-{model}", name="sender")
+                self.assertIs(radio, world.add_radio.return_value)
+                driver_import.assert_not_called()
+        for uri in ("virtual://libresdr/b210", "virtual://libresdr/b210-mini/1"):
+            with self.subTest(uri=uri), self.assertRaises(ValueError):
+                open_radio(uri, world=world)
+        with self.assertRaisesRegex(ValueError, "channel 0"):
+            open_radio("virtual://libresdr/b210-mini", world=world, channel=1)
+
+    @unittest.skipUnless(importlib.util.find_spec("numpy"), "NumPy")
+    def test_libresdr_two_stream_world(self):
+        import numpy as np
+        from fluxbench import World
+
+        world = World()
+        settings = dict(tx_full_scale_dbm=0, rx_full_scale_dbm=0,
+                        noise_figure_db=None, clock_ppm=0)
+        tx = [open_radio("virtual://libresdr/b210-mini", world=world).configure(**settings)
+              for _ in range(2)]
+        rx = [open_radio("virtual://libresdr/b220-mini", world=world).configure(**settings)
+              for _ in range(2)]
+        world.connect_mimo(tx, rx, [[1, 1j], [1j, 1]])
+        iq = np.arange(5) / 32
+        tx[0].send(iq)
+        tx[1].send(2 * iq)
+        output = world.run()
+        np.testing.assert_array_equal(output[rx[0].name], iq * (1 + 2j))
+        np.testing.assert_array_equal(output[rx[1].name], iq * (2 + 1j))
+
     def test_missing_optional_driver(self):
         with patch.dict(sys.modules, SoapySDR=None):
             with self.assertRaisesRegex(ImportError, "SoapySDR Python bindings"):

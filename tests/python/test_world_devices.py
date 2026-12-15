@@ -39,6 +39,27 @@ class DeviceTests(unittest.TestCase):
             radio.configure(frequency=433e6, sample_rate=21e6)
         self.assertEqual(radio.frequency, 915e6)
 
+    def test_libresdr_tuning_and_sample_rate_limits(self):
+        nominal = devices.Device("LibreSDR B210 Mini")
+        self.assertEqual(nominal.model, "libresdr-b210-mini")
+        for freq in (70e6, 6e9):
+            with self.assertRaisesRegex(ValueError, "frequency"):
+                nominal.configure(frequency=freq)
+        nominal.configure(frequency=325e6)
+        nominal.configure(frequency=3.8e9)
+
+        for model in ("LibreSDR B210 Mini Extended", "LibreSDR B220 Mini"):
+            with self.subTest(model=model):
+                radio = devices.Device(model)
+                radio.configure(frequency=70e6, sample_rate=61.44e6)
+                radio.configure(frequency=6e9)
+                self.assertEqual((radio.profile.adc_bits, radio.profile.dac_bits), (12, 12))
+                self.assertFalse(radio.half_duplex)
+                with self.assertRaisesRegex(ValueError, "frequency"):
+                    radio.configure(frequency=6e9 + 1)
+                with self.assertRaisesRegex(ValueError, "sample_rate"):
+                    radio.configure(sample_rate=61.44e6 + 1)
+
     def test_power_and_converter_scaling(self):
         radio = devices.Device().configure(gain=10, tx_full_scale_dbm=10, rx_full_scale_dbm=10,
                                            adc_bits=8, dac_bits=8)

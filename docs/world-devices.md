@@ -25,6 +25,8 @@ print(rx.stats)
 | --- | ---: | ---: | ---: | --- |
 | `ideal` | 0 Hz and above | Unbounded | Bypassed | Full |
 | `b200`, `b205mini`, `b206mini-i`, `b210` | 70 MHz–6 GHz | 61.44 MS/s | 12 / 12 | Full |
+| `libresdr-b210-mini` | 325 MHz–3.8 GHz | 61.44 MS/s | 12 / 12 | Full |
+| `libresdr-b210-mini-extended`, `libresdr-b220-mini` | 70 MHz–6 GHz | 61.44 MS/s | 12 / 12 | Full |
 | `x310` | 10 MHz–6 GHz | 200 MS/s | 14 / 16 | Full |
 | `n310` | 10 MHz–6 GHz | 125 MS/s | 16 / 14 | Full |
 | `hackrf-one` | 1 MHz–6 GHz | 20 MS/s | 8 / 8 | Half |
@@ -36,6 +38,33 @@ print(rx.stats)
 | `bladerf-2` | 47 MHz–6 GHz | 61.44 MS/s | 12 / 12 | Full |
 
 The limits describe single-stream simulation envelopes. The B206mini-i entry uses the same family-level assumptions as the B205mini pending [lab measurements](fpga-lab.md). The X310 range combines coverage across representative daughterboards. RTL-SDR V3 and V4 names select the same tuner model. Profile names are case-insensitive and accept common punctuation variants. Use `models()` for the canonical names and `Device(model).to_dict()` to inspect default assumptions.
+
+## LibreSDR Mini
+
+The LibreSDR B210 Mini pairs a Xilinx XC7A100T FPGA with an AD9363 transceiver. Its default profile uses the AD9363's specified tuning range. Select `libresdr-b210-mini-extended` to simulate the wider 70 MHz–6 GHz tuning range advertised for the board. The LibreSDR B220 Mini pairs a XC7A200T with an AD9361 and uses 70 MHz–6 GHz by default. Both boards are advertised as 2 RX / 2 TX with 12-bit converters. The 61.44 MS/s ceiling is a single-stream simulation assumption and gives no guarantee of sustained board or transport throughput. [LibreSDR board listing](https://www.sdrstore.eu/software-defined-radio/instruments/usrp/libresdr-b210-mini-b220-mini-2r2t-xc7a200tad9361-or-xc7a100tad9363-sdr-uhd-pluto-oai-compatible/?variation_id=751&currency=EUR&sl=en) · [Analog Devices AD9363](https://www.analog.com/en/products/ad9363.html) · [Analog Devices AD9361](https://www.analog.com/en/products/ad9361.html)
+
+Each virtual endpoint represents a single front end. To model two streams per board, create two endpoints per side and connect them with a matrix whose rows are receive streams and columns are transmit streams. This example sets zero sample clock error and disables RX noise for a deterministic check.
+
+```python
+import numpy as np
+from fluxbench import World, open_radio
+
+world = World()
+settings = dict(frequency=915e6, sample_rate=1e6, clock_ppm=0,
+                tx_full_scale_dbm=0, rx_full_scale_dbm=0, noise_figure_db=None)
+tx = [open_radio("virtual://libresdr/b210-mini", world=world, name=f"tx{index}")
+      .configure(**settings) for index in range(2)]
+rx = [open_radio("virtual://libresdr/b220-mini", world=world, name=f"rx{index}")
+      .configure(**settings) for index in range(2)]
+
+world.connect_mimo(tx, rx, [[1, 0.25j], [0.25j, 1]])
+tx[0].send(np.full(128, 0.125))
+tx[1].send(np.full(128, 0.25))
+captures = world.run()
+print(captures["rx0"][0], captures["rx1"][0])
+```
+
+The extended profile is also available as `virtual://libresdr/b210-mini-extended`. The two front ends per board in this example have independent simulator state. Board-specific clock sharing and RF coupling are outside the profile model.
 
 ## Power and impairments
 
