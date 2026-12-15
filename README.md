@@ -1,14 +1,22 @@
 # FluxBench
 
-**Build a circuit, send a packet and probe the result before connecting hardware.**
+Simulate radios and circuits in your browser, or test your own modem against virtual SDRs and radio channels in Python.
 
-[Watch the 20-second preview](docs/videos/fluxbench-20s.mp4) · [Run your first experiment](#run-your-first-experiment) · [RF World for Python](docs/world.md) · [Documentation](docs/README.md)
+[Quick start](#run-your-first-experiment) · [Python API](#test-your-python-modem-in-rf-world) · [Docs](docs/README.md) · [Demos](docs/README.md#recorded-examples)
 
-[Download the interactive tunnel replay](https://github.com/schmijul/fluxbench/raw/refs/heads/main/Tunnel.html) or open `Tunnel.html` in the repository root. Press **Play** to explore the recorded Python results offline. No installation required. To recompute both tunnel scenarios on Linux or macOS, run [`./tunnel`](docs/tunnel.md) from the repository root on `main`.
+![Two virtual USRP B200minis connected from TX to RX. The receiver decodes “Hello FluxBench” and displays the OFDM spectrum.](docs/screenshots/rf-lab-message.png)
 
-[<img src="docs/screenshots/fluxbench-20s.gif" width="600" alt="Two virtual USRPs exchange an OFDM message. A separate tunnel simulation shows the ranging error falling as line of sight returns. A temperature slider triggers an Arduino alarm.">](docs/videos/fluxbench-20s.mp4)
+The first USRP sends **Hello FluxBench** over a virtual cable. The second decodes the message. Select the cable to inspect the received spectrum.
 
-[Watch the full RF build (34 s)](docs/videos/rf-lab-build.mp4) to see how the receiver verifies “Hello FluxBench” over a virtual cable. The [tunnel comparison](docs/tunnel.md) uses a separate Python simulation. The [Arduino alarm](docs/sensors.md) runs the same wired sketch in the Workbench and from Python.
+## Run your first experiment
+
+From the repository root, start the browser Workbench.
+
+```sh
+python3 -m http.server 8000 --directory dist
+```
+
+Open [localhost:8000](http://localhost:8000) and [build the two-radio link shown above](docs/iq-packet.md). The walkthrough starts with an empty bench and takes you through sending your first OFDM packet.
 
 ## Test your Python modem in RF World
 
@@ -43,21 +51,19 @@ The example reads one block. Read extra samples if you need the delayed tail. Fo
 
 [Ubuntu setup](docs/ubuntu.md) · [Virtual SDR profiles](docs/world-devices.md) · [Channel models](docs/world-channels.md) · [Live inspector](docs/world-view.md) · [Experiment sweeps](docs/world-experiments.md)
 
-## Run your first experiment
+### Measure distance around a tunnel bend
 
-Serve the browser Workbench from the repository root.
+How much does a bend distort a round-trip distance measurement? [Download the interactive tunnel replay](https://github.com/schmijul/fluxbench/raw/refs/heads/main/Tunnel.html) or open `Tunnel.html` from the repository. Press **Play** to compare the straight and curved tunnels offline. To recompute both scenarios on Linux or macOS, run [`./tunnel`](docs/tunnel.md) from the repository root.
 
-```sh
-python3 -m http.server 8000 --directory dist
-```
+## Diagnose an Arduino circuit
 
-Open [localhost:8000](http://localhost:8000) and try the Arduino Blink diagnosis.
+In the [browser Workbench](docs/getting-started.md#open-the-workbench), [use the D13 probe](docs/getting-started.md#run-the-arduino-blink-bench) to find a missing ground connection.
 
 1. Choose **Project → Load Arduino Blink**.
 2. Select **Start simulation → Probe D13**. The pin toggles while the LED stays dark.
 3. Choose **Connect GND to LED K** and restart the simulation. The LED now follows D13.
 
-<img src="docs/screenshots/workbench-blink-diagnosis.gif" alt="Probing D13 while the LED is dark, reconnecting ground and seeing the LED blink." width="800">
+![Arduino Uno with the ground wire connected. The LED is on and the D13 probe reads HIGH.](docs/screenshots/workbench-blink.png)
 
 **Project → Export project** saves the wiring and settings. The menu also exports a wiring SVG and cable CSV. [Build a button and LED circuit](docs/getting-started.md#build-a-button-and-led-circuit) or try the guided **Breadboard** tab.
 

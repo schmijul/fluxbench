@@ -2,6 +2,8 @@
 
 [Watch the complete 34-second recording](videos/rf-lab-build.mp4)
 
+![Building a two-radio OFDM link and reading the decoded message](screenshots/rf-lab-build.gif)
+
 1. Open **Lab → Project → New blank bench**. Open **Components**, search for `USRP` and drag a B200mini onto the Workbench. Repeat for the second radio.
 2. Select **Connect cable**. Click **TX** on the first radio and **RX** on the second.
 3. Enter 1–96 UTF-8 bytes in the Workbench I/Q source and click **Use OFDM packet**. The project saves the generated I/Q in its typed-pair source.

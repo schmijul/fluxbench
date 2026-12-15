@@ -52,6 +52,8 @@ While the simulation runs, click a wire or choose a measurement target in **Benc
 
 ## Run the Arduino Blink bench
 
+![Diagnosing a missing LED ground with the D13 probe](screenshots/workbench-blink-diagnosis.gif)
+
 1. Choose **Project → Load Arduino Blink**. D13 is wired to the LED anode (A). The cathode (K) starts disconnected.
 2. Select **Start simulation**, then **Probe D13**. The D13 readout and its Signal Monitor trace alternate between HIGH and LOW once per second. The LED stays off because the return path is open.
 3. Select **Connect GND to LED K**. A wiring change stops the simulation. Select **Start simulation** again and compare the two readouts. The LED is on while D13 is HIGH and off while D13 is LOW.

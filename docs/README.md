@@ -2,8 +2,6 @@
 
 [Watch the 34-second RF walkthrough](videos/rf-lab-build.mp4) · [Start in Python](world.md#run-the-reference-experiment) · [Open the Workbench](getting-started.md#open-the-workbench)
 
-[<img src="screenshots/rf-lab-build.gif" width="720" alt="Build a two-radio OFDM link in an empty Workbench and see the received message.">](videos/rf-lab-build.mp4)
-
 Start with an empty Lab, drag in two virtual USRPs, wire TX to RX and send **Hello FluxBench**. [Follow the packet walkthrough](iq-packet.md) to inspect the decoded payload and spectrum.
 
 ## RF World
@@ -43,8 +41,11 @@ Start with an empty Lab, drag in two virtual USRPs, wire TX to RX and send **Hel
 
 ## Recorded examples
 
+- [Watch the 20-second overview (GIF)](screenshots/fluxbench-20s.gif) · [MP4](videos/fluxbench-20s.mp4)
+- [Watch the product demo (English, MP4)](videos/fluxbench-product-demo-en.mp4)
+- [Build an OFDM link and decode a message](iq-packet.md) · [Full recording (MP4)](videos/rf-lab-build.mp4)
 - [Build and run a button and LED bench](screenshots/virtual-bench-demo.gif)
-- [Find a missing ground with the D13 probe](screenshots/workbench-blink-diagnosis.gif)
+- [Find a missing ground with the D13 probe](getting-started.md#run-the-arduino-blink-bench)
 - [Compare a driven wire and a floating wire](screenshots/arduino-tap-to-measure.gif)
 - [Run the FIR filter and inspect the output wire](screenshots/fpga-demo.gif)
 - [Compare QPSK samples before and after propagation](screenshots/rf-world-inspector.gif)
