@@ -4,6 +4,8 @@
 
 [Watch the 20-second preview](docs/videos/fluxbench-20s.mp4) · [Run your first experiment](#run-your-first-experiment) · [RF World for Python](docs/world.md) · [Documentation](docs/README.md)
 
+[Download the interactive tunnel replay](https://github.com/schmijul/fluxbench/raw/refs/heads/main/Tunnel.html) or open `Tunnel.html` in the repository root. Press **Play** to explore the recorded Python results offline. No installation required.
+
 [<img src="docs/screenshots/fluxbench-20s.gif" width="600" alt="Two virtual USRPs exchange an OFDM message. A separate tunnel simulation shows the ranging error falling as line of sight returns. A temperature slider triggers an Arduino alarm.">](docs/videos/fluxbench-20s.mp4)
 
 [Watch the full RF build (34 s)](docs/videos/rf-lab-build.mp4) to see how the receiver verifies “Hello FluxBench” over a virtual cable. The [tunnel comparison](docs/tunnel.md) uses a separate Python simulation. The [Arduino alarm](docs/sensors.md) runs the same wired sketch in the Workbench and from Python.
