@@ -15,7 +15,7 @@ Open `rf-results/inspector.html` to follow the signal through a B210, a fading c
 
 ![QPSK transmitter and receiver traces in the interactive RF World Inspector](screenshots/rf-world-inspector.gif)
 
-[Inspect a live run](world-view.md#watch-an-active-python-simulation) · [Watch the product tour](videos/fluxbench-product-demo-en.mp4)
+[Inspect a live run](world-view.md#watch-an-active-python-simulation) · [Compare straight and curved tunnels](tunnel.md) · [Build a Workbench link on video](videos/rf-lab-build.mp4)
 
 ## Connect your own modem
 

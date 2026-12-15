@@ -14,6 +14,10 @@ python3 -m http.server 8000 --directory dist
 
 A fresh browser session opens an **Untitled bench**. A previously saved project on the same origin is restored instead. Open **Components** and add a part. The workbench starts in **Top view**; switch to **3D perspective** from the view menu if you prefer. Click an existing part to inspect its settings. To add a connection, choose **Connect cable**, then click its source and destination pins. Open **Signals & connections → Connections** to inspect or remove wires. **Save** stores the circuit in the current browser and origin.
 
+## Run the temperature alarm
+
+Choose **Project → Load temperature alarm** and start the simulation. Move the slider from 22 °C to 40 °C. Probe A0 to see its reading change from 147 to 184 counts. The LED and active buzzer follow the sketch’s threshold. [See the sensor library and Python controls](sensors.md).
+
 ## Build a button and LED circuit
 
 Choose **Project → Load Button and LED** to run the wired example, or follow the steps below to build it yourself.
@@ -79,8 +83,9 @@ An RF connection starts with 0 dB loss. Choose **Add cable model** on the probe 
 
 **Pause** to hold a sample window. Switch between **Time** and **Spectrum** to inspect the same samples. Tap another cable to compare the same sample indices on the other side of a filter. **FFT settings** controls the window size and window function; changing the size changes the sample window for both views. The frequency axis is relative to the modeled carrier. In the bundled example, the first cable is 7 m at 1 dB/m, so moving from its beginning to its end drops the I/Q level by 7 dB. The filter attenuates the 220 kHz tone relative to the 20 kHz tone.
 
-Under **I/Q source**, select a virtual transmitter and sample rate. You can load a recording, paste normalized I,Q pairs or generate tones.
+Under **I/Q source**, select a virtual transmitter and sample rate. You can send an OFDM message, load a recording, paste normalized I,Q pairs or generate tones.
 
+- **OFDM packet** converts up to 96 UTF-8 bytes to I/Q pairs. [Build the link from scratch](iq-packet.md) and read the payload at RX.
 - **Files** support SC16, CI16, CF32, NumPy, CSV and SigMF. Select both files of a SigMF pair. The limit is 8,192 complex samples.
 - **Typed pairs** accept up to 4,096 lines. Separate I and Q with a comma, semicolon or whitespace.
 - **Generated tones** combine up to eight frequencies. Set level in dBFS, phase in degrees and length in samples. Each frequency must fall strictly inside the Nyquist interval.

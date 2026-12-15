@@ -1,10 +1,10 @@
 # FluxBench documentation
 
-[Watch the 46-second product tour](videos/fluxbench-product-demo-en.mp4) · [Start in Python](world.md#run-the-reference-experiment) · [Open the Workbench](getting-started.md#open-the-workbench)
+[Watch the 34-second RF walkthrough](videos/rf-lab-build.mp4) · [Start in Python](world.md#run-the-reference-experiment) · [Open the Workbench](getting-started.md#open-the-workbench)
 
-[<img src="screenshots/fluxbench-product-preview.jpg" width="600" alt="Watch the product tour, starting with the RF World Inspector and a simulated QPSK link.">](videos/fluxbench-product-demo-en.mp4)
+[<img src="screenshots/rf-lab-build.gif" width="720" alt="Build a two-radio OFDM link in an empty Workbench and see the received message.">](videos/rf-lab-build.mp4)
 
-The video follows a packet through RF World, filters a sweep, changes antenna geometry, diagnoses an Arduino circuit and probes an FPGA output. It uses English captions and runs without sound.
+Start with an empty Lab, drag in two virtual USRPs, wire TX to RX and send **Hello FluxBench**. [Follow the packet walkthrough](iq-packet.md) to inspect the decoded payload and spectrum.
 
 ## RF World
 
@@ -12,6 +12,7 @@ The video follows a packet through RF World, filters a sweep, changes antenna ge
 | --- | --- |
 | Run a modem in Python | [First experiment](world.md) · [Ubuntu installation](ubuntu.md) · [QPSK example](../examples/python/rf_world.py) |
 | Define a scenario | [Radio profiles](world-devices.md) · [Channel models and estimation](world-channels.md) · [Moving links](world-mobility.md) |
+| Compare ranging errors | [Tunnel RTT with LOS and NLOS](tunnel.md) · [LibreSDR profiles and 2×2 example](world-devices.md#libresdr-mini) |
 | Inspect or reproduce an error | [Live and offline inspector](world-view.md) · [Packet sweeps and replay](world-experiments.md) |
 | Connect an existing tool | [Virtual radios, UHD, SoapySDR and Workbench projects](world-endpoints.md) · [Compare measured and simulated captures](world-validation.md) |
 
@@ -19,6 +20,8 @@ The video follows a packet through RF World, filters a sweep, changes antenna ge
 
 | Guide | What it covers |
 | --- | --- |
+| [Uno sensor lab](sensors.md) | Change temperature, light, soil moisture, joystick position and digital inputs in a running sketch. |
+| [OFDM message packets](iq-packet.md) | Generate an I/Q packet and verify the decoded message at the receive end of a Workbench cable. |
 | [Workbench Python API](python-api.md) · [RF power budget](free-space-link.md) | Run portable projects, apply a circuit to I/Q samples and compare link budgets. |
 | [Studio field guide](studio.md) | OFDM, analog circuits, RF networks, SDR limits and model assumptions. |
 | [Studio Python](studio-python.md) | Parameter sweeps, captures, MIMO, HDL and instrument adapters. |

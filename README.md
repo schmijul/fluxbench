@@ -4,11 +4,11 @@
 
 Send your own complex I/Q samples through virtual radios and a propagation model. Inspect the waveform at each stage, then replay a failed packet with the same random seed. The browser Workbench also lets you wire circuits, probe GPIO and check an FPGA design against a reference.
 
-[RF World for Python](docs/world.md) · [Browser quickstart](#run-your-first-experiment) · [Product video (46 s, MP4)](docs/videos/fluxbench-product-demo-en.mp4) · [Documentation](docs/README.md)
+[Build an RF link in 34 seconds (MP4)](docs/videos/rf-lab-build.mp4) · [RF World for Python](docs/world.md) · [Browser quickstart](#run-your-first-experiment) · [Documentation](docs/README.md)
 
-<img src="docs/screenshots/rf-world-inspector.gif" alt="RF World Inspector comparing the QPSK transmitter input, Rician path and receiver output, then moving through the capture timeline." width="800">
+[<img src="docs/screenshots/rf-lab-build.gif" alt="Dragging two USRPs into an empty Lab, connecting TX to RX, sending Hello FluxBench as OFDM and verifying the decoded text and spectrum." width="800">](docs/videos/rf-lab-build.mp4)
 
-*One simulated B210 → B205mini link. Watch the four QPSK points spread out as the signal passes through the channel and receiver.*
+*Drag two USRPs onto the Workbench. Connect TX to RX, enter a message under I/Q source and [send an OFDM packet](docs/iq-packet.md). The receiver displays the text after checking the CRC.*
 
 ## Test your Python modem in RF World
 
@@ -65,6 +65,9 @@ Open [localhost:8000](http://localhost:8000) and try the Arduino Blink diagnosis
 
 | Question | Experiment |
 | --- | --- |
+| How far off is RTT around a bend? | [Move a virtual USRP through a tunnel](docs/tunnel.md) and compare the estimated range with the straight-line separation. |
+| Can I use two LibreSDR channels? | [Configure a 2×2 link](docs/world-devices.md#libresdr-mini) with B210 Mini and B220 Mini profiles. |
+| Does my sketch detect a temperature change? | [Run the Uno temperature alarm](docs/sensors.md) and adjust one of nine sensor models live or from Python. |
 | Where does my receiver start losing packets? | [Sweep radio, channel, SNR and clock offset](docs/world-experiments.md) and replay a failing packet. |
 | Can I model a moving receiver? | [Supply timestamped 3D positions](docs/world-mobility.md) to model delay, Doppler and ground reflection. |
 | How closely does a model match a recording? | [Compare aligned I/Q captures](docs/world-validation.md) for gain, carrier offset, EVM and clipping. |
@@ -86,7 +89,7 @@ In the [directional link](docs/free-space-link.md), double the separation from 1
 ## Know what you're measuring
 
 - **RF World** uses behavioral front ends with configurable assumptions. Compare against independent measurements before drawing conclusions about a particular radio. The models omit USB and firmware timing.
-- **Browser Workbench** reports digital logic, carrier power in dBm and sampled I/Q levels in dBFS. The GPIO preview does not calculate LED current or resistor sizing.
+- **Browser Workbench** reports sensor voltages, ADC counts, digital logic, carrier power in dBm and sampled I/Q levels in dBFS. The GPIO preview does not calculate LED current or resistor sizing.
 - **Local integrations** require their respective tools. The [Workbench Python bridge](docs/python-api.md) uses Node.js 22+. The [HDL runner](docs/hdl-and-iq.md) also needs Verilator, GNU Make and a C++ compiler. The local UHD simulator exercises host streams. [Physical UHD and SoapySDR endpoints](docs/world-endpoints.md) require drivers and explicit opt-in for transmission.
 
 [Documentation](docs/README.md) · [Verification and CI](docs/verification.md) · [Roadmap](docs/roadmap.md)
