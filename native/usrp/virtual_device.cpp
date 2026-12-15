@@ -118,6 +118,9 @@ public:
  std::vector<std::string>listClockSources()const override{return {"internal"};}
  void setClockSource(const std::string&s) override{if(s!="internal") throw std::runtime_error("internal clock only");}
  std::string getAntenna(int,size_t)const override{return "VIRTUAL";}
+ void setAntenna(int,size_t,const std::string& name) override{
+  if(name!="VIRTUAL")throw std::runtime_error("FluxBench supports the VIRTUAL antenna only");
+ }
  std::vector<std::string>listAntennas(int,size_t)const override{return {"VIRTUAL"};}
  double getMasterClockRate()const override{return 1e6;}
  bool hasHardwareTime(const std::string& what)const override{return what.empty();}

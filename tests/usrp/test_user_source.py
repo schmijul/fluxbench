@@ -106,6 +106,36 @@ class RealSourceUhd(unittest.TestCase):
             self.assertTrue(result["virtualOnly"])
             self.assertIn(expected, result["output"])
 
+    def test_virtual_antenna_accepts_only_the_advertised_port(self):
+        code, result = self.run_source(r"""
+#include <cstdlib>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <uhd/usrp/multi_usrp.hpp>
+int main() {
+    auto u = uhd::usrp::multi_usrp::make(std::getenv("FLUXBENCH_UHD_ARGS"));
+    for (const bool tx : {false, true}) {
+        const auto antennas = tx ? u->get_tx_antennas() : u->get_rx_antennas();
+        if (antennas.size() != 1 || antennas.front() != "VIRTUAL") return 7;
+        const auto select = [&](const std::string& name) {
+            if (tx) u->set_tx_antenna(name); else u->set_rx_antenna(name);
+        };
+        select("VIRTUAL");
+        bool rejected = false;
+        try {
+            select(tx ? "TX/RX" : "RX2");
+        } catch (const std::exception& e) {
+            rejected = std::string(e.what()).find("VIRTUAL antenna only") != std::string::npos;
+        }
+        if (!rejected || (tx ? u->get_tx_antenna() : u->get_rx_antenna()) != "VIRTUAL") return 8;
+    }
+    std::cout << "Unsupported antenna rejected on both UHD directions";
+}
+""")
+        self.assertEqual(code, 0, result)
+        self.assertIn("Unsupported antenna rejected", result["output"])
+
     def test_compile_error_does_not_run(self):
         code, result = self.run_source('#error build must fail')
         self.assertEqual(code, 2, result)
