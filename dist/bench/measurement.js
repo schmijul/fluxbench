@@ -28,7 +28,15 @@ export function isMeasurementPointPresent(state, point) {
   return !!domainOf(state, [point.id, point.pin]);
 }
 
-/** Observes the same running scalar RF solver and modeled digital drivers. */
+function analogMeasurement(state, result, id, pin, receiver) {
+  const reading = result.sensors?.[id];
+  const sample = reading?.outputs[pin];
+  if (!sample || !catalog[findPart(state, id).type].analog) return null;
+  if (!reading.powered || (receiver && reading.board !== receiver)) return logicReadings.undriven;
+  return { status: 'analog', value: sample.voltage, text: `${sample.voltage.toFixed(3)} V · ADC ${sample.adc}` };
+}
+
+/** Observe the current RF, sensor or digital signal without changing the circuit. */
 export function readMeasurement(state, result, outputs, running, point) {
   if (!isMeasurementPointPresent(state, point)) return removed;
   if (!running) return stopped;
@@ -42,6 +50,8 @@ export function readMeasurement(state, result, outputs, running, point) {
       return reading ? power(reading.launchDbm - fraction * reading.lossDb) : noSignal;
     }
     if (domain !== 'gpio' || !result.gpioWires.has(wire)) return unsupported;
+    const analog = analogMeasurement(state, result, ...wire.from, wire.to[0]);
+    if (analog) return analog;
     // Connected opposing drivers are ambiguous everywhere on this junction's
     // incoming cables. Otherwise observe only this cable's own driver: there
     // is no multi-hop GPIO net solver and no inferred conduction through loads.
@@ -55,5 +65,14 @@ export function readMeasurement(state, result, outputs, running, point) {
   const domain = domainOf(state, endpoint);
   if (domain === 'rf') return power(result.rfPinLevels.get(JSON.stringify(endpoint)));
   if (domain !== 'gpio') return unsupported;
+  const direct = analogMeasurement(state, result, ...endpoint);
+  if (direct) return direct;
+  if (/^A[0-5]$/.test(point.pin)) {
+    const incoming = [...result.gpioWires].filter(w => w.to[0] === point.id && w.to[1] === point.pin);
+    if (incoming.length === 1) {
+      const reading = analogMeasurement(state, result, ...incoming[0].from, point.id);
+      if (reading) return reading;
+    }
+  }
   return logicReadings[resolveDigitalEndpoint(state, outputs, ...endpoint, result.gpioWires).status];
 }

@@ -1,7 +1,7 @@
 import { catalog } from "./data.js";
 import { thumbnail } from "./scene.js";
 
-const GROUPS = ["Controllers", "RF Modules", "Components"];
+const GROUPS = ["Controllers", "RF Modules", "Sensors", "Components"];
 
 const FALLBACK_DESCRIPTORS = {
   arduino: "ATmega328P · 5 V",
@@ -37,17 +37,19 @@ function catalogItems(source) {
 
 function groupFor(item) {
   const value = String(item.category || item.group || "").toLowerCase();
+  if (value.includes("sensor")) return "Sensors";
   if (value.includes("controller") || value.includes("board")) return "Controllers";
   if (value.includes("rf") || value.includes("radio")) return "RF Modules";
   return "Components";
 }
 
 function descriptorFor(item) {
+  if (item.descriptor) return String(item.descriptor);
   const identity = `${item.type || ""} ${item.name || ""}`.toLowerCase();
   const match = Object.keys(FALLBACK_DESCRIPTORS).find((key) => identity.includes(key));
   if (match) return FALLBACK_DESCRIPTORS[match];
 
-  const supplied = item.descriptor || item.subtitle || item.description;
+  const supplied = item.subtitle || item.description;
   return supplied ? String(supplied) : "Electronic component";
 }
 
@@ -206,8 +208,8 @@ export function mountLibrary(container, onAdd, onClose) {
     for (const groupName of GROUPS) {
       const groupItems = parts.filter((item) => item.category === groupName);
       const aliases = {usrp:"sdr radio ettus",amp:"amplifier gain pa lna",rfFilter:"filter bandpass",arduino:"uno microcontroller",fpga:"hdl verilog",led:"diode light"};
-      const visible = groupItems.filter(item => [item.name, item.type, aliases[item.type]].join(" ").toLocaleLowerCase("en").includes(query));
-      if (query && visible.length === 0) continue;
+      const visible = groupItems.filter(item => [item.name, item.type, item.descriptor, aliases[item.type]].join(" ").toLocaleLowerCase("en").includes(query));
+      if (visible.length === 0) continue;
 
       const section = document.createElement("section");
       section.className = "part-group";

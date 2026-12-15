@@ -1,4 +1,4 @@
-import { drawModel, sizes } from './models.js';
+import { drawModel, sizes, sensorPinLocal } from './models.js';
 import { componentTitle, customComponentName } from './component-names.js';
 import { catalog } from './data.js';
 import { routeJumper } from './bench/route.js';
@@ -55,6 +55,9 @@ function partSize(type) {
 }
 
 function modelPinLocal(type, name) {
+  const sensorAnchor = sensorPinLocal(type, name);
+  if (sensorAnchor) return sensorAnchor;
+
   const fixed = {
     usrp: {
       TX: [117, 20, 7],
@@ -444,6 +447,26 @@ export function createScene(canvas, callbacks = {}) {
         ctx.restore();
       },
 
+      cylinder(x, y, z, radius, height, side, top = side) {
+        const ring = Array.from({ length: 28 }, (_, index) => {
+          const angle = TAU * index / 28;
+          const px = x + radius * Math.cos(angle);
+          const py = y + radius * Math.sin(angle);
+          return [screen(px, py, z), screen(px, py, z + height)];
+        });
+        for (let index = 0; index < ring.length; index += 1) {
+          const [a, upperA] = ring[index];
+          const [b, upperB] = ring[(index + 1) % ring.length];
+          if (a.x >= b.x) continue;
+          polygon(ctx, [a, b, upperB, upperA]);
+          ctx.fillStyle = side;
+          ctx.fill();
+        }
+        polygon(ctx, ring.map(([, point]) => point));
+        ctx.fillStyle = top;
+        ctx.fill();
+      },
+
       line(x1, y1, z1, x2, y2, z2, color = '#56486f', width = 1) {
         const start = screen(x1, y1, z1);
         const end = screen(x2, y2, z2);
@@ -753,7 +776,7 @@ export function createScene(canvas, callbacks = {}) {
       const graphics = makeGraphics(part);
       try {
         if (part.type === 'rfAirPath') drawAirPath(graphics);
-        else drawModel(part.type, graphics);
+        else drawModel(part.type, graphics, Boolean(sceneState.active?.[part.id]));
       } catch (error) {
         const { w, d } = partSize(part.type);
         graphics.box(0, 0, 0, w, d, 7, '#75658e');

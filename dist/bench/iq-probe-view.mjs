@@ -4,6 +4,7 @@ import {componentLabel} from '../component-names.js';
 import {catalog,pinInfo,rfCableModel} from '../data.js';
 import {exampleSc16,MAX_BYTES,SAMPLE_RATE} from '../rf-link/uhd-replay.mjs';
 import {MAX_PAIRS,MAX_TONES,clipNotice,generateTones,pairsToSc16,pairsToText,parsePairs,samplesToSc16} from '../rf-link/iq-source.mjs';
+import {decodeOfdmPacket,encodeOfdmPacket} from '../rf-link/ofdm-packet.mjs';
 import {readCapture} from '../studio/stream-files.mjs';
 import {createWorkbenchIqSession,encodeWorkbenchProbeSc16,workbenchIqDbfs,workbenchIqSpectrum} from './workbench-iq.mjs';
 
@@ -25,6 +26,7 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
   const controls=ui('iqControls'), source=ui('iqSourceTx'), file=ui('iqSourceFile'), rate=ui('iqSourceRate');
   const useBundled=ui('iqUseBundled'), sourceNote=ui('iqSourceNote');
   const pairsText=ui('iqPairsText'), toneRows=ui('iqToneRows'), toneLength=ui('iqToneLength');
+  const message=ui('iqMessage'), packetResult=ui('iqPacketResult');
   const start=ui('iqStart'), pause=ui('iqPause'), stop=ui('iqStop'), status=ui('iqStatus');
   const content=ui('iqProbe'), time=ui('iqTime'), spectrum=ui('iqSpectrum'), size=ui('iqFftSize'), windowType=ui('iqWindow');
   const chart=ui('iqChart'), axis=ui('iqAxis'), panel=ui('measurementPanel');
@@ -32,6 +34,7 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
   const exportButton=ui('iqExportSc16'), exportInfo=ui('iqExportInfo'), exportStatus=ui('iqExportStatus');
   const uhdUrl = action => new URL('/__usrp_virtual/'+action, location.href);
   const uhdButton=ui('iqStockUhdRun'), uhdStatus=ui('iqStockUhdStatus');
+  let rxPacket;
   let uhdReady=false, uhdBusy=false, liveRun;
   let session, timer, error='', mode='time', bytes=null, fileName='', note='', pending=false, loadVersion=0, sourceSignature, signature, last, lastRead;
   const snapshot = () => session?.snapshot();
@@ -107,6 +110,7 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
   function stopTimer() {clearInterval(timer);timer=undefined;}
   function invalidate(message='') {
     liveRun?.abort();liveRun=undefined;
+    rxPacket=undefined;
     stopTimer();session=signature=last=lastRead=undefined;error=message;
     setText(exportStatus,'');
   }
@@ -206,6 +210,18 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
           : !readyTx?'Connect or select a virtual transmitter.'
             : `${sourceLabel()} · slowed for inspection`));
     const sampled=isWorkbench()&&!!session&&!!point;
+    let decoded=null;
+    if(sampled&&s.state==='ended'&&!s.native&&point.wire.to[1]==='RX'&&
+      getState().parts.some(part=>part.id===point.wire.to[0]&&part.type==='usrp')) {
+      if(rxPacket?.wire!==point.wire) {
+        const received=session.read({...point,fraction:1},s.total);
+        rxPacket={wire:point.wire,text:received?.firstSample===0&&received.endExclusive===s.total
+          ?decodeOfdmPacket(received.samples):null};
+      }
+      decoded=rxPacket.text;
+    }
+    setText(packetResult,decoded===null?'':`Decoded at virtual RX: ${decoded}`);
+    packetResult.hidden=decoded===null;
     const opened=sampled&&content.hidden;
     content.hidden=!sampled;
     if(opened)onScopeOpen();
@@ -341,6 +357,14 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
     } catch(e) {if(version===loadVersion){error=e.message;note=e.message;}}
     finally {if(version===loadVersion){pending=false;render();}}
   });
+  ui('iqMessageApply').addEventListener('click',()=>{
+    try {
+      const pairs=encodeOfdmPacket(message.value);
+      chooseSource({source:'pairs',pairs},`OFDM packet ready · ${pairs.length} I/Q pairs.`);
+      pairsText.value=pairsToText(pairs);
+    } catch(e) {fail(e);}
+    render();
+  });
   ui('iqPairsApply').addEventListener('click',()=>{
     try {
       const pairs=parsePairs(pairsText.value), {clippedPairs}=pairsToSc16(pairs);
@@ -405,6 +429,7 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
     ++loadVersion;file.value='';rate.value=String(savedRate());bytes=null;fileName='';note='';pending=false;uhdStatus.textContent='';
     const r=replay();
     pairsText.value=r?.source==='pairs'?pairsToText(r.pairs):'';
+    message.value=(r?.source==='pairs'?decodeOfdmPacket(r.pairs):null)??message.defaultValue;
     setToneRows(r?.source==='tones'?r.tones:DEMO_TONES);toneLength.value=String(r?.source==='tones'?r.length:2048);
     sourceSignature=undefined;
     source.value='';

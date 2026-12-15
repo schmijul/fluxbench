@@ -1,3 +1,4 @@
+import {mountSensorControls} from './bench/sensor-controls.js';
 import {mountUnoFirmware,mountUnoCaptureProbe} from './bench/uno-firmware.mjs';
 import { componentLabel, componentTitle, customComponentName, normalizeComponentName, MAX_COMPONENT_NAME_LENGTH } from './component-names.js';
 import { mountProjectFiles } from './project/files.js';
@@ -57,6 +58,13 @@ let rfLinkMount;
 let activeView = 'workbench';
 let blankGuideDismissed = false;
 const effectiveState = () => ({...state, inputs: {...state.inputs, ...liveInputs}});
+const sensorControls = mountSensorControls($('sensorControls'), (p, key, value) => {
+  p.props[key] = value;
+  trackProject?.schedule();
+  result = solve(effectiveState(), circuitOutputs());
+  paint();
+  if (tab === 'signals') renderPanel();
+});
 function updateControls() {
   benchControls?.update(effectiveState());
   benchControls?.sample({state: effectiveState(), outputs: circuitOutputs(), running, timeMs: clock});
@@ -136,6 +144,8 @@ function isRF(w){const pin=pinInfo(part(w.from[0])?.type,w.from[1]);return pin.d
 function isIQ(wire) { return wire.from[1] === 'IQ_OUT'; }
 function colorFor(from,to) {
   if ([from[1],to[1]].includes('GND') || from[1] === 'K' || to[1] === 'K') return '#494657';
+  if (to[1] === 'VCC') return '#e24950';
+  if (catalog[part(from[0])?.type]?.analog) return '#179985';
   if (isIQ({from,to})) return '#18a8af';
   return isRF({from,to}) ? '#9a75dd' : '#e8994e';
 }
@@ -177,6 +187,7 @@ const scene=createScene($('canvas'),{
   onMeasure:selectMeasurement,onReceivers:positions=>measurements.receivers(positions),
 });
 function paint(){
+  sensorControls.sample(result, running);
   showAirPathBudget?.();
   measurements.sample({state:effectiveState(),result,outputs:circuitOutputs(),running});
   iqProbe.render();
@@ -188,6 +199,7 @@ function paint(){
   scene.render({...state,active:result.active,measurements:measurements.points()});
 }
 function refresh(){
+  sensorControls.build(state.parts);
   trackProject?.schedule();
   result = solve(effectiveState(), circuitOutputs());
   paint();
@@ -272,7 +284,13 @@ function inspector(){const p=part(state.selected),box=$('inspector');showAirPath
    };
    box.append(open);
  }
- if (p.type === 'rfAirPath') mountAirPathInspector(box, p);
+ if (catalog[p.type].category === 'Sensors') {
+   const edit = document.createElement('button');
+   edit.className = 'secondary';
+   edit.textContent = 'Adjust sensor input';
+   edit.onclick = () => sensorControls.focus(p.id);
+   box.append(edit);
+ } else if (p.type === 'rfAirPath') mountAirPathInspector(box, p);
  else for(const [k,v] of Object.entries({...catalog[p.type].props,...p.props})){if(typeof v!=='number'||p.type==='fpga')continue;const label=document.createElement('label');label.textContent=({voltage:'Voltage (V)',clockMHz:'Clock (MHz)',frequencyHz:'Transmit carrier (Hz; scalar RF model)',centerMHz:'Band center (MHz)',passbandMHz:'Passband width (MHz)',rejectionDB:'Out-of-band loss (dB)',bandwidthHz:'Bandwidth (Hz)',txPower:'Transmit power (dBm)',noiseFigureDb:'RX noise figure (dB; I/Q runs)',rxFullScaleDbm:'RX full scale (dBm; SC16 I/Q runs)',gain:'Gain (dB)',attenuation:'Attenuation (dB)',enabled:'Enabled with EN disconnected (0/1)',pressed:'Pressed (0/1)',outputs:'Outputs',insertionLoss:'Insertion loss (dB)',forwardVoltage:'Forward voltage (V)',currentMA:'Rated current (mA)'})[k]??k;const input=document.createElement('input');input.type='number';input.step='any';input.disabled=['clockMHz','voltage','outputs','currentMA','forwardVoltage','bandwidthHz'].includes(k);if(k==='frequencyHz'||p.type==='rfFilter')input.min='0';input.value=v;input.onchange=()=>{if(!Number.isFinite(input.valueAsNumber)||!input.validity.valid){input.value=v;return}if(p.type==='button')invalidate();p.props[k]=input.valueAsNumber;refresh()};label.append(input);box.append(label)}
  const del=document.createElement('button');del.className='remove';del.textContent='Remove component';del.onclick=()=>{invalidate();state.parts=state.parts.filter(x=>x!==p);state.wires=state.wires.filter(w=>w.from[0]!==p.id&&w.to[0]!==p.id);delete scripts[p.id];select(null)};box.append(del)}
 function mountAirPathInspector(box, p) {
@@ -400,8 +418,8 @@ function mountAirPathInspector(box, p) {
  showAirPathBudget();
 }
 function endpoint([id,pin]){const p=part(id);return escapeHTML(p?componentLabel(p,state.parts,undefined,false):'?')+' <span class="pin">'+escapeHTML(pin)+'</span>'}
-function renderPanel(){const panel=$('panel');if(tab==='links'){panel.innerHTML='<table><thead><tr><th>Cable</th><th>From</th><th>To</th><th class="delcol"></th></tr></thead><tbody>'+state.wires.map((w,i)=>'<tr><td><i class="wirechip" style="background:'+(/^#[0-9a-f]{3,8}$/i.test(w.color)?w.color:'#80728e')+'"></i>'+(isRF(w)?'<button class="wireedit" data-editwire="'+i+'" title="Edit cable length and attenuation">RF cable</button>':isIQ(w)?'I/Q stream':w.from[1]==='GND'||w.to[1]==='GND'?'Ground':'GPIO')+'</td><td>'+endpoint(w.from)+'</td><td>'+endpoint(w.to)+'</td><td><button class="delete" data-wire="'+i+'" aria-label="Remove connection">×</button></td></tr>').join('')+'</tbody></table>';return}
- const traces=signalRows();panel.innerHTML='<table><thead><tr><th>Signal</th><th>Value</th><th>History · 10 s</th></tr></thead><tbody>'+traces.map(([k,v,unit,key])=>'<tr><td>'+escapeHTML(k)+'</td><td>'+ (v==null?'—':unit==='GPIO'?(v?'HIGH':'LOW'):v.toFixed(1)+' dBm')+'</td><td>'+spark(history[key]||[])+'</td></tr>').join('')+'</tbody></table>'+result.warnings.map(w=>'<div class="empty">'+escapeHTML(w)+'</div>').join('')}
+function renderPanel(){const panel=$('panel');if(tab==='links'){panel.innerHTML='<table><thead><tr><th>Cable</th><th>From</th><th>To</th><th class="delcol"></th></tr></thead><tbody>'+state.wires.map((w,i)=>'<tr><td><i class="wirechip" style="background:'+(/^#[0-9a-f]{3,8}$/i.test(w.color)?w.color:'#80728e')+'"></i>'+(isRF(w)?'<button class="wireedit" data-editwire="'+i+'" title="Edit cable length and attenuation">RF cable</button>':isIQ(w)?'I/Q stream':w.from[1]==='GND'||w.to[1]==='GND'?'Ground':w.to[1]==='VCC'?'Power':catalog[part(w.from[0])?.type]?.analog?'Analog':'GPIO')+'</td><td>'+endpoint(w.from)+'</td><td>'+endpoint(w.to)+'</td><td><button class="delete" data-wire="'+i+'" aria-label="Remove connection">×</button></td></tr>').join('')+'</tbody></table>';return}
+ const traces=signalRows();panel.innerHTML='<table><thead><tr><th>Signal</th><th>Value</th><th>History · 10 s</th></tr></thead><tbody>'+traces.map(([k,v,unit,key])=>'<tr><td>'+escapeHTML(k)+'</td><td>'+ (v==null?'—':unit==='GPIO'?(v?'HIGH':'LOW'):unit==='V'?v.toFixed(3)+' V':v.toFixed(1)+' dBm')+'</td><td>'+spark(history[key]||[])+'</td></tr>').join('')+'</tbody></table>'+result.warnings.map(w=>'<div class="empty">'+escapeHTML(w)+'</div>').join('')}
 function signalRows() {
  const rows = [];
  for (const p of state.parts) {
@@ -409,6 +427,13 @@ function signalRows() {
    const push = (suffix, value, unit) => rows.push([
      suffix ? label + ' · ' + suffix : label, value, unit, JSON.stringify([p.id, unit, suffix]),
    ]);
+   if (result.sensors[p.id]) {
+     const sensor = result.sensors[p.id];
+     const analog = catalog[p.type].analog;
+     for (const [pin, sample] of Object.entries(sensor.outputs)) {
+       push(pin, running && sensor.powered ? (analog ? sample.voltage : sample.level) : null, analog ? 'V' : 'GPIO');
+     }
+   }
    if (p.type === 'rfFilter' || p.type === 'rfAirPath') {
      const input = p.type === 'rfAirPath' ? result.rfPinLevels.get(JSON.stringify([p.id, 'IN'])) : result.filterInputs[p.id];
      push('IN', running ? input : null, 'RF');
@@ -428,7 +453,7 @@ function signalRows() {
 }
 function spark(arr){const nums=arr.filter(v=>v!==null),lo=Math.min(0,...nums),hi=Math.max(1,...nums);let cmd='',gap=true;arr.forEach((v,i)=>{if(v==null){gap=true;return}cmd+=(gap?'M':'L')+(i*1.5)+' '+(17-(v-lo)/(hi-lo)*13)+' ';gap=false});return '<svg width="150" height="20" viewBox="0 0 150 20"><path d="M0 18h150" stroke="#e9e5f1"/><path d="'+cmd+'" stroke="#8256c8" stroke-width="1.8" fill="none"/></svg>'}
 function stop(){running=false;clearInterval(timer);outputs={};liveInputs={};benchControls?.reset();$('status').innerHTML='<em></em>Ready';$('run').innerHTML='<i data-icon="play"></i><span>Start simulation</span>';$('footstatus').textContent='Simulation ready';icons();result=solve(effectiveState(),circuitOutputs());paint();renderPanel();updateBlinkGuide();updateControls()}
-function tick(ms){clock+=ms;for(const p of boards())outputs[p.id]=machines[p.id].advance(ms,n=>readInput(effectiveState(),p.id,n));result=solve(effectiveState(),circuitOutputs());for(const [,v,,key] of signalRows()){(history[key]??=[]).push(v);if(history[key].length>100)history[key].shift()}$('footstatus').textContent='Simulation time '+(clock/1000).toFixed(1)+' s';paint();if(tab==='signals')renderPanel();updateBlinkGuide();updateControls()}
+function tick(ms){clock+=ms;for(const p of boards())outputs[p.id]=machines[p.id].advance(ms,(pin,time,kind)=>readInput(effectiveState(),p.id,pin,kind));result=solve(effectiveState(),circuitOutputs());for(const [,v,,key] of signalRows()){(history[key]??=[]).push(v);if(history[key].length>100)history[key].shift()}$('footstatus').textContent='Simulation time '+(clock/1000).toFixed(1)+' s';paint();if(tab==='signals')renderPanel();updateBlinkGuide();updateControls()}
 function start(){unoControls.invalidate();try{machines={};for(const p of boards()){const code=sketchFor(p);try{machines[p.id]=compileSketch(code)}catch(e){setView(true);$('board').value=p.id;showCode();throw e}}clock=0;outputs={};history={};running=true;tick(0);$('run').innerHTML='<i data-icon="stop"></i><span>Stop</span>';$('status').innerHTML='<em></em>Running';icons();setPanel('signals');lastTime=performance.now();timer=setInterval(()=>{const now=performance.now();try{tick(Math.round(now-lastTime));lastTime=now}catch(e){stop();$('codeinfo').textContent=e.message;setView(true)}},100)}catch(e){stop();$('codeinfo').textContent=e.message;setView(true)}}
 function editCable(wire) {
   if (!wire || !state.wires.includes(wire) || !isRF(wire)) return;
@@ -609,36 +634,24 @@ $('loadFirExample').onclick = async () => { try { if (await loadFirExample()) { 
 $('blankExamples').onclick = () => $('projectMenu').click();
 $('dismissBlankGuide').onclick = () => { blankGuideDismissed = true; $('blankGuide').hidden = true; };
 $('loadRfExample').onclick = () => chooseProject(rfProject);
-$('loadUnoFirmwareExample').onclick = async () => {
-  try {
-    const response = await fetch(new URL('./examples/uno-interrupt.fluxbench.json', import.meta.url));
-    if (!response.ok) throw new Error('The bundled project could not be opened.');
-    const project = parseProject(await response.text());
-    if ($('projectDialog').open) chooseProject(() => project);
-  } catch (error) {
-    $('projectFileStatus').textContent = 'Could not load the Uno firmware example. ' + error.message;
-  }
-};
-$('loadIqProbeExample').onclick = async () => {
-  try {
-    const response = await fetch(new URL('./examples/rf-spectrum-probe.fluxbench.json', import.meta.url));
-    if (!response.ok) throw new Error('The bundled project could not be opened.');
-    const project = parseProject(await response.text());
-    if ($('projectDialog').open) chooseProject(() => project);
-  } catch (error) {
-    $('projectFileStatus').textContent = 'Could not load the RF spectrum example. ' + error.message;
-  }
-};
-$('loadAirPathExample').onclick = async () => {
-  try {
-    const response = await fetch(new URL('./examples/free-space-link.fluxbench.json', import.meta.url));
-    if (!response.ok) throw new Error('The bundled project could not be opened.');
-    const project = parseProject(await response.text());
-    if ($('projectDialog').open) chooseProject(() => project);
-  } catch (error) {
-    $('projectFileStatus').textContent = 'Could not load the free-space example. ' + error.message;
-  }
-};
+// The offline compiler embeds literal asset URLs.
+for (const [button, file] of [
+  ['loadUnoFirmwareExample', new URL('./examples/uno-interrupt.fluxbench.json', import.meta.url)],
+  ['loadSensorExample', new URL('./examples/sensor-lab.fluxbench.json', import.meta.url)],
+  ['loadIqProbeExample', new URL('./examples/rf-spectrum-probe.fluxbench.json', import.meta.url)],
+  ['loadAirPathExample', new URL('./examples/free-space-link.fluxbench.json', import.meta.url)],
+]) {
+  $(button).onclick = async () => {
+    try {
+      const response = await fetch(file);
+      if (!response.ok) throw new Error('The bundled project could not be opened.');
+      const project = parseProject(await response.text());
+      if ($('projectDialog').open) chooseProject(() => project);
+    } catch (error) {
+      $('projectFileStatus').textContent = 'Could not load the example. ' + error.message;
+    }
+  };
+}
 $('newBlankProject').onclick = () => chooseProject(blankProject);
 $('connectBlinkGround').onclick = () => {
   if (!isBlink() || connectionError(state, ['blink-uno','GND'], ['blink-led','K'])) return;

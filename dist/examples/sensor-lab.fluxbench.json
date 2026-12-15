@@ -1,0 +1,23 @@
+{
+  "format": "fluxbench",
+  "version": 1,
+  "name": "Uno temperature alarm",
+  "parts": [
+    {"id": "uno", "type": "arduino", "x": 0, "y": 0, "props": {}},
+    {"id": "temp", "type": "tmp36", "x": -124, "y": 22, "props": {"temperatureC": 22}},
+    {"id": "led", "type": "led", "x": 120, "y": -42, "props": {}},
+    {"id": "alarm", "type": "buzzer", "x": 120, "y": 29, "props": {}}
+  ],
+  "wires": [
+    {"from": ["uno", "5V"], "to": ["temp", "VCC"], "color": "#e24950"},
+    {"from": ["uno", "GND"], "to": ["temp", "GND"], "color": "#494657"},
+    {"from": ["temp", "OUT"], "to": ["uno", "A0"], "color": "#179985"},
+    {"from": ["uno", "D13"], "to": ["led", "A"], "color": "#db9131"},
+    {"from": ["uno", "GND"], "to": ["led", "K"], "color": "#494657"},
+    {"from": ["uno", "D8"], "to": ["alarm", "IN"], "color": "#9967c8"},
+    {"from": ["uno", "GND"], "to": ["alarm", "GND"], "color": "#494657"}
+  ],
+  "scripts": {
+    "uno": "void setup() {\n  Serial.begin(9600);\n  pinMode(13, OUTPUT);\n  pinMode(8, OUTPUT);\n}\n\nvoid loop() {\n  int raw = analogRead(A0);\n  Serial.println(raw);\n  // 0.80 V at 30 degrees C with a 5 V reference\n  int alarm = raw >= 163;\n  digitalWrite(13, alarm);\n  digitalWrite(8, alarm);\n  delay(50);\n}"
+  }
+}

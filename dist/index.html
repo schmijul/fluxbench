@@ -27,6 +27,11 @@
     <label>Sample rate (samples/s) <input id="iqSourceRate" type="number" min="2001" max="100000000" value="1000000"></label>
     <label class="secondary file-button">Choose local I/Q file(s)<input id="iqSourceFile" type="file" multiple accept=".sc16,.iq,.bin,.cf32,.ci16,.npy,.csv,.sigmf-data,.sigmf-meta,application/octet-stream"></label>
     <button id="iqUseBundled" type="button" class="secondary" hidden>Use bundled SC16</button>
+    <fieldset id="iqMessageBox">
+      <legend>OFDM packet</legend>
+      <label>Message (up to 96 UTF-8 bytes) <input id="iqMessage" type="text" maxlength="96" value="Hello FluxBench"></label>
+      <button id="iqMessageApply" type="button" class="secondary">Use OFDM packet</button>
+    </fieldset>
     <fieldset id="iqPairsBox">
       <legend>Type or paste I,Q pairs</legend>
       <label>One pair per line, normalized −1…1 (comma, semicolon or space)<textarea id="iqPairsText" rows="6" spellcheck="false" placeholder="0.5,0&#10;0,0.5&#10;-0.5;0&#10;0 -0.5"></textarea></label>
@@ -74,6 +79,7 @@
         <button id="iqSpectrum" type="button" class="secondary" aria-pressed="false">Spectrum</button>
         <output id="iqReference" aria-label="Window average level"></output>
       </div>
+      <output id="iqPacketResult" role="status" hidden></output>
       <div class="iq-axis"><span id="iqScale"></span><span id="iqSampleRange"></span></div>
       <svg id="iqChart" viewBox="0 0 300 90" role="img" aria-label="Time plot">
         <path d="M0 45H300" stroke="currentColor" opacity=".14" fill="none"/>
@@ -103,6 +109,7 @@
 </section>
 <section id="breadboardPanel" hidden aria-label="Breadboard experiment"><p class="empty" role="status">Loading the breadboard experiment…</p></section>
 <section id="rfLinkPanel" hidden aria-label="RF Link experiment"><p class="empty" role="status">Loading RF Link…</p></section>
+<section id="sensorControls" class="sensor-controls" aria-label="Sensor inputs" hidden></section>
 <div id="benchLiveInputs" class="bench-live-inputs" aria-label="Live inputs" hidden></div>
 <details class="utility-drawer" id="benchToolsDrawer"><summary>Bench tools <output id="benchSummaryReading" aria-label="Current digital measurement">No GPIO probe</output></summary><label class="measurement-picker">Measure a wire or pin <select id="measurementTarget" aria-label="Measure a wire or pin"><option value="">Choose a wire or pin</option></select></label><label id="measurementPositionRow" class="measurement-picker" hidden>Distance from source <input id="measurementPosition" type="range" min="0" max="100" step="1" value="50"><output id="measurementPositionValue" aria-hidden="true"></output></label><section id="benchTools" aria-label="Virtual bench controls"></section></details>
 <details class="utility-drawer" id="consoleDrawer"><summary>Signals &amp; connections <span>Inspect the experiment</span></summary><section class="console" id="console"><div class="consolebar"><button data-panel="links" class="ctab current"><i data-icon="cable"></i>Connections <span id="linkcount">0</span></button><button data-panel="signals" class="ctab"><i data-icon="wave"></i>Signal Monitor</button><button id="fold" class="subtle" title="Expand or collapse panel" aria-label="Expand or collapse panel"><i data-icon="chevron"></i></button></div><div id="panel"></div></section></details>
@@ -116,6 +123,7 @@
     <button id="loadButtonLedExample" type="button" class="secondary">Load Button and LED</button>
     <button id="loadFirExample" type="button" class="secondary">Load FPGA FIR</button>
     <button id="loadRfExample" type="button" class="secondary">Load RF Control</button>
+    <button id="loadSensorExample" type="button" class="secondary">Load temperature alarm</button>
     <button id="loadIqProbeExample" type="button" class="secondary">Load RF spectrum probe</button>
     <button id="loadAirPathExample" type="button" class="secondary">Load free-space link</button>
     <button id="newBlankProject" type="button" class="secondary">New blank bench</button>

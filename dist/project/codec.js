@@ -1,3 +1,4 @@
+import { sensorTypes, validateSensorProps } from '../bench/sensors.js';
 import { MAX_PAIRS, MAX_TYPED_PAIRS, MAX_TONES } from '../rf-link/iq-source.mjs';
 import { catalog } from '../data.js';
 import { normalizeComponentName } from '../component-names.js';
@@ -84,6 +85,10 @@ function normalPart(value, index, ids) {
   const type = string(part.type, `${path}.type`);
   if (!Object.hasOwn(catalog, type)) problem(`${path}.type`, `unknown component "${type}"`);
   const props = jsonValue(object(part.props ?? {}, `${path}.props`), `${path}.props`);
+  if (Object.hasOwn(sensorTypes, type)) {
+    try { validateSensorProps(type, props); }
+    catch (error) { problem(`${path}.props`, error.message); }
+  }
   const result = {
     id: key,
     type,

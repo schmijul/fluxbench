@@ -20,6 +20,16 @@ export const sizes = Object.freeze({
   fpga: [116, 78],
   iqSource: [82, 52],
   iqMonitor: [88, 58],
+  tmp36: [28, 29],
+  ldr: [35, 38],
+  potentiometer: [35, 38],
+  ntc: [35, 38],
+  soilMoisture: [38, 70],
+  pir: [43, 45],
+  tilt: [35, 38],
+  hall: [35, 38],
+  joystick: [48, 47],
+  buzzer: [36, 39],
 });
 
 const C = Object.freeze({
@@ -487,6 +497,162 @@ function iqMonitorModule(g) {
   g.label(14, 23, 3.08, "IN", C.silk, 1.5);
 }
 
+const sensorPins = Object.freeze({
+  tmp36: ["VCC", "OUT", "GND"],
+  ldr: ["VCC", "OUT", "GND"],
+  potentiometer: ["VCC", "OUT", "GND"],
+  ntc: ["VCC", "OUT", "GND"],
+  soilMoisture: ["VCC", "OUT", "GND"],
+  pir: ["VCC", "OUT", "GND"],
+  tilt: ["VCC", "OUT", "GND"],
+  hall: ["VCC", "OUT", "GND"],
+  joystick: ["VCC", "X", "Y", "GND"],
+  buzzer: ["IN", "GND"],
+});
+
+export function sensorPinLocal(type, name) {
+  const pins = sensorPins[type];
+  const index = pins?.indexOf(name) ?? -1;
+  if (index < 0) return null;
+  const [width, depth] = sizes[type];
+  return [width / 2 + (index - (pins.length - 1) / 2) * 7, depth - 4.5, type === "tmp36" ? 1.8 : 9.6];
+}
+
+function sensorBoard(g, type, color, edge, title) {
+  const [w, d] = sizes[type];
+  board(g, w, d, color, edge, 1.2);
+  mountingHole(g, 5.5, 5.5);
+  mountingHole(g, w - 5.5, 5.5);
+  g.label(w / 2, 6, 3.04, title, C.silk, 2.2);
+  const pins = sensorPins[type];
+  const [x, y] = sensorPinLocal(type, pins[0]);
+  header(g, x - 1.6, y - 1.6, pins.length, true, 7);
+  for (const pin of pins) {
+    const [px] = sensorPinLocal(type, pin);
+    g.label(px, y - 3.1, 3.1, pin, C.silk, 1.45);
+    trace(g, [[px, y - 4.8], [px, y - 7.6], [w / 2 + (px - w / 2) * 0.75, y - 10]], 2.9, "#91b8a8", 0.5);
+  }
+}
+
+function sensorTmp36(g) {
+  for (const name of sensorPins.tmp36) {
+    const [x, y, z] = sensorPinLocal("tmp36", name);
+    const inner = 14 + (x - 14) * 0.58;
+    g.line(inner, 11, 5, inner, 17, 3.2, C.steel, 1.3);
+    g.line(inner, 17, 3.2, x, 20, z, C.silver, 1.3);
+    g.line(x, 20, z, x, y, z, "#dce3e6", 1.3);
+  }
+  g.cylinder(14, 10.5, 1.4, 8.1, 10, "#252932", "#454c53");
+  g.box(6.7, 9.5, 1.4, 14.6, 7, 10, "#272d33");
+  g.label(14, 11, 11.6, "TMP36", "#e0e5e9", 2.5);
+}
+
+function lightSensor(g) {
+  sensorBoard(g, "ldr", "#1a665a", "#0c4239", "LIGHT");
+  smd(g, 23, 24, 5.2, 2.4, "#6a5039");
+  for (const x of [10, 25]) g.line(x, 19, 3.1, 17.5, 19, 5, C.silver, 1.5);
+  g.cylinder(17.5, 18.5, 3.3, 8.4, 2.2, "#a8652e", "#f7ba67");
+  g.disc(17.5, 18.5, 5.55, 6.7, "#f5d485");
+  trace(g, [[12.5, 18], [13.5, 15.5], [15, 15.5], [15, 21.5], [17, 21.5],
+    [17, 15.5], [19, 15.5], [19, 21.5], [21, 21.5], [21, 16], [22.5, 18]], 5.7, "#9d3f27", 1.15);
+}
+
+function potentiometer(g) {
+  sensorBoard(g, "potentiometer", "#29488e", "#172b60", "ROTARY");
+  g.box(6.5, 10.8, 2.7, 22, 16, 5, "#294d9e");
+  g.cylinder(17.5, 18.8, 7.7, 9, 2.2, "#7d878e", "#ccd1d1");
+  g.cylinder(17.5, 18.8, 9.9, 6, 7.3, "#78716a", "#ddc19d");
+  for (let i = 0; i < 12; i += 1) {
+    const x = 17.5 + 6 * Math.cos(i * Math.PI / 6);
+    const y = 18.8 + 6 * Math.sin(i * Math.PI / 6);
+    g.line(x, y, 16.8, x, y, 13.5, "#76695c", 0.55);
+  }
+  g.line(14.5, 16, 17.3, 20.5, 21.6, 17.3, "#38353b", 1.7);
+}
+
+function thermistor(g) {
+  sensorBoard(g, "ntc", "#852d3e", "#511927", "THERM");
+  smd(g, 22, 22.5, 5, 2.4);
+  smd(g, 8.5, 22.5, 4, 2.1, "#dfbfa1");
+  for (const x of [15.1, 19.9]) g.line(x, 22, 3.1, x, 16, 8.7, C.silver, 1.4);
+  g.cylinder(17.5, 15.4, 7.5, 5.3, 2.4, "#24323e", "#394958");
+  g.disc(16.2, 14.1, 10, 2.1, "#63778c");
+}
+
+function moistureSensor(g) {
+  const type = "soilMoisture";
+  g.box(4, 16, 0, 30, 50, 2.1, "#0b3e31");
+  for (const x of [6, 21]) {
+    g.box(x, 3, 0.1, 11, 48, 2.2, "#176c51");
+    g.box(x + 2, 5, 2.4, 7, 32, 0.25, "#ca903a");
+    for (let y = 9; y <= 34; y += 5) g.line(x + 2, y, 2.8, x + 9, y, 2.8, "#f3ca69", 0.65);
+    g.line(x + 5.5, 37, 2.9, x + 5.5, 52, 2.9, "#dfaa55", 1.25);
+  }
+  for (const [x, y] of [[6, 49], [32, 49]]) mountingHole(g, x, y);
+  g.label(19, 47, 3.02, "MOISTURE", C.silk, 2.7);
+  chip(g, 14, 51, 10, 5);
+  const [x, y] = sensorPinLocal(type, "VCC");
+  header(g, x - 1.6, y - 1.6, 3, true, 7);
+  for (const pin of sensorPins[type]) {
+    const [px] = sensorPinLocal(type, pin);
+    g.label(px, y - 3.1, 3.1, pin, C.silk, 1.45);
+  }
+}
+
+function motionSensor(g, active) {
+  sensorBoard(g, "pir", "#226b4e", "#154630", "MOTION");
+  g.cylinder(21.5, 21, 2.7, 15, 4, "#b8c2bb", "#e9eded");
+  for (const [radius, z, thickness, top] of [[13.4, 6.7, 3.8, "#e1ece6"],
+    [11.8, 10.5, 3.1, "#e9f1e9"], [8.8, 13.6, 2.3, "#f2f6ec"], [4.8, 15.9, 0.9, "#fbfbf0"]]) {
+    g.cylinder(21.5, 21, z, radius, thickness, "#d2ddd3", top);
+  }
+  for (const [x, y, z] of [[14, 18, 14], [24, 15, 14], [25, 25, 16], [16, 24, 16]]) {
+    g.disc(x, y, z, 1.3, "#c8d4cd");
+  }
+  statusLed(g, 32, 35, active ? C.ledGreen : "#25513e");
+}
+
+function tiltSensor(g, active) {
+  sensorBoard(g, "tilt", "#413665", "#2a2047", "TILT");
+  g.box(8, 13, 2.9, 20, 10, 7, "#38434b");
+  g.box(8, 14, 9.9, 20, 8, 0.9, "#76858a");
+  for (const x of [8, 25]) g.box(x, 13, 3, 3, 10, 8, "#aebac0");
+  g.box(11, 15.3, 10.9, 14, 5.4, 0.3, "#17242e");
+  g.disc(active ? 22 : 14, 18, 11.3, 2, "#c2ccd1");
+  statusLed(g, 26, 26, active ? C.amber : "#593d26");
+}
+
+function hallSensor(g, active) {
+  sensorBoard(g, "hall", "#254e74", "#172f49", "HALL");
+  for (const x of [14.2, 17.5, 20.8]) g.line(x, 24, 2.9, x, 17, 7, C.silver, 1.25);
+  g.box(10.3, 13, 3.3, 14.4, 9, 6.5, "#272d38");
+  g.box(11.6, 13.8, 9.8, 11.8, 7.5, 0.5, "#414956");
+  g.label(17.5, 17.6, 10.45, "3144", "#e0e5e9", 2.0);
+  statusLed(g, 26, 26, active ? "#63dfff" : "#254863");
+}
+
+function joystick(g) {
+  sensorBoard(g, "joystick", "#213638", "#102023", "X / Y");
+  g.box(9, 10, 2.7, 30, 26, 5.8, "#7c8b8d");
+  g.box(9, 14, 4, 4, 18, 4.8, "#2a5da4");
+  g.box(35, 14, 4, 4, 18, 4.8, "#2a5da4");
+  g.cylinder(24, 22, 8.6, 9.5, 4.1, "#202b32", "#303d46");
+  g.cylinder(24, 22, 12.7, 4.6, 6, "#25313b", "#43515a");
+  g.cylinder(24, 22, 18.7, 11.5, 3.4, "#242c34", "#4b5662");
+  g.disc(24, 22, 22.2, 9.4, "#38434d");
+  for (const [x, y] of [[24, 16], [24, 28], [18, 22], [30, 22]]) g.disc(x, y, 22.4, 0.9, "#768692");
+}
+
+function buzzer(g, active) {
+  sensorBoard(g, "buzzer", "#503772", "#301e48", "BUZZER");
+  g.cylinder(18, 19, 2.8, 11.4, 10.5, "#222532", "#404353");
+  g.disc(18, 19, 13.4, 9.8, "#313544");
+  g.disc(18, 19, 13.6, 3.1, active ? "#efa953" : "#10141c");
+  g.disc(18, 19, 13.8, 1.7, active ? "#73492c" : "#171d25");
+  g.label(18, 11.7, 13.65, "+", "#d0d5e0", 3);
+  statusLed(g, 26, 29, active ? C.amber : "#533b2c");
+}
+
 const drawers = Object.freeze({
   arduino,
   esp32,
@@ -501,10 +667,20 @@ const drawers = Object.freeze({
   fpga: fpgaBoard,
   iqSource: iqSourceModule,
   iqMonitor: iqMonitorModule,
+  tmp36: sensorTmp36,
+  ldr: lightSensor,
+  potentiometer,
+  ntc: thermistor,
+  soilMoisture: moistureSensor,
+  pir: motionSensor,
+  tilt: tiltSensor,
+  hall: hallSensor,
+  joystick,
+  buzzer,
 });
 
 /** Draw one component into the supplied projected-primitive collector. */
-export function drawModel(type, g) {
+export function drawModel(type, g, active = false) {
   const draw = drawers[type];
-  if (draw) draw(g);
+  if (draw) draw(g, active);
 }

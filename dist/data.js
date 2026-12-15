@@ -3,6 +3,7 @@
  * All exported functions are pure; persistence belongs to the application.
  */
 
+import { sensorTypes, sensorReading } from "./bench/sensors.js";
 import { airPathDefaults, calculateAirPath } from "./bench/rf-airpath.js";
 
 export const catalog = {
@@ -61,6 +62,11 @@ export const catalog = {
     pins: ["IN", "GND"],
     props: { gain: 2, attenuation: 0 },
     description: "Basic RF antenna with configurable gain.",
+  },
+  ...sensorTypes,
+  buzzer: {
+    name: "Active buzzer", category: "Components", pins: ["IN", "GND"], props: {},
+    description: "Visual sound indicator. Connect IN to a digital output and GND to the same controller.",
   },
   led: {
     name: "LED",
@@ -175,6 +181,11 @@ function isTwoPortRf(type) {
 
 export function pinInfo(type, pin) {
   if (pin === "GND") return { domain: "ground", direction: "passive" };
+  if (Object.hasOwn(sensorTypes, type)) {
+    if (pin === "VCC") return { domain: "power", direction: "in" };
+    return { domain: "gpio", direction: "out" };
+  }
+  if (type === "buzzer" && pin === "IN") return { domain: "gpio", direction: "in" };
   if (type === "iqSource" && pin === "IQ_OUT") return { domain: "iq", direction: "out" };
   if (type === "iqMonitor" && pin === "IQ_IN") return { domain: "iq", direction: "in" };
   if (type === "fpga") {
@@ -244,6 +255,26 @@ function connectionErrorBase(state, from, to) {
   const targetInfo = pinInfo(target.type, toPin);
   if (sourceInfo.domain !== targetInfo.domain) {
     return "These pins carry different signal types.";
+  }
+  if (sourceInfo.domain === "power" && toPin === "VCC" && source.type !== "arduino") {
+    return "Power this sensor from the Uno 5V or 3V3 pin.";
+  }
+  if (sourceInfo.domain === "gpio" && Object.hasOwn(sensorTypes, source.type)) {
+    const analog = sensorTypes[source.type].analog;
+    if (target.type !== "arduino" || !(analog ? /^A[0-5]$/ : /^D\d+$/).test(toPin)) {
+      return analog ? "Connect an analog sensor to Uno A0–A5." : "Connect a digital sensor to Uno D2–D13.";
+    }
+  }
+  if (sourceInfo.domain === "gpio" && Object.hasOwn(sensorTypes, source.type)
+      && wires(state).some(w => touches(w.to, source.id, "VCC") && w.from[0] !== target.id)) {
+    return "Route the sensor output to the Uno supplying its power.";
+  }
+  if (toPin === "VCC" && wires(state).some(w => w.from[0] === target.id && w.from[1] !== "GND" && w.to[0] !== source.id)) {
+    return "Supply the sensor from the Uno reading its output.";
+  }
+  if (target.type === "buzzer" && toPin === "IN" &&
+      !(source.type === "arduino" && /^D/.test(fromPin) || source.type === "esp32" && /^GPIO/.test(fromPin))) {
+    return "Connect the buzzer to a controller digital output.";
   }
   if (sourceInfo.domain === "unknown") return "No compatible connection is defined for these pins.";
   if (sourceInfo.domain === "rf" && (sourceInfo.direction !== "out" || targetInfo.direction !== "in")) {
@@ -348,6 +379,11 @@ export function connectionError(state, from, to) {
   const target = partById(state, to[0]);
   const sourceInfo = pinInfo(source.type, from[1]);
   const targetInfo = pinInfo(target.type, to[1]);
+  if (["power", "gpio"].includes(sourceInfo.domain) && wires(state).some(wire =>
+    touches(wire.to, ...to) && (Object.hasOwn(sensorTypes, source.type) || to[1] === "VCC"
+      || Object.hasOwn(sensorTypes, partById(state, wire.from[0])?.type)))) {
+    return "This sensor connection already has a source.";
+  }
   const fpgaRelated = source.type === "fpga" || target.type === "fpga"
     || source.type === "iqSource" || target.type === "iqMonitor"
     || wires(state).some((wire) => touches(wire?.to, to[0], to[1])
@@ -369,6 +405,7 @@ export function connectionError(state, from, to) {
 
 function normalizedControllerPin(part, pin) {
   if (typeof pin === "number" || /^\d+$/.test(String(pin))) {
+    if (part?.type === "arduino" && pin >= 14 && pin <= 19) return `A${pin - 14}`;
     return part?.type === "esp32" ? `GPIO${pin}` : `D${pin}`;
   }
   return String(pin);
@@ -394,6 +431,10 @@ function buttonValue(state, button) {
 export function readDigitalDrive(state, outputs, id, pin) {
   const part = partById(state, id);
   if (!part || !catalog[part.type]?.pins.includes(pin)) return undefined;
+  if (Object.hasOwn(sensorTypes, part.type)) {
+    const reading = wiredSensor(state, part);
+    return reading.powered ? reading.outputs[pin]?.level : undefined;
+  }
   if (part.type === "button" && pin === "OUT") return buttonValue(state, part);
   if (!((part.type === "arduino" && /^(D|A)\d+$/.test(pin))
     || (part.type === "esp32" && /^GPIO\d+$/.test(pin))
@@ -432,17 +473,34 @@ export function resolveDigitalEndpoint(state, outputs, id, pin, gpioWires) {
   return { status: high ? (low ? "conflict" : "high") : (low ? "low" : "undriven"), drivers };
 }
 
-/**
- * Read a virtual button either directly (`buttonId`, `OUT`) or through the
- * controller pin to which the button is wired. Only unambiguous HIGH reads
- * as 1 in this button-only sketch stimulus path; no pull-ups are modeled.
- */
-export function readInput(state, id, pin) {
+// A sensor is referenced to the Uno that supplies it. Do not silently
+// bridge isolated boards or choose between conflicting supply rails.
+function wiredSensor(state, part) {
+  const feeds = wires(state).filter(w => touches(w.to, part.id, "VCC"));
+  const [board, rail] = feeds.length === 1 ? feeds[0].from : [];
+  const powered = partById(state, board)?.type === "arduino" && ["5V", "3V3"].includes(rail)
+    && wires(state).some(w => joins(w, board, "GND", part.id, "GND"));
+  return { ...sensorReading(part.type, part.props, powered ? (rail === "5V" ? 5 : 3.3) : 0),
+    board: powered ? board : null };
+}
+
+export function readInput(state, id, pin, kind = "digital") {
   const part = partById(state, id);
   if (!part) return 0;
   if (part.type === "button") return pin === "GND" ? 0 : buttonValue(state, part);
-
-  return Number(resolveDigitalEndpoint(state, {}, id, normalizedControllerPin(part, pin)).status === "high");
+  const target = kind === "analog" && typeof pin === "number"
+    ? "A" + (pin >= 14 ? pin - 14 : pin) : normalizedControllerPin(part, pin);
+  const incoming = wires(state).filter(w => touches(w.to, id, target));
+  const wire = incoming.find(w => Object.hasOwn(sensorTypes, partById(state, w.from[0])?.type));
+  if (wire) {
+    if (incoming.length !== 1 || connectionErrorBase(state, wire.from, wire.to)) return 0;
+    const sensor = partById(state, wire.from[0]);
+    const reading = wiredSensor(state, sensor);
+    if (reading.board !== id || (kind === "analog" && !sensorTypes[sensor.type].analog)) return 0;
+    return reading.outputs[wire.from[1]][kind === "analog" ? "adc" : "level"];
+  }
+  if (kind === "analog") return 0;
+  return Number(resolveDigitalEndpoint(state, {}, id, target).status === "high");
 }
 
 function hasDirectReturn(state, drivers, targetId, targetPin) {
@@ -518,6 +576,7 @@ export function solve(state, outputs = {}) {
   const rfPinLevels = new Map();
   const gpioWires = new Set();
   const active = {};
+  const sensors = Object.create(null);
   const warnings = [];
   const allParts = parts(state);
   const validRfWires = [];
@@ -566,6 +625,17 @@ export function solve(state, outputs = {}) {
       active[part.id] = true;
     } else if (part.type === "amp" && amplifierEnable(state, part, outputs, gpioWires, warnings)) {
       enabledAmplifiers.add(part.id);
+    } else if (Object.hasOwn(sensorTypes, part.type)) {
+      const reading = sensors[part.id] = wiredSensor(state, part);
+      if (!reading.powered) warnings.push(`${part.id} needs VCC and GND from the same Uno.`);
+      active[part.id] = reading.powered && (sensorTypes[part.type].analog || !!reading.outputs.OUT.level);
+      for (const wire of gpioWires) {
+        if (wire.from[0] !== part.id) continue;
+        if (reading.powered && reading.board !== wire.to[0]) warnings.push(`${part.id} must feed its own supply board.`);
+        if ([...gpioWires].some(w => w !== wire && touches(w.to, ...wire.to))) {
+          warnings.push(`${wire.to.join(".")} has multiple input sources.`);
+        }
+      }
     } else if (part.type === "button") {
       active[part.id] = buttonValue(state, part) > 0;
     }
@@ -645,6 +715,12 @@ export function solve(state, outputs = {}) {
   }
 
   // An LED lights only for unambiguous HIGH with a direct return to a source.
+  for (const buzzer of allParts.filter(part => part.type === "buzzer")) {
+    const { status, drivers } = resolveDigitalEndpoint(state, outputs, buzzer.id, "IN", gpioWires);
+    active[buzzer.id] = status === "high" && hasDirectReturn(state, drivers, buzzer.id, "GND");
+    if (status === "conflict") warnings.push(`Buzzer “${buzzer.id}” has conflicting drives.`);
+  }
+
   for (const led of allParts.filter((part) => part.type === "led")) {
     const { status, drivers } = resolveDigitalEndpoint(state, outputs, led.id, "A", gpioWires);
     if (status === "conflict") {
@@ -654,5 +730,5 @@ export function solve(state, outputs = {}) {
     }
   }
 
-  return { levels, received, filterInputs, rfAirPaths: Object.fromEntries(rfAirPaths), rfWireSignals, rfPinLevels, gpioWires, active, warnings: [...new Set(warnings)] };
+  return { levels, received, filterInputs, sensors, rfAirPaths: Object.fromEntries(rfAirPaths), rfWireSignals, rfPinLevels, gpioWires, active, warnings: [...new Set(warnings)] };
 }

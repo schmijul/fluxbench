@@ -199,8 +199,11 @@ def run_digital_project(
 ) -> dict[str, Any]:
     """Run a portable digital circuit through the shared JS runtime locally.
 
-    Each step can advance virtual time and set virtual button inputs. This is
-    the browser's deliberately limited digital model, not an electrical solver.
+    Each step takes `advanceMs` and optional `buttons` and `sensors` maps.
+    Use sensor part IDs as keys with property updates such as
+    `{"sensors": {"temp": {"temperatureC": 34}}}`. Inputs persist across
+    steps within a run. Step results include GPIO outputs, sensor readings,
+    and sketch Serial entries by board ID.
     """
     if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0 < timeout <= 60:
         raise ValueError("timeout must be greater than zero and at most 60 seconds")

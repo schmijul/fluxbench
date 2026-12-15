@@ -92,6 +92,24 @@ class DigitalApiTest(unittest.TestCase):
                 "1: D13 LOW, LED off", "2: D13 HIGH, LED on", "3: D13 LOW, LED off",
             ])
 
+    def test_sensor_updates_drive_wired_sketch_and_return_serial(self):
+        path = ROOT / "dist/examples/sensor-lab.fluxbench.json"
+        steps = [{"advanceMs": 50},
+                 {"advanceMs": 50, "sensors": {"temp": {"temperatureC": 40}}},
+                 {"advanceMs": 50},
+                 {"advanceMs": 50, "sensors": {"temp": {"temperatureC": 22}}}]
+        result = run_digital_project(path, steps)
+        states = result["states"]
+        self.assertEqual([state["timeMs"] for state in states], [50, 100, 150, 200])
+        self.assertEqual([state["active"]["led"] for state in states], [False, True, True, False])
+        self.assertEqual([state["active"]["alarm"] for state in states], [False, True, True, False])
+        self.assertTrue(all("temp" in state["sensors"] for state in states))
+        off, on, persistent, reset = [int(state["serial"]["uno"][-1]) for state in states]
+        self.assertLess(off, on)
+        self.assertEqual((on, off), (persistent, reset))
+        with self.assertRaisesRegex(FluxBenchError, 'Step 0: sensor "temp"'):
+            run_digital_project(path, [{"advanceMs": 0, "sensors": {"temp": {"temperatureC": "40"}}}])
+
     def test_limits_and_invalid_request(self):
         with self.assertRaises(ValueError): run_digital_project({}, "bad")
         with self.assertRaises(ValueError): run_digital_project({}, [{}] * 129)

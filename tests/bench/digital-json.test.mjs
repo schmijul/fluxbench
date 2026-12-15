@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createButtonLedExample } from '../../dist/examples/button-led.js';
 import { serializeProject } from '../../dist/project/codec.js';
@@ -48,6 +49,55 @@ test('rejects invalid limits, fake buttons, malformed project and FPGA', () => {
     assert.equal(result.status, 1, result.stdout);
     assert.equal(JSON.parse(result.stderr).schemaVersion, 1);
     assert.ok(JSON.parse(result.stderr).error);
+    assert.equal(result.stdout, '');
+  }
+});
+
+const sensorProject = () => JSON.parse(readFileSync(
+  new URL('../../dist/examples/sensor-lab.fluxbench.json', import.meta.url), 'utf8',
+));
+const sensorRequest = steps => ({...request(steps), project: sensorProject()});
+
+test('sensor property updates persist and Arduino reads follow the wiring', () => {
+  const request = sensorRequest([
+    {advanceMs: 50},
+    {advanceMs: 50, sensors: {temp: {temperatureC: 40}}},
+    {advanceMs: 50},
+    {advanceMs: 50, sensors: {temp: {temperatureC: 22}}},
+  ]);
+  const result = call(request);
+  assert.equal(result.status, 0, result.stderr);
+  const {states} = JSON.parse(result.stdout);
+  assert.deepEqual(states.map(s => s.active.led), [false, true, true, false]);
+  assert.deepEqual(states.map(s => s.active.alarm), [false, true, true, false]);
+  assert.equal(states[0].serial.uno.at(-1), states[3].serial.uno.at(-1));
+  assert.equal(states[1].serial.uno.at(-1), states[2].serial.uno.at(-1));
+  assert.ok(Number(states[1].serial.uno.at(-1)) > Number(states[0].serial.uno.at(-1)));
+  assert.ok(states.every(s => Object.hasOwn(s.sensors, 'temp')));
+
+  request.project.wires = request.project.wires.filter(w =>
+    ![w.from, w.to].some(endpoint => endpoint[0] === 'uno' && endpoint[1] === 'A0'));
+  const unwired = call(request);
+  assert.equal(unwired.status, 0, unwired.stderr);
+  assert.deepEqual(JSON.parse(unwired.stdout).states.map(s => s.active.led),
+    [false, false, false, false]);
+});
+
+test('sensor updates reject invalid IDs, shapes, keys and values', () => {
+  for (const [sensors, pattern] of [
+    [null, /sensors must be an object/],
+    [{missing: {temperatureC: 30}}, /unknown sensor "missing"/],
+    [{led: {temperatureC: 30}}, /unknown sensor "led"/],
+    [{temp: false}, /properties must be an object/],
+    [{temp: {unsupported: 1}}, /sensor "temp"/],
+    [{temp: {temperatureC: '40'}}, /sensor "temp"/],
+    [{temp: {temperatureC: 900}}, /sensor "temp"/],
+  ]) {
+    const result = call(sensorRequest([{advanceMs: 0}, {advanceMs: 50, sensors}]));
+    assert.equal(result.status, 1, result.stdout);
+    const {error} = JSON.parse(result.stderr);
+    assert.match(error, /Step 1:/);
+    assert.match(error, pattern);
     assert.equal(result.stdout, '');
   }
 });

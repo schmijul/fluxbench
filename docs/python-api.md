@@ -137,19 +137,37 @@ for state in run["states"]:
     print(state["timeMs"], state["outputs"], state["active"])
 ```
 
-Use the button part IDs from the exported project. Each step advances the
-virtual clock by `advanceMs` (0–60000 ms) and updates any given button
-states; omitted button values retain their previous state. One output state is
-returned per step with `timeMs`, `outputs`, `active`, and `warnings`;
-the containing object has `schemaVersion: 1`. The bridge allows up to 128
-steps, 32 parts and 128 wires. Invalid projects, unknown buttons, unsupported
-parts and unsafe inputs are rejected rather than silently simulated.
+Use part IDs from the exported project. Each step applies its `buttons` and
+`sensors` updates before advancing the virtual clock by `advanceMs` (0–60000
+ms). Omitted button states and sensor properties retain their values for the
+rest of that run, until another step updates them.
 
-This API uses FluxBench's existing **digital GPIO** preview; it is not
-electrical SPICE, analog, general breadboard, or native FPGA simulation.
-Its actions run in an isolated Node subprocess with a bounded JSON request and
-timeout, so callers should still use trusted project files. Set `repo_root`
-when the checkout is not in the default editable-install location.
+```python
+run = run_digital_project("dist/examples/sensor-lab.fluxbench.json", [
+    {"advanceMs": 50},
+    {"advanceMs": 50, "sensors": {"temp": {"temperatureC": 40}}},
+    {"advanceMs": 50},
+])
+for state in run["states"]:
+    print(state["timeMs"], state["active"]["led"], state["serial"]["uno"][-1])
+```
+
+The example sketch reads a TMP36 sensor wired to Arduino A0 and turns on an
+LED and an active buzzer at 163 ADC counts, approximately 30 °C.
+The last step keeps the updated temperature. Sensor property names and
+allowed values are listed in the [sensor guide](sensors.md).
+
+One state is returned per step with `timeMs`, `outputs`, `active`, `warnings`,
+`sensors` (readings by sensor ID), and `serial` (up to 1000 printed entries
+per board, accumulated through that step). The containing object has
+`schemaVersion: 1`. The bridge allows up to 128 steps, 32 parts and 128
+wires. It rejects invalid projects, unknown part IDs in updates, and invalid
+sensor properties.
+
+The GPIO preview models supported sensor outputs and wiring for sketch
+inputs. It runs in a local Node subprocess with a bounded JSON request and
+timeout. Use trusted project files. Set `repo_root` when the checkout is
+outside the default editable-install location.
 
 ## Build in Python, rewire in the Workbench
 

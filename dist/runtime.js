@@ -16,6 +16,12 @@ const BUILT_INS = Object.freeze({
   INPUT: 0,
   OUTPUT: 1,
   INPUT_PULLUP: 2,
+  A0: 14,
+  A1: 15,
+  A2: 16,
+  A3: 17,
+  A4: 18,
+  A5: 19,
   true: 1,
   false: 0,
 });
@@ -71,7 +77,7 @@ function tokenize(source) {
       add("identifier", source.slice(start, index), tokenLine);
       continue;
     }
-    if (/[0-9]/.test(char)) {
+    if (/[0-9]/.test(char) || (char === "." && /[0-9]/.test(peek(1) ?? ""))) {
       const start = index;
       const tokenLine = line;
       if (char === "0" && (peek(1) === "x" || peek(1) === "X")) {
@@ -80,8 +86,11 @@ function tokenize(source) {
         while (index < source.length && /[0-9A-Fa-f]/.test(peek())) index += 1;
         if (index === digits) throw new SketchError(tokenLine, "invalid hexadecimal number.");
       } else {
-        index += 1;
         while (index < source.length && /[0-9]/.test(peek())) index += 1;
+        if (peek() === ".") {
+          index += 1;
+          while (index < source.length && /[0-9]/.test(peek())) index += 1;
+        }
       }
       add("number", Number(source.slice(start, index)), tokenLine);
       continue;
@@ -220,6 +229,14 @@ class Parser {
     if (this.current().type !== "identifier") {
       throw new SketchError(this.current().line, "unsupported statement.");
     }
+    if (this.is("int") || this.is("float")) {
+      const type = this.take();
+      const name = this.expectIdentifier().value;
+      this.expect("=", 'expected "=" in local declaration.');
+      const value = this.parseExpression();
+      this.expect(";", 'expected ";" after declaration.');
+      return { type: "declaration", valueType: type.value, name, value, line: type.line };
+    }
     const call = this.parseCall();
     this.expect(";", "expected \";\" after function call.");
     return { type: "call", ...call };
@@ -302,32 +319,36 @@ class Parser {
   }
 }
 
-function evaluate(expression, constants, readPin, now) {
+function evaluate(expression, values, readPin, now) {
   switch (expression.type) {
     case "literal":
       return expression.value;
     case "identifier":
-      if (Object.prototype.hasOwnProperty.call(constants, expression.name)) return constants[expression.name];
+      if (expression.slot) return values[expression.slot];
+      if (Object.prototype.hasOwnProperty.call(values, expression.name)) return values[expression.name];
       if (Object.prototype.hasOwnProperty.call(BUILT_INS, expression.name)) return BUILT_INS[expression.name];
       throw new SketchError(expression.line, `unknown identifier "${expression.name}".`);
     case "callExpression": {
-      if (expression.name !== "digitalRead" || expression.args.length !== 1) {
-        throw new SketchError(expression.line, `expression ${expression.name}(...) is not supported.`);
+      const pin = normalizeInteger(evaluate(expression.args[0], values, readPin, now), expression.line, "Pin");
+      if (expression.name === "digitalRead") return readPin(pin, now) ? 1 : 0;
+      const analogPin = pin <= 5 ? BUILT_INS.A0 + pin : pin;
+      if (analogPin < BUILT_INS.A0 || analogPin > BUILT_INS.A5) {
+        throw new SketchError(expression.line, "Analog pin must be A0 through A5 or channel 0 through 5.");
       }
-      const pin = normalizeInteger(evaluate(expression.args[0], constants, readPin, now), expression.line, "Pin");
-      return readPin(pin, now) ? 1 : 0;
+      const count = Number(readPin(analogPin, now, "analog"));
+      return Number.isFinite(count) ? Math.min(1023, Math.max(0, Math.trunc(count))) : 0;
     }
     case "unary": {
-      const value = evaluate(expression.argument, constants, readPin, now);
+      const value = evaluate(expression.argument, values, readPin, now);
       if (expression.operator === "!") return value ? 0 : 1;
       if (expression.operator === "+") return Number(value);
       return -Number(value);
     }
     case "binary": {
-      if (expression.operator === "&&") return evaluate(expression.left, constants, readPin, now) ? (evaluate(expression.right, constants, readPin, now) ? 1 : 0) : 0;
-      if (expression.operator === "||") return evaluate(expression.left, constants, readPin, now) ? 1 : (evaluate(expression.right, constants, readPin, now) ? 1 : 0);
-      const left = evaluate(expression.left, constants, readPin, now);
-      const right = evaluate(expression.right, constants, readPin, now);
+      if (expression.operator === "&&") return evaluate(expression.left, values, readPin, now) ? (evaluate(expression.right, values, readPin, now) ? 1 : 0) : 0;
+      if (expression.operator === "||") return evaluate(expression.left, values, readPin, now) ? 1 : (evaluate(expression.right, values, readPin, now) ? 1 : 0);
+      const left = evaluate(expression.left, values, readPin, now);
+      const right = evaluate(expression.right, values, readPin, now);
       const operations = {
         "==": () => (left === right ? 1 : 0),
         "!=": () => (left !== right ? 1 : 0),
@@ -364,45 +385,56 @@ function normalizeSignedInteger(value, line, label) {
   return number;
 }
 
-function validateExpression(expression, constants, allowRead) {
-  const noReads = () => 0;
-  if (expression.type === "callExpression" && !allowRead) {
-    throw new SketchError(expression.line, "digitalRead() is not allowed in a constant declaration.");
-  }
+function validateExpression(expression, constants, locals) {
   if (expression.type === "callExpression") {
-    if (expression.name !== "digitalRead" || expression.args.length !== 1) {
+    if (!locals) {
+      throw new SketchError(expression.line, `${expression.name}() is not allowed in a constant declaration.`);
+    }
+    if (!["digitalRead", "analogRead"].includes(expression.name) || expression.args.length !== 1) {
       throw new SketchError(expression.line, `expression ${expression.name}(...) is not supported.`);
     }
   }
-  if (expression.left) validateExpression(expression.left, constants, allowRead);
-  if (expression.right) validateExpression(expression.right, constants, allowRead);
-  if (expression.argument) validateExpression(expression.argument, constants, allowRead);
-  if (expression.args) expression.args.forEach((argument) => validateExpression(argument, constants, allowRead));
-  if (expression.type === "identifier" && !Object.prototype.hasOwnProperty.call(constants, expression.name) && !Object.prototype.hasOwnProperty.call(BUILT_INS, expression.name)) {
-    throw new SketchError(expression.line, `unknown identifier "${expression.name}".`);
+  if (expression.left) validateExpression(expression.left, constants, locals);
+  if (expression.right) validateExpression(expression.right, constants, locals);
+  if (expression.argument) validateExpression(expression.argument, constants, locals);
+  if (expression.args) expression.args.forEach((argument) => validateExpression(argument, constants, locals));
+  if (expression.type === "identifier") {
+    expression.slot = locals?.[expression.name];
+    if (!expression.slot && !Object.hasOwn(constants, expression.name) && !Object.hasOwn(BUILT_INS, expression.name)) {
+      throw new SketchError(expression.line, `unknown identifier "${expression.name}".`);
+    }
   }
-  if (!allowRead) return evaluate(expression, constants, noReads, 0);
-  return undefined;
 }
 
 function compileStatements(statements, constants) {
   const code = [];
   const arities = { pinMode: [2], digitalWrite: [2], delay: [1], "Serial.begin": [1], "Serial.print": [0, 1], "Serial.println": [0, 1] };
 
-  const emitStatement = (statement) => {
+  const emitStatement = (statement, locals) => {
+    if (statement.type === "declaration") {
+      if (Object.hasOwn(locals, statement.name) || Object.hasOwn(BUILT_INS, statement.name)) {
+        throw new SketchError(statement.line, `local "${statement.name}" is duplicated or reserved.`);
+      }
+      validateExpression(statement.value, constants, locals);
+      const slot = Symbol(statement.name);
+      locals[statement.name] = slot;
+      code.push({ op: "declare", slot, valueType: statement.valueType, expression: statement.value, line: statement.line });
+      return;
+    }
     if (statement.type === "empty") return;
     if (statement.type === "block") {
-      statement.body.forEach(emitStatement);
+      const blockLocals = Object.create(locals);
+      statement.body.forEach((child) => emitStatement(child, blockLocals));
       return;
     }
     if (statement.type === "if") {
-      validateExpression(statement.condition, constants, true);
+      validateExpression(statement.condition, constants, locals);
       const conditionIndex = code.push({ op: "jumpIfFalse", expression: statement.condition, target: -1, line: statement.line }) - 1;
-      emitStatement(statement.consequent);
+      emitStatement(statement.consequent, Object.create(locals));
       if (statement.alternate) {
         const endIndex = code.push({ op: "jump", target: -1, line: statement.line }) - 1;
         code[conditionIndex].target = code.length;
-        emitStatement(statement.alternate);
+        emitStatement(statement.alternate, Object.create(locals));
         code[endIndex].target = code.length;
       } else {
         code[conditionIndex].target = code.length;
@@ -416,14 +448,15 @@ function compileStatements(statements, constants) {
       if (!arities[statement.name].includes(statement.args.length)) {
         throw new SketchError(statement.line, `${statement.name}() received the wrong number of arguments.`);
       }
-      statement.args.forEach((argument) => validateExpression(argument, constants, true));
+      statement.args.forEach((argument) => validateExpression(argument, constants, locals));
       code.push({ op: "call", name: statement.name, args: statement.args, line: statement.line });
       return;
     }
     throw new SketchError(statement.line, "unsupported statement.");
   };
 
-  statements.forEach(emitStatement);
+  const locals = Object.create(null);
+  statements.forEach((statement) => emitStatement(statement, locals));
   return code;
 }
 
@@ -433,7 +466,7 @@ function buildMachine(ast) {
     if (Object.prototype.hasOwnProperty.call(constants, declaration.name) || Object.prototype.hasOwnProperty.call(BUILT_INS, declaration.name)) {
       throw new SketchError(declaration.line, `constant "${declaration.name}" is duplicated or reserved.`);
     }
-    validateExpression(declaration.value, constants, false);
+    validateExpression(declaration.value, constants);
     constants[declaration.name] = normalizeSignedInteger(evaluate(declaration.value, constants, () => 0, 0), declaration.line, `constant "${declaration.name}"`);
   }
 
@@ -441,6 +474,7 @@ function buildMachine(ast) {
     setup: compileStatements(ast.functions.setup.body, constants),
     loop: compileStatements(ast.functions.loop.body, constants),
   };
+  const variables = Object.assign(Object.create(null), constants);
   const latches = Object.create(null);
   const modes = Object.create(null);
   const serial = [];
@@ -459,6 +493,7 @@ function buildMachine(ast) {
   };
 
   return Object.freeze({
+    serialLines() { return serial.slice(); },
     advance(milliseconds, readPin) {
       const amount = Number(milliseconds);
       if (!Number.isFinite(amount) || amount < 0 || amount > MAX_ADVANCE_MS) {
@@ -466,7 +501,7 @@ function buildMachine(ast) {
       }
       const input = typeof readPin === "function"
         ? readPin
-        : (pin) => (modes[pin] === BUILT_INS.OUTPUT ? latches[pin] ?? 0 : 0);
+        : (pin, _now, kind) => (kind !== "analog" && modes[pin] === BUILT_INS.OUTPUT ? latches[pin] ?? 0 : 0);
       const target = now + amount;
       let steps = 0;
 
@@ -501,12 +536,20 @@ function buildMachine(ast) {
           continue;
         }
         if (instruction.op === "jumpIfFalse") {
-          pc = evaluate(instruction.expression, constants, input, now) ? pc + 1 : instruction.target;
+          pc = evaluate(instruction.expression, variables, input, now) ? pc + 1 : instruction.target;
           continue;
         }
 
         pc += 1;
-        const values = instruction.args.map((argument) => evaluate(argument, constants, input, now));
+        if (instruction.op === "declare") {
+          const value = evaluate(instruction.expression, variables, input, now);
+          if (typeof value !== "number" || !Number.isFinite(value)) {
+            throw new SketchError(instruction.line, "Local initializer must be a finite number.");
+          }
+          variables[instruction.slot] = instruction.valueType === "int" ? Math.trunc(value) : value;
+          continue;
+        }
+        const values = instruction.args.map((argument) => evaluate(argument, variables, input, now));
         if (instruction.name === "pinMode") {
           const pin = normalizeInteger(values[0], instruction.line, "Pin");
           modes[pin] = normalizeInteger(values[1], instruction.line, "pin mode");
