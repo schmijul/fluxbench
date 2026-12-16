@@ -52,3 +52,30 @@ level by +3.52 dB at −125 kHz and −6.02 dB at +125 kHz, relative to the dire
 The example checks the impulse arrivals and the full received waveform. The taps
 are synthetic; replace them with a sampled, time-invariant impulse response on
 the same sample grid to test another channel without changing the radio setup.
+
+## Replay a ray-traced channel (optional Sionna RT)
+
+[This example](../examples/python/rf_world_sionna.py) traces a single fixed
+transmitter and receiver above Sionna RT's built-in metal reflector. It runs
+locally on the CPU with [LLVM](https://pypi.org/project/sionna-rt/). From
+the repository root, in a separate Python 3.12 environment:
+
+```sh
+python -m pip install sionna-rt==2.2.1
+PYTHONPATH=python python examples/python/rf_world_sionna.py
+```
+
+At 3.5 GHz the direct path travels 12 m (40.028 ns, −64.91 dB) and the
+reflection travels 20 m (66.713 ns, −69.35 dB). These are simulated path
+gains, not measurements. The example sorts the rays by delay for comparison
+with the geometry. [Sionna's taps](https://nvlabs.github.io/sionna/rt/api/paths.html)
+preserve complex gain and absolute delay without normalization. Fractional
+delays spread across samples rather than rounding to a tick. The causal
+window keeps sinc lags 0–23 at 200 MS/s, truncating tails on both sides.
+
+Two ideal RF World radios replay the taps via `MeasuredImpulse`. The example
+checks the complex gains against a perfect-reflector approximation, then
+compares all 30 received samples across two reads with a sum of sinc pulses
+using geometric delays and the ray tracer's gains (relative L2 error below
+`1e-5`). Only the example needs Sionna RT; the channel is static, not a
+trained model or a live hardware link.
