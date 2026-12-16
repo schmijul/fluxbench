@@ -37,3 +37,18 @@ The optional `snr_db` on Rayleigh and Rician sets the noise power relative to th
 Use `channels.estimate_impulse_response(transmitted, received, tap_count)` on aligned, equal-length sounding sequences to estimate discrete complex taps by least squares. The estimator assumes zero input before the first sample and a time-invariant channel over the observation. The transmit sequence must independently excite all requested taps.
 
 Tap delays use linear interpolation and preserve history across calls. Continuous streams should supply adjacent timestamps. Gaps contribute zero IQ and changes in sample rate reset sample history. Zero Doppler produces one static realization, while nonzero diffuse Doppler approximates the classical spectrum using 16 sinusoids. The interpolation attenuates some near-Nyquist content. MIMO models independent links without spatial correlation or antenna patterns. The TDL profiles approximate the standard's Doppler spectra and use rounded tabulated delay values. Free-space propagation assumes fixed geometry and far-field conditions.
+
+## Compare a direct path with one echo
+
+From the repository root, run [the two-path example](../examples/python/rf_world_two_path.py):
+
+```sh
+PYTHONPATH=python python examples/python/rf_world_two_path.py
+```
+
+The example sends identical samples through two ideal-radio experiments at
+2 MS/s. Adding a complex echo delayed by four samples (2 µs) changes the received
+level by +3.52 dB at −125 kHz and −6.02 dB at +125 kHz, relative to the direct path.
+The example checks the impulse arrivals and the full received waveform. The taps
+are synthetic; replace them with a sampled, time-invariant impulse response on
+the same sample grid to test another channel without changing the radio setup.
