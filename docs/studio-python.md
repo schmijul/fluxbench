@@ -46,6 +46,24 @@ field is empty. The network option applies complex S21 to each FFT bin
 around the network's marker frequency. This model assumes no intersymbol
 interference. A capture and an S21 attachment are mutually exclusive.
 
+## Use a local Touchstone filter
+
+Reuse a local two-port `.s2p` file in the same Network and OFDM engines
+as Studio, without making a project JSON file first:
+
+```python
+from fluxbench import run_network, run_ofdm, touchstone_network
+
+network = touchstone_network("filter.s2p", start_mhz=910, stop_mhz=920, marker_mhz=915)
+print(run_network(network)[0]["il"])  # insertion loss in dB at 910 MHz
+frame = run_ofdm({"sampleRate": 1e6}, network=network)
+```
+
+Choose the sweep limits within the file's frequency range. The marker is
+the OFDM center frequency; the file must cover all evaluated bins. Studio
+uses a 50 Ω reference for this configuration and rejects out-of-range data
+instead of extrapolating. The file is read locally (UTF-8, at most 600 kB).
+
 ## Select the signal path
 
 Both `run_ofdm` and `sweep_ofdm` use the saved v2 signal path. V1 and plain
