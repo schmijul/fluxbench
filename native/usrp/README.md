@@ -336,6 +336,13 @@ Use two virtual USRPs, one unbranched path, and 915 MHz. The TX must send one
 bounded run of 1–2,048 pairs. Both clients use ordinary UHD stream APIs
 with the virtual device arguments in `FLUXBENCH_UHD_ARGS`.
 
+**To change gain, add an Amplifier to the Workbench path and export the project
+again.** The virtual USRP exposes no UHD gain stages (`get_tx_gain_names()`
+and `get_rx_gain_names()` are empty). UHD's `set_tx_gain()` and `set_rx_gain()`
+can return successfully without changing the signal; readback stays at 0 dB.
+The Workbench Amplifier changes the simulated path, not the radio's gain
+setting.
+
 The default sample rate is 1 MS/s. For your own local source files, add
 `--sample-rate 2000000` to the `run-pair --project` command to use 2 MS/s.
 That fixes the rate for both radios and the circuit for the whole run.
