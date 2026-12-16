@@ -424,10 +424,10 @@ def _rf_power_request(
 
 
 from .studio import (run_ofdm, sweep_ofdm, run_fpga_iq, run_circuit, read_iq,
-                     write_iq, compare_capture, compare_hardware, run_network, run_stream)
+                     write_iq, compare_capture, compare_hardware, run_network, run_stream, touchstone_network)
 
 __all__ += ["run_ofdm", "sweep_ofdm", "run_fpga_iq", "run_circuit", "read_iq",
-            "write_iq", "compare_capture", "compare_hardware", "run_network", "run_stream"]
+            "write_iq", "compare_capture", "compare_hardware", "run_network", "run_stream", "touchstone_network"]
 
 from .arrays import run_mimo, steering_vector, beamform, fit_predistorter, predistort
 

@@ -107,3 +107,10 @@
     - `studio_offline.py` in Chromium stops at `#status` "Check settings" instead of "Ready". This is the open "Chromium local HTML" to-do item; Firefox passes in en-US and de-DE at 390 and 1440 px.
     - `smoke.py` needs local Verilator, which is not installed here.
   - UI polish from screenshots at 390 px: the Workbench tone rows got column labels, and the Explorer filter type and window selects now show readable names instead of raw values.
+
+## 2026-12-16: Direct Touchstone input from Python
+- Studio already imports Touchstone and applies complex S21 to OFDM. Added a bounded
+  local .s2p helper for Python to construct the same network without manual JSON.
+- Verified one identical synthetic file in mobile Chromium and Python: 2 dB
+  insertion loss at 2450 MHz, 38 dB at 2540 MHz, and 6.186% RMS EVM with the
+  network attached in both paths. No Heaviside-specific connection or Lab component.

@@ -410,6 +410,24 @@ def run_fpga_iq(
     return run
 
 
+def touchstone_network(path: str | os.PathLike[str], *, start_mhz: float,
+                       stop_mhz: float, marker_mhz: float, count: int = 201) -> dict[str, Any]:
+    """Build a Studio network for a local two-port Touchstone file (50 Ω sweep)."""
+    source = Path(path)
+    if source.suffix.lower() != ".s2p" or not source.is_file():
+        raise ValueError("Choose a local .s2p file")
+    with source.open("rb") as stream:
+        raw = stream.read(600_001)
+    if len(raw) > 600_000:
+        raise ValueError("Touchstone limit is 600 kB per file")
+    try:
+        data = raw.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise ValueError("Expected UTF-8 Touchstone data") from exc
+    return dict(start=start_mhz, stop=stop_mhz, marker=marker_mhz, count=count, z0=50,
+                stages=[dict(type="file", name=source.name, data=data)])
+
+
 def run_network(settings: Project | None = None, *, repo_root=None, node="node", timeout=60):
     """Sweep the Studio RF chain. Input frequencies MHz, output Hz. Delay in ns."""
     return _request("network", config=_config(settings,"network"), repo_root=repo_root, node=node, timeout=timeout)

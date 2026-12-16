@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/"python"))
 from fluxbench import (FluxBenchError, run_ofdm, sweep_ofdm, read_iq, write_iq, run_circuit,
                        run_network, run_fpga_iq, compare_capture, compare_hardware,
-                       run_stream, beamform, steering_vector, run_mimo, fit_predistorter, predistort)
+                       run_stream, touchstone_network, beamform, steering_vector, run_mimo, fit_predistorter, predistort)
 
 IDEAL = dict(fft=128, cp=16, seed=745, symbols=4, channel="ideal")
 CIRCUIT = dict(mode="op",probe="out",netlist="V1 in 0 3\nR1 in out 2k\nR2 out 0 1k")
@@ -19,6 +19,32 @@ NUMPY = importlib.util.find_spec("numpy") is not None
 
 
 class StudioTest(unittest.TestCase):
+    def test_local_touchstone_network_and_ofdm(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "filter.S2P"
+            source.write_text(
+                "# MHz S DB R 50\n"
+                "910 -40 0 -41 31 -42 0 -40 0\n"
+                "914 -40 0 -2 -12 -42 0 -40 0\n"
+                "915 -40 0 -2 -12 -42 0 -40 0\n"
+                "916 -40 0 -2 -12 -42 0 -40 0\n"
+                "920 -40 0 -41 31 -42 0 -40 0\n"
+            )
+            config = touchstone_network(source, start_mhz=910, stop_mhz=920, marker_mhz=915, count=3)
+            rows = run_network(config)
+            self.assertEqual([row["hz"] for row in rows], [910e6, 915e6, 920e6])
+            for row, expected in zip(rows, [41, 2, 41]):
+                self.assertAlmostEqual(row["il"], expected)
+            self.assertEqual(run_ofdm(dict(IDEAL, sampleRate=1e6), network=config)["path"]["kind"], "network")
+            with self.assertRaisesRegex(FluxBenchError, "Frequency outside Touchstone data"):
+                run_network(dict(config, start=909))
+            source.write_bytes(b"!" * 600_001)
+            with self.assertRaisesRegex(ValueError, "600 kB"):
+                touchstone_network(source, start_mhz=910, stop_mhz=920, marker_mhz=915)
+            source.write_bytes(b"\xff")
+            with self.assertRaisesRegex(ValueError, "UTF-8"):
+                touchstone_network(source, start_mhz=910, stop_mhz=920, marker_mhz=915)
+
     def test_seeded_frame_and_capture(self):
         studio = dict(format="fluxbench-studio",version=1,modules={"signal":IDEAL})
         frame = run_ofdm(studio,traces=True)
