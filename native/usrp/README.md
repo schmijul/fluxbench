@@ -336,6 +336,13 @@ Use two virtual USRPs, one unbranched path, and 915 MHz. The TX must send one
 bounded run of 1–2,048 pairs. Both clients use ordinary UHD stream APIs
 with the virtual device arguments in `FLUXBENCH_UHD_ARGS`.
 
+**Check the returned frequency, not just whether tuning succeeded.** This
+runner uses a fixed 915 MHz carrier in the saved project. With the pinned UHD
+bridge, a normal `set_tx_freq(920e6)` or `set_rx_freq(920e6)` call can succeed
+while `actual_rf_freq` and the corresponding getter still report 915 MHz.
+This does not simulate detuning. A saved project with a different virtual TX
+frequency is rejected before either client starts.
+
 **To change gain, add an Amplifier to the Workbench path and export the project
 again.** The virtual USRP exposes no UHD gain stages (`get_tx_gain_names()`
 and `get_rx_gain_names()` are empty). UHD's `set_tx_gain()` and `set_rx_gain()`

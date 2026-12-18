@@ -89,6 +89,34 @@ class RealProjectPair(unittest.TestCase):
         self.assertNotEqual(results['narrow'], results['wide'])
         self.assertEqual(results['open'], hashlib.sha256(b'').hexdigest())
 
+    def test_automatic_frequency_readback_stays_on_project_carrier(self):
+        project = json.loads(FIXTURE.read_text())
+        project['parts'][1]['props']['passbandMHz'] = .60
+        with tempfile.TemporaryDirectory() as d:
+            clients = []
+            for direction, example in (('tx', TX), ('rx', RX)):
+                client = Path(d) / example.name
+                source = example.read_text()
+                anchor = '    auto u = uhd::usrp::multi_usrp::make(std::getenv("FLUXBENCH_UHD_ARGS"));'
+                self.assertEqual(source.count(anchor), 1)
+                client.write_text(source.replace(anchor, anchor + (
+                    f'\n    const auto tune = u->set_{direction}_freq(920e6);'
+                    f'\n    if (tune.actual_rf_freq != 915e6 || u->get_{direction}_freq() != 915e6)'
+                    ' return 16;')))
+                clients.append(client)
+
+            code, result = self.run_pair(project, *clients)
+            self.assertEqual(code, 0, result)
+            self.assertEqual((result['txPairs'], result['txSha256']), (SAMPLES, TX_HASH))
+            self.assertEqual((result['rxPairs'], result['rxSha256']), (SAMPLES, WIDE_HASH))
+
+            tx = next(part for part in project['parts'] if part['id'] == 'tx')
+            tx['props']['frequencyHz'] = 920e6
+            code, rejected = self.run_pair(project, tx=Path('/not-selected.cpp'))
+            self.assertEqual(code, 2, rejected)
+            self.assertFalse(rejected['available'])
+            self.assertIn('requires a 915 MHz virtual TX', rejected['error'])
+
     def test_fc32_host_tx_quantizes_before_the_sc16_circuit(self):
         project = json.loads(FIXTURE.read_text())
         pairs = [(0, 0), (8192, -16384), (32767, -32768),
