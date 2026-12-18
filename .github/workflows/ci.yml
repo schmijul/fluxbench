@@ -60,6 +60,8 @@ jobs:
         run: node cli/fluxbench.mjs run dist/examples/fir.fluxbench.json --backend fpga
       - name: Test Python API including the real native FIR
         run: FLUXBENCH_TEST_NATIVE=1 python3 -m unittest discover -s tests/python -v
+      - name: Test UHD CLI contracts without the optional native runtime
+        run: env -u FLUXBENCH_UHD_RUNTIME python3 -m unittest discover -s tests/usrp -v
 
   browser:
     name: Browser virtual bench and smoke (${{ matrix.browser }})
