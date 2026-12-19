@@ -9,7 +9,14 @@ const checkOnly=process.argv[4]==='check-project';
 const state=parseProject(readFileSync(process.argv[2],'utf8'));
 const txId=process.argv[3];
 const tx=state.parts.find(p=>p.id===txId&&p.type==='usrp');
-if(!tx)throw new Error('Select an existing virtual USRP transmitter id.');
+if(!tx){
+  const message='Select an existing virtual USRP transmitter id.';
+  if(!checkOnly)throw new Error(message);
+  const wiredTx=state.parts.filter(p=>p.type==='usrp' && state.wires.some(w=>w.from[0]===p.id && w.from[1]==='TX'));
+  const id=wiredTx.length===1 && wiredTx[0].id.length<=100 ? wiredTx[0].id : null;
+  console.error(`${message} --tx-id takes the project part ID, not its display name.${id ? ` Try --tx-id ${id}` : ''}`);
+  process.exit(3);
+}
 if(Number(tx.props.frequencyHz??915e6)!==915e6)
   throw new Error('This UHD runner requires a 915 MHz virtual TX.');
 const graph=createWorkbenchIqStream(state,solve(state),{txId,sampleRate});
