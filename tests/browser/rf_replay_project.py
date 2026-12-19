@@ -174,6 +174,23 @@ def exercise(browser, url, viewport):
     assert not errors, errors
 
 
+def exercise_unavailable_stock_runtime(browser, url):
+    with browser.new_context() as context:
+        page = context.new_page()
+        page.route('**/__usrp_virtual/status', lambda route: route.fulfill(
+            status=503, json={'available': False, 'error': "No prepared virtual UHD runtime. Run 'prepare' first."},
+        ))
+        page.goto(url)
+        page.locator('#projectMenu').click()
+        page.locator('#loadIqProbeExample').click()
+        page.locator('#iqSourceSettings summary').click()
+        expect(page.locator('#iqStockUhdAvailability')).to_be_visible()
+        expect(page.locator('#iqStockUhdAvailability')).to_contain_text("Run 'prepare' first.")
+        expect(page.locator('#iqStockUhdRun')).to_be_hidden()
+        page.locator('#iqStart').click()
+        expect(page.locator('#iqStatus')).to_contain_text(re.compile(r'Running|End of file'))
+
+
 def exercise_generated_sources(browser, url):
     with browser.new_context() as context:
         page = context.new_page()
@@ -181,6 +198,8 @@ def exercise_generated_sources(browser, url):
         page.locator('#projectMenu').click()
         page.locator('#loadIqProbeExample').click()
         page.locator('#iqSourceSettings summary').click()
+        expect(page.locator('#iqStockUhdAvailability')).to_be_hidden()
+        expect(page.locator('#iqStockUhdRun')).to_be_hidden()
         page.locator('#iqPairsText').fill('0.2,0\n0,0.2')
         page.locator('#iqPairsApply').click()
         assert json.loads(export_project(page))['rfReplay']['pairs'] == [[0.2, 0], [0, 0.2]]
@@ -203,6 +222,7 @@ def main():
     with static_server() as url, sync_playwright() as pw:
         flags = ['--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader'] if args.browser == 'chromium' else []
         with getattr(pw, args.browser).launch(executable_path=args.executable, args=flags) as browser:
+            exercise_unavailable_stock_runtime(browser, url)
             exercise_generated_sources(browser, url)
             for viewport in VIEWPORTS:
                 exercise(browser, url, viewport)

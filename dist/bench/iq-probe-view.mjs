@@ -416,9 +416,15 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
   });
   if(['127.0.0.1','localhost'].includes(location.hostname)) {
     fetch(uhdUrl('status')).then(async response=>{
-      if(!response.ok||!response.headers.get('content-type')?.includes('application/json'))return;
+      if(!response.headers.get('content-type')?.includes('application/json'))return;
       const result=await response.json();
-      if(result.available!==true||result.virtualOnly!==true||result.backend!=='stock-uhd-4.8-virtual')return;
+      if(response.status===503&&result.available===false&&typeof result.error==='string'&&result.error){
+        const availability=ui('iqStockUhdAvailability');
+        availability.textContent=`Stock UHD unavailable: ${result.error}`;
+        availability.hidden=false;
+        return;
+      }
+      if(!response.ok||result.available!==true||result.virtualOnly!==true||result.backend!=='stock-uhd-4.8-virtual')return;
       uhdReady=true;
       ui('iqStockUhdCommand').textContent='tx_samples_from_file → FLUXBENCH-VIRTUAL-1\nrx_samples_to_file ← FLUXBENCH-VIRTUAL-1';
       ui('iqStockUhdControls').hidden=false;
