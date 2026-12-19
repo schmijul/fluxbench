@@ -88,6 +88,9 @@ def execute(runtime, project_bytes, tx_id, *, clients=None, observe=None, rx_win
         if clients:
             preflight=subprocess.run([node,HERE/'stock_graph.mjs',project,tx_id,'check-project',str(sample_rate)],
                                      capture_output=True,text=True,timeout=5)
+            # stock_graph uses 3 for a bad --tx-id after the project parses.
+            if preflight.returncode == 3:
+                raise uhd.Unavailable(preflight.stderr.strip()[:240])
             if preflight.returncode:
                 detail=next((line for line in preflight.stderr.splitlines() if line.startswith(
                     ('Error: ', 'TypeError: ', 'SyntaxError: '))), '')
