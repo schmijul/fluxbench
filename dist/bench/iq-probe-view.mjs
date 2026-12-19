@@ -415,21 +415,40 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
     }
   });
   if(['127.0.0.1','localhost'].includes(location.hostname)) {
-    fetch(uhdUrl('status')).then(async response=>{
-      if(!response.headers.get('content-type')?.includes('application/json'))return;
-      const result=await response.json();
-      if(response.status===503&&result.available===false&&typeof result.error==='string'&&result.error){
-        const availability=ui('iqStockUhdAvailability');
-        availability.textContent=`Stock UHD unavailable: ${result.error}`;
-        availability.hidden=false;
-        return;
+    const availability=ui('iqStockUhdAvailability'), retry=ui('iqStockUhdRetry');
+    async function checkUhdAvailability() {
+      if(retry.getAttribute('aria-disabled')==='true')return;
+      retry.setAttribute('aria-disabled','true');
+      let reported=false;
+      try {
+        const response=await fetch(uhdUrl('status'));
+        if(!response.headers.get('content-type')?.includes('application/json'))return;
+        const result=await response.json();
+        if([409,503].includes(response.status)&&result.available===false&&typeof result.error==='string'&&result.error){
+          reported=true;
+          availability.textContent=`Stock UHD unavailable: ${result.error}`;
+          availability.hidden=retry.hidden=false;
+          return;
+        }
+        if(!response.ok||result.available!==true||result.virtualOnly!==true||result.backend!=='stock-uhd-4.8-virtual')return;
+        reported=true;
+        const moveFocus=document.activeElement===retry;
+        availability.textContent='';
+        availability.hidden=retry.hidden=true;
+        uhdReady=true;
+        ui('iqStockUhdCommand').textContent='tx_samples_from_file → FLUXBENCH-VIRTUAL-1\nrx_samples_to_file ← FLUXBENCH-VIRTUAL-1';
+        ui('iqStockUhdControls').hidden=false;
+        render();
+        if(moveFocus&&!uhdButton.disabled)uhdButton.focus();
+      } catch {
+        // A static Workbench can be served on loopback without the native helper.
+      } finally {
+        if(!reported&&!retry.hidden)availability.textContent='Could not check the local UHD helper. Try again.';
+        retry.removeAttribute('aria-disabled');
       }
-      if(!response.ok||result.available!==true||result.virtualOnly!==true||result.backend!=='stock-uhd-4.8-virtual')return;
-      uhdReady=true;
-      ui('iqStockUhdCommand').textContent='tx_samples_from_file → FLUXBENCH-VIRTUAL-1\nrx_samples_to_file ← FLUXBENCH-VIRTUAL-1';
-      ui('iqStockUhdControls').hidden=false;
-      render();
-    }).catch(()=>{});
+    }
+    retry.addEventListener('click',checkUhdAvailability);
+    checkUhdAvailability();
   }
   function reset() {
     ++loadVersion;file.value='';rate.value=String(savedRate());bytes=null;fileName='';note='';pending=false;uhdStatus.textContent='';

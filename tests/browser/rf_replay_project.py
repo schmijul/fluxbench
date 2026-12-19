@@ -186,8 +186,53 @@ def exercise_unavailable_stock_runtime(browser, url):
         page.locator('#iqSourceSettings summary').click()
         expect(page.locator('#iqStockUhdAvailability')).to_be_visible()
         expect(page.locator('#iqStockUhdAvailability')).to_contain_text("Run 'prepare' first.")
+        expect(page.get_by_role('button', name='Retry UHD check')).to_be_visible()
         expect(page.locator('#iqStockUhdRun')).to_be_hidden()
         page.locator('#iqStart').click()
+        expect(page.locator('#iqStatus')).to_contain_text(re.compile(r'Running|End of file'))
+
+
+def exercise_busy_stock_runtime_retry(browser, url):
+    with browser.new_context() as context:
+        page = context.new_page()
+        replies = iter([
+            (409, {'available': False, 'error': 'A virtual UHD request is already in progress.'}),
+            (409, {'available': False, 'error': 'A virtual UHD request is already in progress.'}),
+            (404, None),
+            (200, {'available': True, 'virtualOnly': True, 'backend': 'stock-uhd-4.8-virtual'}),
+        ])
+
+        def status(route):
+            code, payload = next(replies)
+            if payload is None:
+                route.fulfill(status=code, content_type='text/html', body='Not found')
+            else:
+                route.fulfill(status=code, json=payload)
+
+        page.route('**/__usrp_virtual/status', status)
+        page.goto(url)
+        page.locator('#projectMenu').click()
+        page.locator('#loadIqProbeExample').click()
+        page.locator('#iqSourceSettings summary').click()
+        availability = page.locator('#iqStockUhdAvailability')
+        retry = page.get_by_role('button', name='Retry UHD check')
+        run = page.locator('#iqStockUhdRun')
+        expect(availability).to_contain_text('already in progress')
+        expect(run).to_be_hidden()
+        page.locator('#iqStart').click()
+        expect(page.locator('#iqStatus')).to_contain_text(re.compile(r'Running|End of file'))
+        retry.click()
+        expect(availability).to_contain_text('already in progress')
+        expect(run).to_be_hidden()
+        retry.click()
+        expect(availability).to_contain_text('Could not check the local UHD helper')
+        expect(run).to_be_hidden()
+        retry.focus()
+        retry.press('Enter')
+        expect(run).to_be_enabled()
+        expect(run).to_be_focused()
+        expect(availability).to_be_hidden()
+        expect(retry).to_be_hidden()
         expect(page.locator('#iqStatus')).to_contain_text(re.compile(r'Running|End of file'))
 
 
@@ -199,6 +244,7 @@ def exercise_generated_sources(browser, url):
         page.locator('#loadIqProbeExample').click()
         page.locator('#iqSourceSettings summary').click()
         expect(page.locator('#iqStockUhdAvailability')).to_be_hidden()
+        expect(page.get_by_role('button', name='Retry UHD check')).to_be_hidden()
         expect(page.locator('#iqStockUhdRun')).to_be_hidden()
         page.locator('#iqPairsText').fill('0.2,0\n0,0.2')
         page.locator('#iqPairsApply').click()
@@ -222,6 +268,7 @@ def main():
     with static_server() as url, sync_playwright() as pw:
         flags = ['--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader'] if args.browser == 'chromium' else []
         with getattr(pw, args.browser).launch(executable_path=args.executable, args=flags) as browser:
+            exercise_busy_stock_runtime_retry(browser, url)
             exercise_unavailable_stock_runtime(browser, url)
             exercise_generated_sources(browser, url)
             for viewport in VIEWPORTS:
