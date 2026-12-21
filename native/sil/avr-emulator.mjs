@@ -16,11 +16,14 @@ export function loadAvr8js() {
   }
 }
 
+const toUs = cycles => Math.floor(cycles / (GPIO_PROFILE.uno.clockHz / 1_000_000));
+
 export class UnoEmulator {
-  constructor(image, onPinChange = () => {}) {
+  constructor(image, onPinChange = () => {}, { readVoltage, onTrace } = {}) {
     const {
       CPU, avrInstruction, AVRIOPort, AVRTimer,
       portBConfig, portCConfig, portDConfig, timer0Config, PinState,
+      AVRADC, adcConfig, ADCMuxInputType,
     } = loadAvr8js();
     const padded = image.byteLength % 2 ? Uint8Array.from([...image, 0xff]) : image;
     const words = new Uint16Array(padded.buffer, padded.byteOffset, padded.byteLength / 2);
@@ -34,6 +37,37 @@ export class UnoEmulator {
     };
     this.timer0 = new AVRTimer(this.cpu, timer0Config);
     this.onPinChange = onPinChange;
+    this.onTrace = onTrace;
+    if (readVoltage) {
+      this.adc = new AVRADC(this.cpu, adcConfig);
+      const start = this.adc.onADCRead;
+      const complete = this.adc.completeADCRead.bind(this.adc);
+      let sample;
+      this.adc.onADCRead = input => {
+        sample = undefined;
+        if (input.type === ADCMuxInputType.SingleEnded && input.channel < 6) {
+          const pin = `A${input.channel}`;
+          const cycles = this.cycles;
+          const timeUs = toUs(cycles);
+          const voltage = readVoltage(pin, timeUs, cycles);
+          if (!Number.isFinite(voltage)) {
+            throw new RangeError(`Uno ${pin} requires a finite input voltage.`);
+          }
+          this.adc.channelValues[input.channel] = voltage;
+          sample = { source: pin, sampleCycles: cycles, sampleTimeUs: timeUs };
+          this.onTrace?.({ cycles, timeUs, source: pin, quantity: "voltage", unit: "V", value: voltage });
+        }
+        start.call(this.adc, input);
+      };
+      this.adc.completeADCRead = value => {
+        complete(value);
+        if (sample) {
+          const cycles = this.cycles;
+          this.onTrace?.({ ...sample, cycles, timeUs: toUs(cycles), quantity: "adc", unit: "count", value });
+          sample = undefined;
+        }
+      };
+    }
     this.lastPins = new Map();
     for (const [name, port] of Object.entries(this.ports)) {
       port.addListener(() => this.#inspectPort(name));
@@ -52,7 +86,14 @@ export class UnoEmulator {
       const key = `${portName}${bit}`;
       if (this.lastPins.get(key) !== state) {
         this.lastPins.set(key, state);
-        this.onPinChange({ port: portName, bit, state, cycles: this.cpu.cycles });
+        const cycles = this.cycles;
+        this.onPinChange({ port: portName, bit, state, cycles });
+        const source = portName === "D" ? `D${bit}`
+          : portName === "B" && bit < 6 ? `D${bit + 8}` : null;
+        if (source && (state === this.PinState.High || state === this.PinState.Low)) {
+          this.onTrace?.({ cycles, timeUs: toUs(cycles), source, quantity: "logic", unit: "1",
+            value: Number(state === this.PinState.High) });
+        }
       }
     }
   }

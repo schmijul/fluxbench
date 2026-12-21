@@ -114,3 +114,5 @@
 - Verified one identical synthetic file in mobile Chromium and Python: 2 dB
   insertion loss at 2450 MHz, 38 dB at 2540 MHz, and 6.186% RMS EVM with the
   network attached in both paths. No Heaviside-specific connection or Lab component.
+
+- Added opt-in timed voltage input/ADC completion and digital output trace to the existing native Uno wrapper. Compiled the standard D5/A0 fixture; real PWM cycles and each returned value matched the RC callback, with identical PWM and zero ADC codes for the grounded reference. No browser path or old handshake changed.

@@ -61,3 +61,25 @@ Select the host source with a workspace-relative path in `backends.sil.inputs`. 
 The profile covers ATmega328P CPU instructions, Uno `PORTB`/`PORTC`/`PORTD` direction and digital levels, Timer0 for Arduino timing, and the manual `FP0` bank with masked direction, output and readback. The simulated host checks that it observes the acknowledgment before its deadline. Firmware using other peripherals needs additional validation.
 
 Physical voltage integrity, propagation delay and execution on a radio require a bench test. The Python and C++ source trees also contain adapters for callers with an open UHD handle. The SIL commands use the simulated GPIO service.
+
+## Timed analog input for custom local simulations
+
+The local `UnoEmulator` accepts a third constructor argument
+`{ readVoltage(pin, timeUs, cycles), onTrace(sample) }`. Use the compiled Uno
+image, not the browser sketch preview. The callback supplies a finite voltage
+for A0–A5 at the modeled ADC conversion start. AVR8js supplies the ADC reference,
+quantization, and conversion completion; this is not a hardware aperture or
+input-impedance model.
+
+Each trace sample has `timeUs` (integer, rounded down), `cycles` (exact 16 MHz
+clock cycles), `source`, `quantity`, `unit`, and `value`. Digital output traces
+use `logic` / `1`. Conversion start produces `voltage` / `V` and completion
+produces `adc` / `count`; the latter also reports `sampleTimeUs` and
+`sampleCycles`. Within one emulation, callback order breaks ties; use cycles
+to resolve events within a microsecond. A no-longer-driven pin does not
+produce a logic level.
+
+`examples/firmware/pwm-rc-adc` is a standard Arduino sketch using D5 Timer0
+PWM and A0. The native firmware test compares returned ADC codes to the
+voltage supplied at each sample and confirms a grounded A0 leaves the same
+D5 PWM trace but produces zero ADC counts.
