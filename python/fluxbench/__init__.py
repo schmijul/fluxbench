@@ -11,7 +11,7 @@ import subprocess
 from typing import Any, Mapping, Sequence
 
 __all__ = ["FluxBenchError", "run_breadboard", "run_project", "verify_suite",
-           "run_digital_project", "run_rf_link", "run_rf_power_project", "run_many"]
+           "run_digital_project", "run_wired_circuit", "run_rf_link", "run_rf_power_project", "run_many"]
 __version__ = "0.9.0.dev2"
 _MAX_REQUEST = 65_536
 _MAX_ACTIONS = 256
@@ -189,6 +189,43 @@ def _read_project(project_path_or_dict: str | os.PathLike[str] | Mapping[str, An
     if not isinstance(project, dict):
         raise ValueError("project must be a JSON object")
     return project
+
+
+def run_wired_circuit(
+    project_path_or_dict: str | os.PathLike[str] | Mapping[str, Any], *,
+    repo_root: str | os.PathLike[str] | None = None,
+    node: str = "node", timeout: float = 15,
+) -> dict[str, Any]:
+    """Solve the Workbench project's wired DC operating point with the browser solver."""
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0 < timeout <= _MAX_TIMEOUT:
+        raise ValueError("timeout must be greater than zero and at most 60 seconds")
+    project = _read_project(project_path_or_dict)
+    try:
+        payload = json.dumps(project, separators=(",", ":"), allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("project must contain JSON-serializable values") from exc
+    if len(payload.encode("utf-8")) > _MAX_PROJECT_BYTES:
+        raise ValueError("project exceeds 5000000 bytes")
+    root = runtime_root(repo_root)
+    bridge = root / "cli" / "wired-circuit-json.mjs"
+    if not bridge.is_file():
+        raise FluxBenchError("Wired circuit bridge not found; pass repo_root pointing to the repository")
+    executable = shutil.which(node)
+    if not executable:
+        raise FluxBenchError("Node.js 22 or later is required; executable not found")
+    try:
+        completed = subprocess.run([executable, str(bridge)], input=payload, text=True,
+                                   capture_output=True, timeout=float(timeout), check=False, cwd=root)
+    except subprocess.TimeoutExpired as exc:
+        raise FluxBenchError("Wired circuit solve timed out") from exc
+    except OSError as exc:
+        raise FluxBenchError(f"Could not start Node.js: {exc}") from exc
+    if completed.returncode:
+        raise FluxBenchError(completed.stderr.strip() or "Wired circuit solve failed")
+    try:
+        return json.loads(completed.stdout)
+    except json.JSONDecodeError as exc:
+        raise FluxBenchError("Wired circuit solver returned invalid JSON") from exc
 
 
 def run_digital_project(

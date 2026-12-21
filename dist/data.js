@@ -6,7 +6,12 @@
 import { sensorTypes, sensorReading } from "./bench/sensors.js";
 import { airPathDefaults, calculateAirPath } from "./bench/rf-airpath.js";
 
+const dcTypes = new Set(["resistor", "capacitor", "dcSource"]);
+
 export const catalog = {
+  resistor: {name:"Resistor", category:"Components", pins:["P1","P2"], props:{value:10000}, description:"Ideal resistor. Value in ohms."},
+  capacitor: {name:"Capacitor", category:"Components", pins:["P1","P2"], props:{value:0.000001}, description:"Ideal capacitor. Value in farads; open at DC."},
+  dcSource: {name:"DC Voltage Source", category:"Components", pins:["P1","P2"], props:{value:5}, description:"Ideal source. Value in volts; P1 is positive."},
   arduino: {
     name: "Arduino Uno",
     category: "Controllers",
@@ -250,6 +255,12 @@ function connectionErrorBase(state, from, to) {
 
   if (!catalog[source.type]?.pins.includes(fromPin)) return `Pin “${fromPin}” does not exist on the source component.`;
   if (!catalog[target.type]?.pins.includes(toPin)) return `Pin “${toPin}” does not exist on the destination component.`;
+
+  if (dcTypes.has(source.type) || dcTypes.has(target.type)) {
+    const compatible = (p,pin) => dcTypes.has(p.type) || (p.type === "arduino" && /^(5V|3V3|GND|D5|A[0-5])$/.test(pin));
+    return compatible(source,fromPin) && compatible(target,toPin)
+      ? null : "Use circuit components or Uno supply, ground, D5 and analog input pins.";
+  }
 
   const sourceInfo = pinInfo(source.type, fromPin);
   const targetInfo = pinInfo(target.type, toPin);

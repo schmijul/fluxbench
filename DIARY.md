@@ -114,3 +114,23 @@
 - Verified one identical synthetic file in mobile Chromium and Python: 2 dB
   insertion loss at 2450 MHz, 38 dB at 2540 MHz, and 6.186% RMS EVM with the
   network attached in both paths. No Heaviside-specific connection or Lab component.
+
+- Added opt-in timed voltage input/ADC completion and digital output trace to the existing native Uno wrapper. Compiled the standard D5/A0 fixture; real PWM cycles and each returned value matched the RC callback, with identical PWM and zero ADC codes for the grounded reference. No browser path or old handshake changed.
+## 2026-12-21: Workbench DC electronics lane
+
+- Added Workbench R/C/V parts, actual wire-to-net conversion and a Circuit DC
+  measurement panel backed by the existing Studio solver.
+- Verified loaded and unloaded divider values, wiring diagnostics, Uno A0/D5
+  endpoint topology and exact RC event-sampling behavior in Node.
+- The RC helper is a separate ideal one-pole model for firmware integration;
+  no general transient simulation, arbitrary breadboard routing or hardware
+  accuracy is claimed.
+- Real Chromium accepted the saved project, measured 2.500 V / 0.250 mA,
+  and showed 5.000 V after removing the return wire through the Workbench.
+  Added a Python bridge over the same solver with positive and fault cases.
+
+## 2026-12-21: Electronics, firmware and 3D robotics integration
+- Started three separately owned branches from the same verified main revision, with no change to the RF PR.
+- Common trace: monotonic relative integer microseconds; source, quantity, unit, value; firmware also records exact CPU cycles for ADC apertures and edges.
+- Integration fixture compares actual compiled PWM/ADC on D5→1 kΩ→A0 (1 µF to GND) with D5 isolated and RC input grounded. The negative control must preserve PWM, not rely on an undefined floating node. No hardware-accuracy claim.
+- Verified pinned-toolchain compiled Uno integration produced real D5/A0 and D5/D6/A0/A1 events. The same 3D world drives the native controller loop; browser imports the generated replay, it does not compile firmware.

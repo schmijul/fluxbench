@@ -1,0 +1,16 @@
+{
+  "format": "fluxbench",
+  "version": 1,
+  "name": "Uno D5 PWM to A0 through an RC filter",
+  "parts": [
+    {"id":"uno","type":"arduino","x":0,"y":0,"props":{}},
+    {"id":"r","type":"resistor","x":125,"y":-38,"props":{"value":1000}},
+    {"id":"c","type":"capacitor","x":183,"y":38,"props":{"value":0.000001}}
+  ],
+  "wires": [
+    {"from":["uno","D5"],"to":["r","P1"],"color":"#e24950"},
+    {"from":["r","P2"],"to":["uno","A0"],"color":"#179985"},
+    {"from":["r","P2"],"to":["c","P1"],"color":"#179985"},
+    {"from":["c","P2"],"to":["uno","GND"],"color":"#494657"}
+  ]
+}
