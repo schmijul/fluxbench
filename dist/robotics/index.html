@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FluxBench Robotics Studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:24px;max-width:980px;background:#0b1524;color:#edf5ff;font:16px system-ui}a{color:#8bd5ff}h1{margin:.5em 0}main{display:grid;gap:14px}canvas{width:100%;height:clamp(240px,50vw,440px);display:block;border:1px solid #526781;border-radius:12px}nav,section{display:flex;flex-wrap:wrap;gap:12px;align-items:center}button,select{font:inherit;padding:8px}pre{white-space:pre-wrap}input[type=range]{width:100%}
+</style>
+<a href="../">Workbench</a>
+<h1>3D Robotics Studio</h1>
+<p>Trace a tabletop line follower from battery voltage to wheel current, encoder counts, and motion.</p>
+<main>
+<nav><label>Scenario <select id="fault"><option value="none">Nominal</option><option value="weak-battery">Weak battery</option><option value="left-sensor-open">Left sensor disconnected</option></select></label><label>Surface <select id="surface"><option value="smooth">Smooth</option><option value="carpet">Carpet</option></select></label><label>Payload <select id="payload"><option value="light">Light</option><option value="heavy">Heavy</option></select></label><button id="play">Play</button><button id="download">Download trace</button><label>Open compiled Uno replay <input id="replay" type="file" accept=".json,application/json"></label><button id="resetReplay" hidden>Back to live model</button></nav>
+<canvas id="scene" aria-label="Projected 3D tabletop robot"></canvas>
+<label>Simulation time <input id="seek" type="range" min="0" max="299" value="0"></label>
+<p id="replayStatus" role="status"></p><pre id="readout"></pre>
+</main>
+<p>Live view uses a behavioral controller; imported replays can use real compiled Uno firmware. Both use averaged PWM and an idealized motor, battery and surface. The voltage dip is not a simulated firmware reboot.</p>
+<script type="module" src="studio.mjs"></script>
+</html>

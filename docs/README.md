@@ -18,6 +18,7 @@ Start with an empty Lab, drag in two virtual USRPs, wire TX to RX and send **Hel
 
 | Guide | What it covers |
 | --- | --- |
+| [Electronics and 3D robotics](electronics-robotics.md) | Measure a wired circuit, close an actual Uno feedback loop, and replay the robot in 3D. |
 | [Uno sensor lab](sensors.md) | Change temperature, light, soil moisture, joystick position and digital inputs in a running sketch. |
 | [OFDM message packets](iq-packet.md) | Generate an I/Q packet and verify the decoded message at the receive end of a Workbench cable. |
 | [Workbench Python API](python-api.md) · [RF power budget](free-space-link.md) | Run portable projects, apply a circuit to I/Q samples and compare link budgets. |

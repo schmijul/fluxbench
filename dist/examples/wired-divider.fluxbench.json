@@ -1,0 +1,14 @@
+{
+  "format": "fluxbench", "version": 1, "name": "Wired voltage divider",
+  "parts": [
+    {"id":"source","type":"dcSource","x":0,"y":0,"props":{"value":5}},
+    {"id":"upper","type":"resistor","x":160,"y":-70,"props":{"value":10000}},
+    {"id":"lower","type":"resistor","x":320,"y":30,"props":{"value":10000}}
+  ],
+  "wires": [
+    {"from":["source","P1"],"to":["upper","P1"],"color":"#da3844"},
+    {"from":["upper","P2"],"to":["lower","P1"],"color":"#1d827a"},
+    {"from":["lower","P2"],"to":["source","P2"],"color":"#494657"}
+  ],
+  "scripts": {}
+}
