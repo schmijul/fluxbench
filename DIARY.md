@@ -114,3 +114,16 @@
 - Verified one identical synthetic file in mobile Chromium and Python: 2 dB
   insertion loss at 2450 MHz, 38 dB at 2540 MHz, and 6.186% RMS EVM with the
   network attached in both paths. No Heaviside-specific connection or Lab component.
+
+## 2026-12-21: Workbench DC electronics lane
+
+- Added Workbench R/C/V parts, actual wire-to-net conversion and a Circuit DC
+  measurement panel backed by the existing Studio solver.
+- Verified loaded and unloaded divider values, wiring diagnostics, Uno A0/D5
+  endpoint topology and exact RC event-sampling behavior in Node.
+- The RC helper is a separate ideal one-pole model for firmware integration;
+  no general transient simulation, arbitrary breadboard routing or hardware
+  accuracy is claimed.
+- Real Chromium accepted the saved project, measured 2.500 V / 0.250 mA,
+  and showed 5.000 V after removing the return wire through the Workbench.
+  Added a Python bridge over the same solver with positive and fault cases.
