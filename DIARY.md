@@ -164,3 +164,5 @@ Added a blank reusable visual component catalog and separately persisted project
 
 ## 2026-12-22 – Custom robotics connectivity
 Implemented v2 custom-design connection persistence/import (v1 compatible), generic typed mesh-local ports and actual wire curves following part transforms, point-to-point topology checks, cascade removal and net/BOM JSON export. Existing stock simulation and original design layout remain independent. No pinout or electrical/collision/dynamics certification; generic terminal roles and limited connectivity are deliberately disclosed. Added tests for invalid endpoint links and migration plus real browser connection, transform and persistence regression.
+
+- Robotics schematic: added a deterministic interactive block-level topology diagram to custom design, derived from the exact same typed connection data as 3D. Diagram selection and edits feed existing validator and persistence. Independent review identified overlapping horizontal rows; staggered anchors and numbered endpoint labels distinguish separate nets. No arbitrary electrical solver, vendor pinout, physical routing or Electronics workbench integration claimed.
