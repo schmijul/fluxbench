@@ -1,3 +1,4 @@
+import './suite/workbench.mjs';
 import {isWiredPart,renderCircuitMeasurements} from './bench/wired-circuit.mjs';
 import {mountSensorControls} from './bench/sensor-controls.js';
 import {mountUnoFirmware,mountUnoCaptureProbe} from './bench/uno-firmware.mjs';
@@ -526,9 +527,17 @@ function ensureRfLink() {
     panel.replaceChildren(message, retry);
   });
 }
+let suiteDomain = window.location.hash === '#rf' || window.location.hash === '#rf-link' ? 'rf' : 'electronics';
+function updateSuiteNav() {
+  $('studioNav').querySelector('[href="#lab"]').setAttribute('aria-current',suiteDomain==='electronics'?'page':'false');
+  $('suiteRfNav')?.setAttribute('aria-current',suiteDomain==='rf'?'page':'false');
+  document.body.dataset.suiteDomain=suiteDomain;
+}
 function setView(requested, { breadboardDemo = false } = {}) {
   const view = requested === true ? 'sketch' : requested === false ? 'workbench' : requested;
   activeView = view;
+  if(view==='rf-link') suiteDomain='rf';
+  updateSuiteNav();
   const standalone = view === 'breadboard' || view === 'rf-link';
   const isolated = view === 'fpga' || standalone;
   if (view !== 'workbench') iqProbe.hide();
@@ -604,6 +613,7 @@ $('viewFpga').onclick = () => setView('fpga');
 $('viewBreadboard').onclick = () => setView('breadboard');
 $('openBreadboardDemo').onclick = () => setView('breadboard', { breadboardDemo: true });
 $('viewRfLink').onclick = () => setView('rf-link');
+$('suiteRfNav')?.addEventListener('click',e=>{e.preventDefault();suiteDomain='rf';window.history.replaceState(null,'','#rf');setView('workbench')});
 $('tryBreadboard').onclick = () => setView('breadboard');
 function setLibrary(open) {
   $('library').classList.toggle('open', open);
@@ -673,9 +683,13 @@ mountProjectFiles({
 
 if (window.location.hash === '#breadboard') setView('breadboard', { breadboardDemo: true });
 if (window.location.hash === '#rf-link') setView('rf-link');
+if (window.location.hash === '#rf') setView('workbench');
+updateSuiteNav();
 
 $('studioNav').querySelector('[href="#lab"]').onclick = e => {
   e.preventDefault();
+  suiteDomain='electronics';
+  if(location.hash==='#rf') window.history.replaceState(null,'',location.pathname+location.search);
   setView('workbench');
 };
 trackProject = mountHistory({

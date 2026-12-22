@@ -1,5 +1,6 @@
 import {runScenario,stepUs} from './model.mjs';
 import {drawScene} from './view.mjs';
+import {mountSuite} from '../suite/shell.mjs';
 const $ = id => document.getElementById(id);
 let run, isReplay = false, playing = false, started, animation = 0, adc = [];
 function latestAt(rows, timeUs) {
@@ -14,7 +15,9 @@ function latestAt(rows, timeUs) {
 function render(index) {
   const frame = run.frames[index];
   $('seek').value = index;
-  drawScene($('scene'), frame, {fault:run.fault ?? $('fault').value});
+  drawScene($('scene'), frame, {fault:run.fault ?? $('fault').value, camera:$('camera').value, theme:document.documentElement.dataset.theme});
+  $('timeValue').textContent = `${(frame.timeUs/1e6).toFixed(2)} s`;
+  $('telemetry').replaceChildren(...[['Battery',frame.voltage.toFixed(2)+' V'],['Motor L / R',frame.leftCurrent.toFixed(2)+' / '+frame.rightCurrent.toFixed(2)+' A'],['Encoder L / R',frame.leftTicks+' / '+frame.rightTicks+' ticks'],['Sensor L / R',frame.leftSensor.toFixed(2)+' / '+frame.rightSensor.toFixed(2)],['PWM L / R',Math.round(frame.leftDuty*100)+' / '+Math.round(frame.rightDuty*100)+' %']].map(([label,value])=>{const row=document.createElement('div'),name=document.createElement('span'),reading=document.createElement('strong');name.textContent=label;reading.textContent=value;row.append(name,reading);return row}));
   $('readout').textContent = [
     `${(frame.timeUs/1e6).toFixed(2)} s · Supply ${frame.voltage.toFixed(2)} V · lateral offset ${(frame.y*100).toFixed(1)} cm`,
     `Left / right: ${frame.leftCurrent.toFixed(2)} / ${frame.rightCurrent.toFixed(2)} A · ${frame.leftTicks} / ${frame.rightTicks} encoder ticks`,
@@ -87,3 +90,7 @@ $('download').addEventListener('click', () => {
 });
 new ResizeObserver(() => render(Number($('seek').value))).observe($('scene'));
 reset();
+
+$('camera').addEventListener('change',()=>render(Number($('seek').value)));
+$('showInspector').addEventListener('click',()=>{$('robotInspector').hidden=!$('robotInspector').hidden;$('showInspector').setAttribute('aria-pressed',String(!$('robotInspector').hidden))});
+mountSuite({themeButton:$('suiteTheme'),sideButton:$('suitePanel'),onTheme:()=>render(Number($('seek').value))});

@@ -66,21 +66,23 @@ async function page(entry) {
   const styles = await Promise.all(
     [...html.matchAll(/<link rel="stylesheet" href="(.*?)"/g)].map(([, file]) => read(file)),
   );
-  const body = html.match(/<body>([\s\S]*?)<script type="module"/)[1];
+  const body = html.match(/<body(?:\s[^>]*)?>([\s\S]*?)<script type="module"/)[1];
+  const bodyClass = html.match(/<body[^>]*class="([^"]*)"/)?.[1] || '';
   const built = await build({ ...settings, entryPoints: [js], plugins: [plugin] });
-  return { body, css: styles.join('\n'), js: built.outputFiles[0].text };
+  return { body, bodyClass, css: styles.join('\n'), js: built.outputFiles[0].text };
 }
 const studio = await page('studio'),
   lab = await page('index');
 function embed(page) {
   return `document.querySelector('style').textContent=${JSON.stringify(page.css)};
+    document.body.className=${JSON.stringify(page.bodyClass)};
     document.body.innerHTML=${JSON.stringify(page.body)};
     ${page.js}`;
 }
 const code = `
   const offlineWorkerURLs=Object.fromEntries(Object.entries(${JSON.stringify(Object.fromEntries(workerURLs))}).map(
     ([k,v])=>[k,URL.createObjectURL(new Blob([v],{type:'text/javascript'}))]));
-  const showLab=()=>['#lab','#rf-link','#breadboard'].includes(location.hash);
+  const showLab=()=>['#lab','#rf','#rf-link','#breadboard'].includes(location.hash);
   const startedLab=showLab();
   window.addEventListener('hashchange',()=>{if(showLab()!==startedLab)location.reload()});
   if(startedLab){

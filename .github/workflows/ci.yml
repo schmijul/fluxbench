@@ -96,6 +96,9 @@ jobs:
       - name: Exercise a fresh project on desktop and mobile
         run: |
           "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/smoke.py --browser "${{ matrix.browser }}"
+      - name: Exercise the unified studio shell
+        run: |
+          "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/suite.py --browser "${{ matrix.browser }}"
       - name: Exercise the virtual bench
         run: |
           "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/virtual_bench.py --browser "${{ matrix.browser }}"
