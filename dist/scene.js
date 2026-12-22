@@ -317,11 +317,8 @@ export function createScene(canvas, callbacks = {}) {
       ctx.fillRect(0, 0, view.width, view.height);
       return;
     }
-    const gradient = ctx.createLinearGradient(0, 0, view.width, view.height);
-    gradient.addColorStop(0, '#faf9ff');
-    gradient.addColorStop(0.55, '#f4f1fb');
-    gradient.addColorStop(1, '#ece9f7');
-    ctx.fillStyle = gradient;
+    const dark = document.documentElement.dataset.theme === 'dark';
+    ctx.fillStyle = dark ? '#19212b' : '#f4f5f6';
     ctx.fillRect(0, 0, view.width, view.height);
 
     let step = 20;
@@ -331,7 +328,7 @@ export function createScene(canvas, callbacks = {}) {
     const maxX = Math.ceil(Math.max(...worldCorners.map((p) => p.x)) / step) * step;
     const minY = Math.floor(Math.min(...worldCorners.map((p) => p.y)) / step) * step;
     const maxY = Math.ceil(Math.max(...worldCorners.map((p) => p.y)) / step) * step;
-    ctx.fillStyle = '#c9c1df';
+    ctx.fillStyle = dark ? '#4b5969' : '#b9c3cf';
     const dot = clamp(camera.scale * 0.78, 0.65, 1.35);
     let count = 0;
     for (let x = minX; x <= maxX && count < 4500; x += step) {
@@ -348,7 +345,7 @@ export function createScene(canvas, callbacks = {}) {
 
     if (camera.scale > 0.55) {
       const origin = project(0, 0, 0);
-      ctx.strokeStyle = 'rgba(118, 94, 163, .08)';
+      ctx.strokeStyle = dark ? '#49586a' : 'rgba(70, 91, 112, .12)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(0, origin.y);
@@ -360,7 +357,7 @@ export function createScene(canvas, callbacks = {}) {
 
     const vignette = ctx.createRadialGradient(view.width / 2, view.height / 2, 20, view.width / 2, view.height / 2, Math.max(view.width, view.height) * 0.72);
     vignette.addColorStop(0, 'rgba(255,255,255,0)');
-    vignette.addColorStop(1, 'rgba(95,76,135,.06)');
+    vignette.addColorStop(1, dark ? 'rgba(0,0,0,.10)' : 'rgba(59,73,91,.025)');
     ctx.fillStyle = vignette;
     ctx.fillRect(0, 0, view.width, view.height);
   }
@@ -650,7 +647,7 @@ export function createScene(canvas, callbacks = {}) {
     ctx.stroke();
     ctx.beginPath();
     ctx.arc(x + 11, y + 11, 7, 0, TAU);
-    ctx.fillStyle = '#7253d6';
+    ctx.fillStyle = '#155fc5';
     ctx.fill();
     ctx.fillStyle = '#fff';
     ctx.font = '700 8px Inter, ui-sans-serif, system-ui, sans-serif';
@@ -680,7 +677,7 @@ export function createScene(canvas, callbacks = {}) {
       ctx.shadowBlur = hovered ? 9 : 4;
       ctx.beginPath();
       ctx.arc(point.x, point.y, radius, 0, TAU);
-      ctx.fillStyle = hovered ? '#6947dc' : '#8367de';
+      ctx.fillStyle = hovered ? '#145cc3' : '#5689cc';
       ctx.fill();
       ctx.shadowColor = 'transparent';
       ctx.strokeStyle = '#fff';
@@ -807,7 +804,7 @@ export function createScene(canvas, callbacks = {}) {
         ctx.save();
         ctx.beginPath();
         ctx.arc(marker.x, marker.y, 6, 0, TAU);
-        ctx.fillStyle = point.pinned ? '#a55b06' : '#5737b8';
+        ctx.fillStyle = point.pinned ? '#a55b06' : '#155fc5';
         ctx.strokeStyle = '#fff';
         ctx.lineWidth = 2;
         ctx.fill(); ctx.stroke();

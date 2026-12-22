@@ -7,6 +7,9 @@
  */
 
 export const sizes = Object.freeze({
+  resistor: [76, 22],
+  capacitor: [48, 34],
+  dcSource: [78, 48],
   arduino: [130, 82],
   esp32: [80, 44],
   usrp: [126, 76],
@@ -653,7 +656,27 @@ function buzzer(g, active) {
   statusLed(g, 26, 29, active ? C.amber : "#533b2c");
 }
 
+function dcResistor(g) {
+  g.line(0,11,6,76,11,6,C.silver,2);
+  g.box(17,5,2,42,12,9,'#cfb993');
+  for(const [x,color] of [[22,'#81512b'],[29,'#28292a'],[37,'#a84437'],[49,'#b99b52']]) g.box(x,4.6,2.1,3,12.8,9.4,color);
+}
+function dcCapacitor(g) {
+  g.line(0,17,6,48,17,6,C.silver,2);
+  g.box(13,6,1,22,22,16,'#30445b');
+  g.disc(24,17,17.1,12,'#bac5cb');
+  g.line(16,17,17.2,32,17,17.2,'#536672',1.2);
+}
+function dcVoltageSource(g) {
+  g.box(2,2,0,74,44,15,'#2e3945');
+  g.box(7,7,15,64,34,1.3,'#e1e6eb');
+  g.box(17,10,16.3,44,16,1.3,'#1b2b31');
+  g.label(39,18,17.8,'DC SOURCE','#d7eccd',4);
+  g.disc(0,24,6,4.2,'#b83c3b'); g.disc(78,24,6,4.2,'#202830');
+  g.label(12,37,16.4,'+','#b83c3b',5); g.label(66,37,16.4,'−','#202830',5);
+}
 const drawers = Object.freeze({
+  resistor:dcResistor, capacitor:dcCapacitor, dcSource:dcVoltageSource,
   arduino,
   esp32,
   usrp,

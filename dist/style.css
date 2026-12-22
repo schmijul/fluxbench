@@ -75,7 +75,7 @@ main[data-view="rf-link"] > .bench-live-inputs { display: none; }
 
 .retry-breadboard { margin: 0 16px 16px; }
 
-/* Click-to-measure is an overlay: selection never shifts the canvas underneath the pointer. */
+/* Click-to-measure uses a desktop overlay. The narrow suite layout docks the reading below the canvas. */
 .receiver-readouts{position:absolute;inset:0;pointer-events:none}
 .receiver-readouts button{position:absolute;transform:translate(-50%,-100%);pointer-events:auto;background:#292448;color:#fff;border:1px solid #fff;border-radius:20px;box-shadow:0 2px 6px #29244838;padding:5px 9px;min-height:28px;white-space:nowrap;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
 .measurement-panel{position:absolute;z-index:3;top:57px;left:12px;width:min(338px,calc(100% - 24px));padding:10px 12px;border:1px solid #dcd4ed;border-radius:10px;background:#fff;box-shadow:0 4px 16px #2f1e4c1f;color:#3c3255}

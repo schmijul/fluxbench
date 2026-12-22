@@ -1,0 +1,5 @@
+# Robotics topology view
+
+In Robotics → Build project, switch between the 3D assembly and Schematic view. Both read and modify the same versioned design graph, component identities and generic typed terminals. Select a block to inspect its corresponding 3D component; select two open same-kind terminals on different components to add a link; select an existing link or connected pin to choose that wire in the existing Connections editor. Removal, saving/loading the project, netlist and BOM export use the same validated state. The diagram does not change mechanical placement.
+
+The block diagram uses deterministic component columns, staggered terminal rows and numbered point-to-point links so crossing lines do not imply junctions. It is not a vendor pinout, conventional full circuit schematic, electrical compatibility check or physical wiring/routing simulation. Arbitrary custom assemblies still do not drive the original line follower simulation; the existing Electronics circuit editor remains separate. Stock simulation and assembly layout preserve their behavior.
