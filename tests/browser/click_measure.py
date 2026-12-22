@@ -70,8 +70,9 @@ def exercise(page, url, viewport):
     expect(receiver).to_be_visible()
     expect(receiver).to_contain_text(re.compile(r'[-−]18\.0 dBm'))
     tap=page.touchscreen.tap if touch else page.mouse.click
-    wire_points=[cable_point(page, RF_SENT, q) for q in (.20,.80,.50)]
-    for i, p in enumerate(wire_points):
+    for i, quantile in enumerate((.20,.80,.50)):
+        p = cable_point(page, RF_SENT, quantile)
+        assert page.evaluate("p => document.elementFromPoint(p.x, p.y) === document.querySelector('#canvas')", p), p
         tap(p['x'], p['y'])
         expect(page.locator('#measurementPanel')).to_be_visible()
         if i==0: early=dbm(page,'#measurementCurrent')
