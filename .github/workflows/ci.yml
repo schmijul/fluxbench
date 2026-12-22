@@ -103,6 +103,7 @@ jobs:
         if: matrix.browser == 'chromium'
         run: |
           "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/robotics_webgl.py
+          "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/shared_suite.py
       - name: Exercise the virtual bench
         run: |
           "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/virtual_bench.py --browser "${{ matrix.browser }}"

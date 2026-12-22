@@ -24,3 +24,4 @@ body.suite-workbench #inspector {border-radius:8px;border-color:var(--suite-line
 body.suite-workbench[data-inspector-side='left'] #inspector {right:auto;left:18px;}
 body.suite-workbench .utility-drawer summary {color:var(--suite-muted)}
 @media (max-width:760px){body > header.suite-header,.suite-header{gap:7px;padding:8px 10px;flex-wrap:wrap}.suite-header .brand{font-size:17px}.suite-header .suite-nav{order:2;width:100%;margin:0}.suite-header .suite-nav a{font-size:12px;padding:7px 9px}.suite-header .header-actions{gap:4px}.suite-header .suite-actions{margin-left:auto}.suite-header .suite-button{padding:6px;min-height:32px}.suite-header #studioNav.suite-nav a:last-child {display:block}.suite-header .suite-nav a{flex:none}}
+#sharedRobotDesign{display:inline-flex;align-items:center;text-decoration:none;white-space:nowrap;margin:5px 4px;min-height:28px;padding:4px 8px}

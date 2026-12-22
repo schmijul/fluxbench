@@ -4,21 +4,76 @@ import {mountSuite} from '../suite/shell.mjs';
 import {createWebGLView} from './webgl-view.mjs';
 import {partNames,inspectPart} from './part-inspector.mjs';
 import {movableParts,emptyLayout,loadSavedLayout,storeLayout,parseLayout,encodeLayout,clampPose} from './assembly-layout.mjs';
-import {catalog,maxParts,emptyProject,addPart} from './component-project.mjs';
+import {catalog,maxParts,emptyProject,addPart,projectStorageKey} from './component-project.mjs';
 import {renderSchematic} from './schematic.mjs';
-import {terminals,endpointKey,validateWires,parseConnectedProject,encodeConnectedProject,loadConnectedProject,storeConnectedProject,exportConnectivity} from './connectivity.mjs';
+import {terminals,endpointKey,validateWires,parseConnectedProject,encodeConnectedProject,storeConnectedProject,exportConnectivity} from './connectivity.mjs';
 const $ = id => document.getElementById(id);
 let run, isReplay = false, playing = false, started, animation = 0, adc = [];
 let spatialView,selectedPart='robot',design=false,custom=false,layout=emptyLayout(),project=emptyProject(),wires=[];
-try{layout=loadSavedLayout(window.localStorage);({parts:project,wires}=loadConnectedProject(window.localStorage))}catch{}
+let observedProject=null;
+try{layout=loadSavedLayout(window.localStorage);observedProject=window.localStorage.getItem(projectStorageKey);if(observedProject!==null)({parts:project,wires}=parseConnectedProject(observedProject))}catch{}
 let schematic=false,pendingTerminal=null;
+let sharedStudio=new URLSearchParams(location.search).get('studio');
+if(!['electronics','robotics-design'].includes(sharedStudio))sharedStudio=null;
+function updateStudioChrome(){
+  const electronics=custom&&sharedStudio==='electronics';
+  $('studioDomain').textContent=electronics?'Electronics':'Robotics';
+  $('workspaceTitle').textContent=custom?(electronics?'Robot wiring project':'Design project'):'Line follower';
+  document.title=electronics?'FluxBench • Electronics wiring':'FluxBench • Robotics';
+  $('electronicsNav').href=custom?'?studio=electronics':'../#lab';$('roboticsNav').href=custom?'?studio=robotics-design':'./';
+  if(electronics){$('electronicsNav').setAttribute('aria-current','page');$('roboticsNav').removeAttribute('aria-current')}
+  else{$('roboticsNav').setAttribute('aria-current','page');$('electronicsNav').removeAttribute('aria-current')}
+  $('sharedStudio').hidden=!custom;$('sharedStudio').disabled=electronics&&!spatialView;
+  $('sharedStudio').textContent=electronics?'Open in Robotics (3D)':'Open in Electronics';
+  $('sharedNote').hidden=!custom;$('openWorkbench').hidden=!electronics;
+  $('schematicToggle').hidden=!custom||electronics;
+  $('customMode').textContent=electronics?'Exit shared design':'Back to simulation';
+  if(!custom)$('customMode').textContent='Build project';
+}
+function switchStudio(studio){
+  sharedStudio=studio;
+  const url=new URL(location.href);
+  if(studio)url.searchParams.set('studio',studio);else url.searchParams.delete('studio');
+  try{history.replaceState(null,'',url)}catch{}
+  updateStudioChrome();
+  if(custom)setSchematic(studio==='electronics');
+}
+$('sharedStudio').addEventListener('click',()=>switchStudio(sharedStudio==='electronics'?'robotics-design':'electronics'));
+$('electronicsNav').addEventListener('click',event=>{if(custom&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){event.preventDefault();switchStudio('electronics')}});
+$('roboticsNav').addEventListener('click',event=>{if(custom&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){event.preventDefault();if(spatialView)switchStudio('robotics-design')}});
 const poseInputs={x:'layoutX',y:'layoutY',z:'layoutZ',yaw:'layoutYaw'};
 function currentPart(){return project.find(p=>p.id===selectedPart)}
 function movable(){return custom?!!currentPart():movableParts.includes(selectedPart)}
 function partTitle(id){const p=project.find(p=>p.id===id);return custom?(p?catalog[p.type]+' · #'+p.id.slice(1):'Design project'):(partNames[id]||partNames.robot)}
 function updatePoseForm(){const editable=movable(),pose=custom?currentPart()?.pose:layout[selectedPart];for(const [key,id] of Object.entries(poseInputs)){$(id).disabled=!editable;$(id).value=editable?pose[key]:'';}$('applyPose').disabled=$('resetPart').disabled=!editable;$('removeComponent').disabled=!custom||!editable;$('layoutForm').hidden=custom&&!editable;$('poseNote').hidden=custom&&!editable;}
-function saveLocal(){let saved=false;try{saved=custom?storeConnectedProject(window.localStorage,project,wires):storeLayout(window.localStorage,layout)}catch{}$('layoutStatus').textContent=saved?'Saved locally in this browser.':'Local storage unavailable. Save JSON to keep this layout.';}
-function applyLayout(){if(custom)spatialView?.setProject(project,{snap:$('layoutSnap').checked,connections:wires});else spatialView?.setLayout(layout,{snap:$('layoutSnap').checked});updatePoseForm();saveLocal();populateConnections();refreshSchematic();}
+function refreshShared(current,message){
+  const next=current===null?{parts:emptyProject(),wires:[]}:parseConnectedProject(current);
+  observedProject=current;project=next.parts;wires=next.wires;
+  if(custom){
+    ++layoutGeneration;pendingTerminal=null;spatialView?.cancelDrag();populateParts();
+    spatialView?.setProject(project,{snap:$('layoutSnap').checked,connections:wires});
+    showSelection(selectedPart);spatialView?.selectPart(selectedPart,{notify:false});
+    $('layoutStatus').textContent=message;
+  }
+}
+function saveLocal(){
+  let saved=false;
+  try{
+    if(custom){
+      const storage=window.localStorage,current=storage.getItem(projectStorageKey);
+      if(current!==observedProject){
+        try{refreshShared(current,'Another tab changed the project. Its newer version was loaded; repeat your edit.')}
+        catch{$('layoutStatus').textContent='Another tab changed the project to invalid data. Save JSON before reloading.'}
+        return false;
+      }
+      saved=storeConnectedProject(storage,project,wires);
+      if(saved)observedProject=encodeConnectedProject(project,wires);
+    }else saved=storeLayout(window.localStorage,layout);
+  }catch{}
+  $('layoutStatus').textContent=saved?'Saved locally in this browser.':'Local storage unavailable. Save JSON to keep this layout.';
+  return saved;
+}
+function applyLayout(){if(custom)spatialView?.setProject(project,{snap:$('layoutSnap').checked,connections:wires});else spatialView?.setLayout(layout,{snap:$('layoutSnap').checked});updatePoseForm();const saved=saveLocal();populateConnections();refreshSchematic();return saved;}
 function populateConnections(){
   const labels=new Map(project.flatMap(p=>terminals[p.type].map(t=>[p.id+'/'+t.id,partTitle(p.id)+' · '+t.id+' ('+t.kind+')'])));
   const used=new Set(wires.flatMap(w=>[endpointKey(w.from),endpointKey(w.to)]));
@@ -38,16 +93,16 @@ function refreshSchematic(){
     const usedIndex=wires.findIndex(w=>endpointKey(w.from)===key||endpointKey(w.to)===key);
     if(usedIndex>=0){selectWire(usedIndex);return;}
     if(!pendingTerminal){pendingTerminal=key;showSelection(key.split('/')[0]);spatialView?.selectPart(selectedPart,{notify:false});$('schematicStatus').textContent='First terminal: '+key+'. Choose another open terminal.';refreshSchematic();return;}
-    try{const endpoint=value=>{const [part,port]=value.split('/');return {part,port}};wires=validateWires(project,[...wires,{from:endpoint(pendingTerminal),to:endpoint(key)}]);pendingTerminal=null;applyLayout();$('schematicStatus').textContent='Connection added. Topology only.'}catch(error){$('schematicStatus').textContent=error.message}
+    try{const endpoint=value=>{const [part,port]=value.split('/');return {part,port}};wires=validateWires(project,[...wires,{from:endpoint(pendingTerminal),to:endpoint(key)}]);pendingTerminal=null;const saved=applyLayout();$('schematicStatus').textContent=saved?'Connection added. Topology only.':'Check project storage status.'}catch(error){$('schematicStatus').textContent=error.message}
   },onWire:selectWire});
 }
 function selectWire(index){pendingTerminal=null;refreshSchematic();$('robotInspector').hidden=false;$('showInspector').setAttribute('aria-pressed','true');$('connectionEditor').open=true;$('wirePicker').value=String(index);$('schematicStatus').textContent='Link selected. Use Remove wire in Connections to delete it.';}
-function setSchematic(enabled){schematic=custom&&enabled;pendingTerminal=null;$('schematicToggle').hidden=!custom;$('schematicToggle').setAttribute('aria-pressed',String(schematic));$('schematicToggle').textContent=schematic?'3D view':'Schematic view';$('scene').hidden=schematic;$('schematicPane').hidden=!schematic;for(const id of ['camera','renderStyle'])$(id).parentElement.hidden=schematic;$('resetCamera').hidden=schematic;$('assemblyDrawing').disabled=schematic||!spatialView||(custom&&!project.length);$('renderMode').textContent=schematic?'Schematic topology':spatialView?'3D · WebGL':'2D projected fallback';if(custom)$('sceneNote').textContent=schematic?'Design only · Select components or link two unused terminals. Crossings are not junctions. No electrical validation.':'Design only · Drag a movable component to relocate it on the X/Z plane. Drag empty space to orbit. No simulation or wiring validation.';if(schematic){$('schematicStatus').textContent='Crossings are not junctions. Match N labels. Topology only.';refreshSchematic()}else if(run)render(Number($('seek').value));}
+function setSchematic(enabled){schematic=custom&&enabled;pendingTerminal=null;$('schematicToggle').hidden=!custom||sharedStudio==='electronics';$('schematicToggle').setAttribute('aria-pressed',String(schematic));$('schematicToggle').textContent=schematic?'3D view':'Schematic view';$('scene').hidden=schematic;$('schematicPane').hidden=!schematic;for(const id of ['camera','renderStyle'])$(id).parentElement.hidden=schematic;$('resetCamera').hidden=schematic;$('assemblyDrawing').disabled=schematic||!spatialView||(custom&&!project.length);$('renderMode').textContent=schematic?'Schematic topology':spatialView?'3D · WebGL':'2D projected fallback';if(custom)$('sceneNote').textContent=schematic?'Design only · Select components or link two unused terminals. Crossings are not junctions. No electrical validation.':'Design only · Drag a movable component to relocate it on the X/Z plane. Drag empty space to orbit. No simulation or wiring validation.';if(schematic){$('schematicStatus').textContent='Crossings are not junctions. Match N labels. Topology only.';refreshSchematic()}else if(run)render(Number($('seek').value));}
 $('schematicToggle').addEventListener('click',()=>setSchematic(!schematic));
 $('cancelTerminal').addEventListener('click',()=>{pendingTerminal=null;$('schematicStatus').textContent='Terminal selection cancelled.';refreshSchematic()});
 function readEndpoint(id){const [part,port]=$(id).value.split('/');return {part,port}}
 $('connectWire').addEventListener('click',()=>{if(!custom)return;try{wires=validateWires(project,[...wires,{from:readEndpoint('wireFrom'),to:readEndpoint('wireTo')}]);applyLayout()}catch(error){$('wireStatus').textContent=error.message}});
-$('removeWire').addEventListener('click',()=>{if(!custom||!wires.length)return;wires=wires.filter((_,i)=>i!==Number($('wirePicker').value));applyLayout();if(schematic)$('schematicStatus').textContent='Connection removed. Topology only.'});
+$('removeWire').addEventListener('click',()=>{if(!custom||!wires.length)return;wires=wires.filter((_,i)=>i!==Number($('wirePicker').value));const saved=applyLayout();if(schematic)$('schematicStatus').textContent=saved?'Connection removed. Topology only.':'Check project storage status.'});
 $('exportConnectivity').addEventListener('click',()=>{if(!custom)return;const url=URL.createObjectURL(new Blob([JSON.stringify(exportConnectivity(project,wires),null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='fluxbench-connectivity.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)});
 function populateParts(){
   const entries=custom?[['robot','Design project'],...project.map(p=>[p.id,partTitle(p.id)])]:Object.entries(partNames);
@@ -83,7 +138,7 @@ function render(index) {
   const frame = run.frames[index];
   $('seek').value = index;
   const viewOptions={fault:run.fault ?? $('fault').value,camera:$('camera').value,theme:document.documentElement.dataset.theme,style:$('renderStyle').value};
-  if(spatialView){if(!schematic)spatialView.render(frame,viewOptions)}else drawScene($('scene'),frame,viewOptions);
+  if(spatialView){if(!schematic)spatialView.render(frame,viewOptions)}else if(!schematic)drawScene($('scene'),frame,viewOptions);
   $('timeValue').textContent = `${(frame.timeUs/1e6).toFixed(2)} s`;
   renderInspector(frame);
   $('readout').textContent = [
@@ -168,7 +223,7 @@ $('showInspector').addEventListener('click',()=>{$('robotInspector').hidden=!$('
 mountSuite({themeButton:$('suiteTheme'),sideButton:$('suitePanel'),onTheme:()=>render(Number($('seek').value))});
 
 function setWorkspace(mode){
-  if(!spatialView)return;stop();
+  if(!spatialView&&!(mode==='custom'&&sharedStudio==='electronics'))return;stop();
   const wasCustom=custom;custom=mode==='custom';design=mode!=='simulation';++openGeneration;++layoutGeneration;
   if(design)$('camera').value='focus';
   if(wasCustom!==custom||selectedPart==='harness'&&design){selectedPart='robot';}
@@ -182,15 +237,15 @@ function setWorkspace(mode){
   $('designNote').textContent=custom?'Generic terminal links only; physical routing, electrical ratings and dynamics are not validated. Simulation is the separate original example robot.':'Design only. Cables are hidden; fit, connections and dynamics are not validated. Switching to Simulation restores the original robot.';
   $('resetLayout').textContent=custom?'Clear project':'Reset layout';$('openLabel').textContent=custom?'Open saved project':'Open saved layout';$('layoutStatus').textContent='';
   $('sceneNote').textContent=design?'Design only · Drag a movable component to relocate it on the X/Z plane. Drag empty space to orbit. No simulation or wiring validation.':'Behavioral controller; replay supports compiled Uno runs. Idealized motor, battery and surface; Mesh geometry is illustrative, not a mechanical CAD model. Click any part to inspect it. Drag to orbit, scroll to zoom.';
-  spatialView.setCustom(custom);spatialView.setDesign(design);
-  if(custom)spatialView.setProject(project,{snap:$('layoutSnap').checked,connections:wires});
-  else spatialView.setLayout(layout,{snap:$('layoutSnap').checked});
-  populateParts();spatialView.selectPart(selectedPart,{notify:false});if(design)updatePoseForm();setSchematic(false);render(Number($('seek').value));
+  spatialView?.setCustom(custom);spatialView?.setDesign(design);
+  if(custom)spatialView?.setProject(project,{snap:$('layoutSnap').checked,connections:wires});
+  else spatialView?.setLayout(layout,{snap:$('layoutSnap').checked});
+  populateParts();spatialView?.selectPart(selectedPart,{notify:false});if(design)updatePoseForm();if(!custom&&sharedStudio)switchStudio(null);updateStudioChrome();setSchematic(custom&&sharedStudio==='electronics');render(Number($('seek').value));
 }
 $('designMode').addEventListener('click',()=>setWorkspace(design?'simulation':'layout'));
-$('customMode').addEventListener('click',()=>setWorkspace(custom?'simulation':'custom'));
-function selectNew(id){populateParts();showSelection(id);spatialView.selectPart(id,{notify:false});}
-$('addComponent').addEventListener('click',()=>{if(!custom)return;try{project=addPart(project,$('catalogPicker').value);applyLayout();selectNew(project.at(-1).id)}catch(error){$('layoutStatus').textContent=error.message}});
+$('customMode').addEventListener('click',()=>{if(custom&&!spatialView){location.href='../#lab';return;}setWorkspace(custom?'simulation':'custom')});
+function selectNew(id){populateParts();if(id!=='robot'&&!project.some(p=>p.id===id))id='robot';showSelection(id);spatialView?.selectPart(id,{notify:false});}
+$('addComponent').addEventListener('click',()=>{if(!custom)return;try{project=addPart(project,$('catalogPicker').value);const id=project.at(-1).id;applyLayout();selectNew(id)}catch(error){$('layoutStatus').textContent=error.message}});
 $('removeComponent').addEventListener('click',()=>{if(!custom||!movable())return;project=project.filter(p=>p.id!==selectedPart);wires=wires.filter(w=>w.from.part!==selectedPart&&w.to.part!==selectedPart);applyLayout();selectNew('robot')});
 $('layoutSnap').addEventListener('change',()=>{if(custom)spatialView?.setProject(project,{snap:$('layoutSnap').checked,connections:wires});else spatialView?.setLayout(layout,{snap:$('layoutSnap').checked})});
 function setPose(pose){if(custom)project=project.map(p=>p.id===selectedPart?{...p,pose}:p);else layout={...layout,[selectedPart]:pose};applyLayout()}
@@ -207,3 +262,17 @@ $('assemblyDrawing').addEventListener('click',()=>{
   catch(error){$('drawingStatus').textContent='Drawing unavailable: '+error.message;}
 });
 $('drawingClose').addEventListener('click',()=>$('drawingDialog').close());
+
+// A single origin-local design key is authoritative for both views. Refresh
+// from storage without writing back; do not overwrite a newer tab's project.
+window.addEventListener('storage',event=>{
+  if(event.key!==projectStorageKey&&event.key!==null)return;
+  try {
+    const current=window.localStorage.getItem(projectStorageKey);
+    if(current!==observedProject)refreshShared(current,'Updated from shared project in another tab.');
+  }catch{if(custom)$('layoutStatus').textContent='Shared project update invalid; current design retained.'}
+});
+if(sharedStudio==='electronics'||(sharedStudio==='robotics-design'&&spatialView)){
+  setWorkspace('custom');
+  if(!spatialView)$('customMode').disabled=false;
+}

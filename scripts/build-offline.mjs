@@ -73,6 +73,7 @@ async function page(entry) {
 }
 const studio = await page('studio'),
   lab = await page('index');
+lab.body=lab.body.replace(/<a id="sharedRobotDesign"[^>]*>[^<]*<\/a>/,'');
 function embed(page) {
   return `document.querySelector('style').textContent=${JSON.stringify(page.css)};
     document.body.className=${JSON.stringify(page.bodyClass)};
