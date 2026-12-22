@@ -1,7 +1,6 @@
 import {runScenario,stepUs} from './model.mjs';
 import {drawScene} from './view.mjs';
 import {mountSuite} from '../suite/shell.mjs';
-import {createWebGLView} from './webgl-view.mjs';
 import {partNames,inspectPart} from './part-inspector.mjs';
 import {movableParts,emptyLayout,loadSavedLayout,storeLayout,parseLayout,encodeLayout,clampPose} from './assembly-layout.mjs';
 import {catalog,maxParts,emptyProject,addPart,projectStorageKey} from './component-project.mjs';
@@ -13,6 +12,10 @@ let spatialView,selectedPart='robot',design=false,custom=false,layout=emptyLayou
 let observedProject=null;
 try{layout=loadSavedLayout(window.localStorage);observedProject=window.localStorage.getItem(projectStorageKey);if(observedProject!==null)({parts:project,wires}=parseConnectedProject(observedProject))}catch{}
 let schematic=false,pendingTerminal=null;
+// Mount lightweight appearance and controls before downloading or initializing the GPU renderer.
+mountSuite({themeButton:$('suiteTheme'),sideButton:$('suitePanel'),onTheme:()=>render(Number($('seek').value))});
+for(const id of ['resetCamera','renderStyle','assemblyDrawing','designMode','customMode'])$(id).disabled=true;
+$('scene').dataset.renderer='loading';
 let sharedStudio=new URLSearchParams(location.search).get('studio');
 if(!['electronics','robotics-design'].includes(sharedStudio))sharedStudio=null;
 function updateStudioChrome(){
@@ -115,8 +118,7 @@ function populateParts(){
 }
 for(const [id,title] of Object.entries(catalog)){const option=document.createElement('option');option.value=id;option.textContent=title;$('catalogPicker').append(option)}
 function showSelection(id){selectedPart=id;$('partPicker').value=id;if(design)updatePoseForm();if(run)renderInspector(run.frames[Number($('seek').value)]);refreshSchematic()}
-try { spatialView=createWebGLView($('scene'),{onSelect:showSelection,onLayout:(id,pose)=>{layout={...layout,[id]:pose};updatePoseForm();saveLocal()},onProjectPose:(id,pose)=>{project=project.map(p=>p.id===id?{...p,pose}:p);updatePoseForm();saveLocal()}}); $('renderMode').textContent='3D · WebGL'; }
-catch { const old=$('scene'),replacement=old.cloneNode(false);old.replaceWith(replacement);replacement.dataset.renderer='fallback';$('renderMode').textContent='2D projected fallback'; $('resetCamera').disabled=true; $('renderStyle').disabled=true; $('assemblyDrawing').disabled=true; $('designMode').disabled=true; $('customMode').disabled=true; $('sceneNote').textContent='Projected fallback · no orbit controls. The behavioral simulation and trace export still work.'; }
+
 populateParts();
 function latestAt(rows, timeUs) {
   let lo = 0, hi = rows.length;
@@ -212,7 +214,8 @@ $('download').addEventListener('click', () => {
   a.href = url; a.download = 'fluxbench-robotics-trace.json'; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
-new ResizeObserver(() => render(Number($('seek').value))).observe($('scene'));
+const sceneObserver=new ResizeObserver(() => render(Number($('seek').value)));
+sceneObserver.observe($('scene'));
 reset();
 
 $('camera').addEventListener('change',()=>render(Number($('seek').value)));
@@ -220,8 +223,6 @@ $('renderStyle').addEventListener('change',()=>render(Number($('seek').value)));
 $('partPicker').addEventListener('change',()=>{showSelection($('partPicker').value);spatialView?.selectPart(selectedPart,{notify:false})});
 $('resetCamera').addEventListener('click',()=>spatialView?.reset());
 $('showInspector').addEventListener('click',()=>{$('robotInspector').hidden=!$('robotInspector').hidden;$('showInspector').setAttribute('aria-pressed',String(!$('robotInspector').hidden))});
-mountSuite({themeButton:$('suiteTheme'),sideButton:$('suitePanel'),onTheme:()=>render(Number($('seek').value))});
-
 function setWorkspace(mode){
   if(!spatialView&&!(mode==='custom'&&sharedStudio==='electronics'))return;stop();
   const wasCustom=custom;custom=mode==='custom';design=mode!=='simulation';++openGeneration;++layoutGeneration;
@@ -272,7 +273,38 @@ window.addEventListener('storage',event=>{
     if(current!==observedProject)refreshShared(current,'Updated from shared project in another tab.');
   }catch{if(custom)$('layoutStatus').textContent='Shared project update invalid; current design retained.'}
 });
-if(sharedStudio==='electronics'||(sharedStudio==='robotics-design'&&spatialView)){
+// The basic model and topology stay usable while the optional renderer loads.
+if(sharedStudio==='electronics'){
   setWorkspace('custom');
-  if(!spatialView)$('customMode').disabled=false;
+  $('customMode').disabled=false;
 }
+async function initializeRenderer(){
+  const projected=$('scene');
+  let candidate;
+  try {
+    const {createWebGLView}=await import('./webgl-view.mjs');
+    // The projected canvas already owns a 2D context; WebGL needs a fresh canvas.
+    candidate=projected.cloneNode(false);
+    projected.replaceWith(candidate);
+    spatialView=createWebGLView(candidate,{onSelect:showSelection,onLayout:(id,pose)=>{layout={...layout,[id]:pose};updatePoseForm();saveLocal()},onProjectPose:(id,pose)=>{project=project.map(p=>p.id===id?{...p,pose}:p);updatePoseForm();saveLocal()}});
+    sceneObserver.unobserve(projected);sceneObserver.observe(candidate);
+    candidate.dataset.renderer='webgl';$('renderMode').textContent='3D · WebGL';
+    for(const id of ['resetCamera','renderStyle','designMode','customMode'])$(id).disabled=false;
+    if(custom){
+      // The Electronics editor can already hold a pending terminal or file read.
+      // Attach only the renderer; do not reset its live graph or UI generation.
+      spatialView.setCustom(true);spatialView.setDesign(true);spatialView.setProject(project,{snap:$('layoutSnap').checked,connections:wires});spatialView.selectPart(selectedPart,{notify:false});
+      updateStudioChrome();if(schematic)$('renderMode').textContent='Schematic topology';else render(Number($('seek').value));
+    }else if(sharedStudio==='robotics-design')setWorkspace('custom');
+    else{populateParts();spatialView.selectPart(selectedPart,{notify:false});render(Number($('seek').value));}
+  }catch{
+    spatialView?.dispose();spatialView=undefined;
+    if(candidate?.isConnected){sceneObserver.unobserve(candidate);candidate.replaceWith(projected);sceneObserver.observe(projected);}
+    projected.dataset.renderer='fallback';
+    for(const id of ['resetCamera','renderStyle','assemblyDrawing','designMode','customMode'])$(id).disabled=true;
+    if(custom&&sharedStudio==='electronics'){$('customMode').disabled=false;updateStudioChrome();$('renderMode').textContent='Schematic topology'}
+    else{$('renderMode').textContent='2D projected fallback';$('sceneNote').textContent='Projected fallback · no orbit controls. The behavioral simulation and trace export still work.';render(Number($('seek').value));}
+  }
+}
+// Give the browser a paint opportunity before GPU work can block its main thread.
+requestAnimationFrame(()=>setTimeout(initializeRenderer,0));

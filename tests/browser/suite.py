@@ -1,6 +1,7 @@
 """Exercise the shared studio navigation, appearance, persistent inspector and real experiments."""
 import argparse
 import json
+import re
 from playwright.sync_api import expect, sync_playwright
 from blink_bench import REPO, static_server
 
@@ -11,6 +12,9 @@ def main():
     parser.add_argument('--executable')
     args = parser.parse_args()
     options = {'executable_path': args.executable} if args.executable else {}
+    if args.browser == 'chromium':
+        # Same real software WebGL renderer as the dedicated robotics regression.
+        options['args'] = ['--enable-unsafe-swiftshader','--use-angle=swiftshader']
     with static_server() as url, sync_playwright() as runtime:
         browser = getattr(runtime, args.browser).launch(**options)
         page = browser.new_page(viewport={'width':1360,'height':920}, accept_downloads=True)
@@ -36,10 +40,21 @@ def main():
         expect(page.locator('body')).to_have_attribute('data-inspector-side','left')
         page.locator('#suiteTheme').click()
         expect(page.locator('html')).to_have_attribute('data-theme','dark')
-        page.locator('#studioNav a[href="robotics/"]').click()
+        # Delay the optional WebGL module deliberately: appearance and the real
+        # behavioral model must already be usable (no race with GPU startup).
+        renderer_routes = []
+        page.route('**/robotics/webgl-view.mjs', lambda route: renderer_routes.append(route))
+        with page.expect_request('**/robotics/webgl-view.mjs'):
+            page.locator('#studioNav a[href="robotics/"]').click()
         expect(page.locator('html')).to_have_attribute('data-theme','dark')
         expect(page.locator('body')).to_have_attribute('data-inspector-side','left')
         expect(page.locator('#readout')).to_contain_text('5.82 V')
+        expect(page.locator('#scene')).to_have_attribute('data-renderer','loading')
+        expect(page.locator('#designMode')).to_be_disabled()
+        assert len(renderer_routes)==1
+        renderer_routes[0].continue_()
+        page.unroute('**/robotics/webgl-view.mjs')
+        expect(page.locator('#scene')).to_have_attribute('data-renderer',re.compile('^(webgl|fallback)$'),timeout=20000)
         page.locator('#suiteTheme').click()
         page.locator('#suitePanel').click()
         expect(page.locator('body')).to_have_attribute('data-inspector-side','right')

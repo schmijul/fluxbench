@@ -54,9 +54,20 @@ def main():
         # Open the same project in another tab, mutate the graph, and verify
         # that the live 3D view receives the same links without another save.
         peer=context.new_page()
-        peer.goto(url+'robotics/?studio=electronics')
+        # The editable Electronics topology is available before WebGL. A
+        # pending terminal choice must survive the optional renderer startup.
+        held=[]
+        peer.route('**/robotics/webgl-view.mjs',lambda route:held.append(route))
+        with peer.expect_request('**/robotics/webgl-view.mjs'):
+            peer.goto(url+'robotics/?studio=electronics')
         expect(peer.locator('[data-link]')).to_have_count(1)
         peer.locator('[data-port="p1/-"]').click()
+        expect(peer.locator('#schematicStatus')).to_contain_text('First terminal: p1/-')
+        assert len(held)==1
+        held[0].continue_()
+        peer.unroute('**/robotics/webgl-view.mjs')
+        expect(peer.locator('#sharedStudio')).to_be_enabled()
+        expect(peer.locator('#schematicStatus')).to_contain_text('First terminal: p1/-')
         peer.locator('[data-port="p2/GND"]').click()
         expect(peer.locator('[data-link]')).to_have_count(2)
         expect(editor.locator('#scene')).to_have_attribute('data-wire-count','2')
