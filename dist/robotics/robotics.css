@@ -17,3 +17,5 @@
 #sharedStudio[hidden],#sharedNote[hidden]{display:none}
 
 #openWorkbench{display:inline-flex;align-items:center;text-decoration:none}#openWorkbench[hidden]{display:none}
+
+#drawingImage[hidden],#drawingSave[hidden]{display:none}

@@ -6,6 +6,17 @@ from playwright.sync_api import expect, sync_playwright
 from blink_bench import static_server
 
 
+def create_drawing(page):
+    page.locator('#assemblyDrawing').evaluate('button=>button.addEventListener("click",()=>{window.drawingPending = document.querySelector("#drawingDialog").dataset.state==="pending" && document.querySelector("#drawingSave").hidden},{once:true})')
+    page.locator('#assemblyDrawing').click()
+    assert page.evaluate('window.drawingPending'), 'drawing must show pending and disable save before rendering'
+    dialog=page.locator('#drawingDialog')
+    expect(dialog).to_be_visible()
+    expect(dialog).to_have_attribute('data-state','ready',timeout=30000)
+    expect(page.locator('#drawingSave')).to_be_visible()
+    assert page.locator('#drawingImage').evaluate('(img)=>img.naturalWidth===2046 && img.naturalHeight===656')
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--executable')
@@ -43,9 +54,7 @@ def main():
         page.locator('#partPicker').select_option('robot')
         page.locator('#fault').select_option('none')
         before_drawing=page.locator('#readout').inner_text()
-        page.locator('#assemblyDrawing').click()
-        expect(page.locator('#drawingDialog')).to_be_visible(timeout=20000)
-        assert page.locator('#drawingImage').evaluate('(img)=>img.naturalWidth===2046 && img.naturalHeight===656')
+        create_drawing(page)
         stock_drawing=page.locator('#drawingImage').get_attribute('src')
         # The real PNG output is generated locally by the WebGL renderer.
         with page.expect_download() as downloaded:
@@ -53,6 +62,22 @@ def main():
         assert downloaded.value.suggested_filename=='fluxbench-assembly-drawing.png'
         page.locator('#drawingClose').click()
         expect(page.locator('#drawingDialog')).not_to_be_visible()
+        # Hold the first export paint and close the actual dialog while pending.
+        # A cancelled export cannot expose the preceding PNG or keep the button busy.
+        page.evaluate('''() => {window.realDrawingRAF=window.requestAnimationFrame;
+            window.requestAnimationFrame=cb=>{if(document.querySelector('#drawingDialog').dataset.state==='pending'){
+                window.heldDrawingRAF=cb;return 0;}return window.realDrawingRAF(cb);};}''')
+        page.locator('#assemblyDrawing').click()
+        expect(page.locator('#drawingDialog')).to_have_attribute('data-state','pending')
+        expect(page.locator('#drawingSave')).to_be_hidden()
+        assert page.locator('#drawingImage').get_attribute('src') is None
+        page.locator('#drawingClose').click()
+        page.evaluate('''() => {const held=window.heldDrawingRAF;window.requestAnimationFrame=window.realDrawingRAF;
+            window.requestAnimationFrame(held);}''')
+        expect(page.locator('#assemblyDrawing')).to_be_enabled()
+        create_drawing(page)
+        assert page.locator('#drawingImage').get_attribute('src')==stock_drawing
+        page.locator('#drawingClose').click()
         assert page.locator('#readout').inner_text()==before_drawing
         expect(canvas).to_have_attribute('data-renderer','webgl')
         original=canvas.screenshot()
@@ -83,7 +108,7 @@ def main():
         expect(page.locator('#telemetry')).not_to_be_visible()
         page.locator('#camera').select_option('top')
         page.locator('#partPicker').select_option('battery')
-        page.locator('#assemblyDrawing').click()
+        create_drawing(page)
         initial_length=float(page.locator('#drawingEnvelope').get_attribute('data-length'))
         original_drawing=page.locator('#drawingImage').get_attribute('src')
         page.locator('#drawingClose').click()
@@ -94,7 +119,7 @@ def main():
         assert drag_x < -10 and drag_z > 5 and drag_x%5==drag_z%5==0,(drag_x,drag_z)
         page.locator('#layoutX').fill('-75');page.locator('#layoutY').fill('10');page.locator('#layoutZ').fill('0');page.locator('#layoutYaw').fill('45')
         page.locator('#applyPose').click()
-        page.locator('#assemblyDrawing').click()
+        create_drawing(page)
         assert float(page.locator('#drawingEnvelope').get_attribute('data-length'))>initial_length+50
         assert page.locator('#drawingImage').get_attribute('src')!=original_drawing
         page.locator('#drawingClose').click()
@@ -106,7 +131,7 @@ def main():
         expect(page.locator('#play')).to_be_visible()
         assert page.locator('#readout').inner_text()==before_design
         assert canvas.get_attribute('data-left-ticks')==before_ticks
-        page.locator('#assemblyDrawing').click()
+        create_drawing(page)
         assert page.locator('#drawingImage').get_attribute('src')==stock_drawing
         page.locator('#drawingClose').click()
         # Reload persists the design only. JSON import validates before changing it.
@@ -150,7 +175,7 @@ def main():
         expect(canvas).to_have_attribute('data-project-count','2')
         page.locator('#layoutX').fill('-150');page.locator('#layoutZ').fill('0');page.locator('#layoutYaw').fill('45')
         page.locator('#applyPose').click()
-        page.locator('#assemblyDrawing').click()
+        create_drawing(page)
         length=float(page.locator('#drawingEnvelope').get_attribute('data-length'))
         assert length>150,length
         project_drawing=page.locator('#drawingImage').get_attribute('src')
@@ -172,7 +197,7 @@ def main():
         expect(canvas).to_have_attribute('data-project-count','2')
         page.locator('#customMode').click()
         expect(canvas).to_have_attribute('data-custom-mode','false')
-        page.locator('#assemblyDrawing').click()
+        create_drawing(page)
         assert page.locator('#drawingImage').get_attribute('src')==stock_drawing
         page.locator('#drawingClose').click()
         page.reload();expect(canvas).to_have_attribute('data-design-mode','false')
@@ -246,7 +271,7 @@ def main():
         page.locator('#removeComponent').click()
         expect(canvas).to_have_attribute('data-wire-count','0')
         page.locator('#customMode').click()
-        page.locator('#assemblyDrawing').click()
+        create_drawing(page)
         assert page.locator('#drawingImage').get_attribute('src')==stock_drawing
         page.locator('#drawingClose').click()
         page.locator('#customMode').click()
@@ -290,7 +315,7 @@ def main():
             page.mouse.move(bounds['x']+bounds['width']/2,bounds['y']+bounds['height']/2)
             page.mouse.wheel(0,-1000)
             page.screenshot(path=args.proof_directory/'02-composed-design.png')
-            page.locator('#assemblyDrawing').click()
+            create_drawing(page)
             with page.expect_download() as downloaded: page.locator('#drawingSave').click()
             downloaded.value.save_as(args.proof_directory/'03-custom-drawing.png')
             page.locator('#drawingClose').click()

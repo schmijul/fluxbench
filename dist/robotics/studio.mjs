@@ -11,7 +11,7 @@ let run, isReplay = false, playing = false, started, animation = 0, adc = [];
 let spatialView,selectedPart='robot',design=false,custom=false,layout=emptyLayout(),project=emptyProject(),wires=[];
 let observedProject=null;
 try{layout=loadSavedLayout(window.localStorage);observedProject=window.localStorage.getItem(projectStorageKey);if(observedProject!==null)({parts:project,wires}=parseConnectedProject(observedProject))}catch{}
-let schematic=false,pendingTerminal=null;
+let schematic=false,pendingTerminal=null,drawingBusy=false;
 // Mount lightweight appearance and controls before downloading or initializing the GPU renderer.
 mountSuite({themeButton:$('suiteTheme'),sideButton:$('suitePanel'),onTheme:()=>render(Number($('seek').value))});
 for(const id of ['resetCamera','renderStyle','assemblyDrawing','designMode','customMode'])$(id).disabled=true;
@@ -100,7 +100,7 @@ function refreshSchematic(){
   },onWire:selectWire});
 }
 function selectWire(index){pendingTerminal=null;refreshSchematic();$('robotInspector').hidden=false;$('showInspector').setAttribute('aria-pressed','true');$('connectionEditor').open=true;$('wirePicker').value=String(index);$('schematicStatus').textContent='Link selected. Use Remove wire in Connections to delete it.';}
-function setSchematic(enabled){schematic=custom&&enabled;pendingTerminal=null;$('schematicToggle').hidden=!custom||sharedStudio==='electronics';$('schematicToggle').setAttribute('aria-pressed',String(schematic));$('schematicToggle').textContent=schematic?'3D view':'Schematic view';$('scene').hidden=schematic;$('schematicPane').hidden=!schematic;for(const id of ['camera','renderStyle'])$(id).parentElement.hidden=schematic;$('resetCamera').hidden=schematic;$('assemblyDrawing').disabled=schematic||!spatialView||(custom&&!project.length);$('renderMode').textContent=schematic?'Schematic topology':spatialView?'3D · WebGL':'2D projected fallback';if(custom)$('sceneNote').textContent=schematic?'Design only · Select components or link two unused terminals. Crossings are not junctions. No electrical validation.':'Design only · Drag a movable component to relocate it on the X/Z plane. Drag empty space to orbit. No simulation or wiring validation.';if(schematic){$('schematicStatus').textContent='Crossings are not junctions. Match N labels. Topology only.';refreshSchematic()}else if(run)render(Number($('seek').value));}
+function setSchematic(enabled){schematic=custom&&enabled;pendingTerminal=null;$('schematicToggle').hidden=!custom||sharedStudio==='electronics';$('schematicToggle').setAttribute('aria-pressed',String(schematic));$('schematicToggle').textContent=schematic?'3D view':'Schematic view';$('scene').hidden=schematic;$('schematicPane').hidden=!schematic;for(const id of ['camera','renderStyle'])$(id).parentElement.hidden=schematic;$('resetCamera').hidden=schematic;$('assemblyDrawing').disabled=drawingBusy||schematic||!spatialView||(custom&&!project.length);$('renderMode').textContent=schematic?'Schematic topology':spatialView?'3D · WebGL':'2D projected fallback';if(custom)$('sceneNote').textContent=schematic?'Design only · Select components or link two unused terminals. Crossings are not junctions. No electrical validation.':'Design only · Drag a movable component to relocate it on the X/Z plane. Drag empty space to orbit. No simulation or wiring validation.';if(schematic){$('schematicStatus').textContent='Crossings are not junctions. Match N labels. Topology only.';refreshSchematic()}else if(run)render(Number($('seek').value));}
 $('schematicToggle').addEventListener('click',()=>setSchematic(!schematic));
 $('cancelTerminal').addEventListener('click',()=>{pendingTerminal=null;$('schematicStatus').textContent='Terminal selection cancelled.';refreshSchematic()});
 function readEndpoint(id){const [part,port]=$(id).value.split('/');return {part,port}}
@@ -113,7 +113,7 @@ function populateParts(){
   if(!entries.some(([id])=>id===selectedPart))selectedPart='robot';$('partPicker').value=selectedPart;
   if(!custom)$('partPicker').querySelector('[value="harness"]').disabled=design;
   $('projectCount').textContent=project.length?project.length+' / '+maxParts+' components':'Empty workbench. Choose a component to get started.';
-  $('addComponent').disabled=project.length>=maxParts;$('assemblyDrawing').disabled=schematic||!spatialView||(custom&&!project.length);
+  $('addComponent').disabled=project.length>=maxParts;$('assemblyDrawing').disabled=drawingBusy||schematic||!spatialView||(custom&&!project.length);
   $('resetLayout').disabled=custom&&!project.length;populateConnections();
 }
 for(const [id,title] of Object.entries(catalog)){const option=document.createElement('option');option.value=id;option.textContent=title;$('catalogPicker').append(option)}
@@ -257,10 +257,20 @@ $('saveLayout').addEventListener('click',()=>{if(!design)return;const url=URL.cr
 let layoutGeneration=0;
 $('openLayout').addEventListener('change',async()=>{const file=$('openLayout').files[0],gen=++layoutGeneration,customAtOpen=custom;if(!design||!file)return;try{if(file.size>50000)throw Error('Layout is too large.');const source=await file.text();const next=customAtOpen?parseConnectedProject(source):parseLayout(source);if(!design||gen!==layoutGeneration)return;if(custom){project=next.parts;wires=next.wires;applyLayout();selectNew('robot')}else{layout=next;applyLayout()}}catch(error){if(design&&gen===layoutGeneration)$('layoutStatus').textContent=error.message}finally{$('openLayout').value=''}});
 
-$('assemblyDrawing').addEventListener('click',()=>{
-  if(!spatialView)return;
-  try{const {dataUrl,mm}=spatialView.drawing();$('drawingEnvelope').textContent=`${mm.length.toFixed(1)} × ${mm.width.toFixed(1)} × ${mm.height.toFixed(1)} mm (L × W × H)`;$('drawingEnvelope').dataset.length=String(mm.length);$('drawingImage').src=dataUrl;$('drawingSave').href=dataUrl;$('drawingStatus').textContent='';$('drawingDialog').showModal();}
-  catch(error){$('drawingStatus').textContent='Drawing unavailable: '+error.message;}
+$('assemblyDrawing').addEventListener('click',async()=>{
+  if(!spatialView||drawingBusy)return;
+  const dialog=$('drawingDialog'),image=$('drawingImage'),save=$('drawingSave'),envelope=$('drawingEnvelope');
+  drawingBusy=true;$('assemblyDrawing').disabled=true;
+  dialog.dataset.state='pending';envelope.textContent='Rendering three orthographic views…';delete envelope.dataset.length;
+  image.hidden=true;image.removeAttribute('src');save.hidden=true;save.removeAttribute('href');$('drawingStatus').textContent='';dialog.showModal();
+  try{
+    const result=await spatialView.drawing({cancelled:()=>!dialog.open});
+    if(!result||!dialog.open)return;
+    const {dataUrl,mm}=result;image.src=dataUrl;await image.decode();if(!dialog.open)return;
+    envelope.textContent=`${mm.length.toFixed(1)} × ${mm.width.toFixed(1)} × ${mm.height.toFixed(1)} mm (L × W × H)`;envelope.dataset.length=String(mm.length);
+    image.hidden=false;save.href=dataUrl;save.hidden=false;dialog.dataset.state='ready';
+  }catch(error){if(dialog.open){envelope.textContent='Drawing unavailable: '+error.message;dialog.dataset.state='error';}}
+  finally{drawingBusy=false;$('assemblyDrawing').disabled=schematic||!spatialView||(custom&&!project.length);}
 });
 $('drawingClose').addEventListener('click',()=>$('drawingDialog').close());
 

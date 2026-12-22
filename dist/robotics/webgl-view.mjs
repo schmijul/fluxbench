@@ -1,6 +1,6 @@
 import {THREE as T,OrbitControls,RoomEnvironment} from './vendor/three-robotics.mjs';
 import {createRobotMesh,applyMaterialStyle} from './mesh-robot.mjs';
-import {createAssemblyDrawing} from './assembly-drawing.mjs';
+import {createAssemblyDrawing,createDrawingContext} from './assembly-drawing.mjs';
 import {movableParts,emptyLayout,clampPose} from './assembly-layout.mjs';
 import {catalog} from './component-project.mjs';
 import {terminals} from './connectivity.mjs';
@@ -153,5 +153,6 @@ export function createWebGLView(canvas,{onSelect=()=>{},onLayout=()=>{},onProjec
     lastPosition.copy(position);hasFrame=true;draw();
     canvas.dataset.renderer='webgl';canvas.dataset.designMode=String(design);canvas.dataset.leftTicks=design?'':String(frame.leftTicks);canvas.dataset.rightTicks=design?'':String(frame.rightTicks);
   }
-  return {render,selectPart,setLayout,setDesign,setCustom,setProject,cancelDrag,drawing(){return createAssemblyDrawing(activeRoot(),{design,custom})},reset(){if(lastFrame){position.set(design?0:lastFrame.x,0,design?0:lastFrame.y);setCamera(view,position);draw()}},dispose(){canvas.removeEventListener('pointerdown',onDown,true);canvas.removeEventListener('pointerup',onUp,true);canvas.removeEventListener('pointermove',onMove,true);canvas.removeEventListener('pointercancel',onCancel,true);controls.dispose();for(const lines of highlighted){lines.parent?.remove(lines);lines.geometry.dispose()}highlightMaterial.dispose();environment?.dispose();lightGrid.dispose();darkGrid.dispose();renderer.dispose()}};
+  let drawingContext;
+  return {render,selectPart,setLayout,setDesign,setCustom,setProject,cancelDrag,drawing({cancelled}={}){return createAssemblyDrawing(activeRoot(),{design,custom,cancelled,context:()=>drawingContext??=createDrawingContext()})},reset(){if(lastFrame){position.set(design?0:lastFrame.x,0,design?0:lastFrame.y);setCamera(view,position);draw()}},dispose(){drawingContext?.dispose();canvas.removeEventListener('pointerdown',onDown,true);canvas.removeEventListener('pointerup',onUp,true);canvas.removeEventListener('pointermove',onMove,true);canvas.removeEventListener('pointercancel',onCancel,true);controls.dispose();for(const lines of highlighted){lines.parent?.remove(lines);lines.geometry.dispose()}highlightMaterial.dispose();environment?.dispose();lightGrid.dispose();darkGrid.dispose();renderer.dispose()}};
 }

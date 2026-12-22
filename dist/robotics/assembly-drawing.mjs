@@ -23,27 +23,39 @@ function dimension(ctx,x0,y0,x1,y1,label,vertical=false){
 }
 function guide(ctx,x0,y0,x1,y1){ctx.strokeStyle='#a2abb4';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(x1,y1);ctx.stroke()}
 
-// A depth-tested orthographic rendering of the currently displayed assembly.
-// This is an illustrative reference drawing; no hidden-line/tolerance or fabrication guarantee.
-export function createAssemblyDrawing(source,{design=false,custom=false}={}) {
-  const assembly=source.clone(true);assembly.position.set(0,0,0);assembly.quaternion.identity();assembly.scale.set(1,1,1);
-  const omit=[];assembly.traverse(o=>{if(!o.visible||o.isLineSegments||(o.isMesh&&o.material?.transparent&&o.material?.depthWrite===false))omit.push(o)});for(const o of omit)o.removeFromParent();
-  const {size,center,mm}=measureAssembly(assembly),views=drawingViews(size);
-  const fill=new T.MeshStandardMaterial({color:0xf9fafb,metalness:0,roughness:.9});
-  const edge=new T.LineBasicMaterial({color:0x34404b});const edgeGeometries=[];
-  const meshes=[];assembly.traverse(o=>{if(o.isMesh)meshes.push(o)});
-  for(const mesh of meshes){mesh.material=fill;if(!mesh.isInstancedMesh){const geometry=new T.EdgesGeometry(mesh.geometry,28);edgeGeometries.push(geometry);mesh.add(new T.LineSegments(geometry,edge))}}
-  const scene=new T.Scene();scene.background=new T.Color(0xffffff);scene.add(assembly,new T.HemisphereLight(0xffffff,0xadb4bd,1.9));
-  const light=new T.DirectionalLight(0xffffff,2.1);light.position.set(2,3,4);scene.add(light);
-  const tileW=650,tileH=460,columns=3,margin=32,gap=16,header=110,footer=86;
-  const sheet=document.createElement('canvas');sheet.width=margin*2+columns*tileW+(columns-1)*gap;sheet.height=header+tileH+footer;
-  const ctx=sheet.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,sheet.width,sheet.height);
-  ctx.fillStyle='#16232d';ctx.font='700 36px system-ui';ctx.fillText('FLUXBENCH  /  ROBOTICS',margin,50);ctx.font='19px system-ui';ctx.fillStyle='#4b5964';ctx.fillText(custom?'Custom project • visual geometry only • dimensions in mm':design?'Design layout • no harness or validated fit • dimensions in mm':'Line follower • orthographic assembly reference • dimensions in mm',margin,82);
-  const pixelsPerMetre=Math.min((tileW-150)/Math.max(...views.map(v=>v.w)),(tileH-125)/Math.max(...views.map(v=>v.h)));
+const tileW=650,tileH=460;
+// One offscreen renderer per studio. Retain the compiled drawing shaders instead
+// of creating and force-losing a WebGL context for every export.
+export function createDrawingContext(){
   const renderer=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});renderer.setSize(tileW,tileH,false);renderer.setPixelRatio(1);renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.toneMapping=T.NoToneMapping;
+  const fill=new T.MeshStandardMaterial({color:0xf9fafb,metalness:0,roughness:.9});
+  const edge=new T.LineBasicMaterial({color:0x34404b});
+  return {renderer,fill,edge,dispose(){renderer.dispose();renderer.forceContextLoss();fill.dispose();edge.dispose();}};
+}
+const nextPaint=()=>new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
+// A depth-tested orthographic rendering of the currently displayed assembly.
+// This is an illustrative reference drawing; no hidden-line/tolerance or fabrication guarantee.
+export async function createAssemblyDrawing(source,{design=false,custom=false,context,cancelled=()=>false}={}) {
+  const assembly=source.clone(true);assembly.position.set(0,0,0);assembly.quaternion.identity();assembly.scale.set(1,1,1);
+  const omit=[];assembly.traverse(o=>{if(!o.visible||o.isLineSegments||(o.isMesh&&o.material?.transparent&&o.material?.depthWrite===false))omit.push(o)});for(const o of omit)o.removeFromParent();
+  // Snapshot before yielding, so live playback/other-tab edits cannot change the drawing's pose.
+  await nextPaint();if(cancelled())return null;
+  const owned=!context;context=typeof context==='function'?context():context??createDrawingContext();
+  const {renderer,fill,edge}=context;const edgeGeometries=new Map();
   try {
+    const {size,center,mm}=measureAssembly(assembly),views=drawingViews(size);
+    const meshes=[];assembly.traverse(o=>{if(o.isMesh)meshes.push(o)});
+    for(const mesh of meshes){mesh.material=fill;if(!mesh.isInstancedMesh){let geometry=edgeGeometries.get(mesh.geometry);if(!geometry){geometry=new T.EdgesGeometry(mesh.geometry,28);edgeGeometries.set(mesh.geometry,geometry)}mesh.add(new T.LineSegments(geometry,edge))}}
+    const scene=new T.Scene();scene.background=new T.Color(0xffffff);scene.add(assembly,new T.HemisphereLight(0xffffff,0xadb4bd,1.9));
+    const light=new T.DirectionalLight(0xffffff,2.1);light.position.set(2,3,4);scene.add(light);
+    const columns=3,margin=32,gap=16,header=110,footer=86;
+    const sheet=document.createElement('canvas');sheet.width=margin*2+columns*tileW+(columns-1)*gap;sheet.height=header+tileH+footer;
+    const ctx=sheet.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,sheet.width,sheet.height);
+    ctx.fillStyle='#16232d';ctx.font='700 36px system-ui';ctx.fillText('FLUXBENCH  /  ROBOTICS',margin,50);ctx.font='19px system-ui';ctx.fillStyle='#4b5964';ctx.fillText(custom?'Custom project • visual geometry only • dimensions in mm':design?'Design layout • no harness or validated fit • dimensions in mm':'Line follower • orthographic assembly reference • dimensions in mm',margin,82);
+    const pixelsPerMetre=Math.min((tileW-150)/Math.max(...views.map(v=>v.w)),(tileH-125)/Math.max(...views.map(v=>v.h)));
     for(const [index,view] of views.entries()){
+      await nextPaint();if(cancelled())return null;
       const x=margin+index*(tileW+gap),y=header;
       const fw=tileW/pixelsPerMetre,fh=tileH/pixelsPerMetre;const camera=new T.OrthographicCamera(-fw/2,fw/2,fh/2,-fh/2,.01,10);
       camera.up.set(...view.up);camera.position.copy(center).add(new T.Vector3(...view.direction));camera.lookAt(center);renderer.render(scene,camera);
@@ -57,5 +69,5 @@ export function createAssemblyDrawing(source,{design=false,custom=false}={}) {
     ctx.textAlign='left';ctx.font='600 18px system-ui';ctx.fillStyle='#1b2832';ctx.fillText(`Model envelope: ${mm.length.toFixed(1)} × ${mm.width.toFixed(1)} × ${mm.height.toFixed(1)} mm (L × W × H)`,margin,header+tileH+32);
     ctx.font='16px system-ui';ctx.fillStyle='#5e6a74';ctx.fillText('Same display scale across views • geometry is illustrative, not a manufacturing or tolerance drawing.',margin,header+tileH+60);
     return {dataUrl:sheet.toDataURL('image/png'),mm};
-  } finally {renderer.dispose();renderer.forceContextLoss();fill.dispose();edge.dispose();for(const geometry of edgeGeometries)geometry.dispose()}
+  } finally {renderer.renderLists.dispose();for(const geometry of edgeGeometries.values())geometry.dispose();if(owned)context.dispose()}
 }
