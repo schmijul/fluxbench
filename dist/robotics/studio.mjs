@@ -2,11 +2,14 @@ import {runScenario,stepUs} from './model.mjs';
 import {drawScene} from './view.mjs';
 import {mountSuite} from '../suite/shell.mjs';
 import {createWebGLView} from './webgl-view.mjs';
+import {partNames,inspectPart} from './part-inspector.mjs';
 const $ = id => document.getElementById(id);
 let run, isReplay = false, playing = false, started, animation = 0, adc = [];
-let spatialView;
-try { spatialView=createWebGLView($('scene')); $('renderMode').textContent='3D · WebGL'; }
-catch { const old=$('scene'),replacement=old.cloneNode(false);old.replaceWith(replacement);replacement.dataset.renderer='fallback';$('renderMode').textContent='2D projected fallback'; $('resetCamera').disabled=true; $('sceneNote').textContent='Projected fallback · no orbit controls. The behavioral simulation and trace export still work.'; }
+let spatialView,selectedPart='robot';
+for(const [id,title] of Object.entries(partNames)) {const option=document.createElement('option');option.value=id;option.textContent=title;$('partPicker').append(option)}
+function showSelection(id){selectedPart=id;$('partPicker').value=id;if(run)renderInspector(run.frames[Number($('seek').value)])}
+try { spatialView=createWebGLView($('scene'),{onSelect:showSelection}); $('renderMode').textContent='3D · WebGL'; }
+catch { const old=$('scene'),replacement=old.cloneNode(false);old.replaceWith(replacement);replacement.dataset.renderer='fallback';$('renderMode').textContent='2D projected fallback'; $('resetCamera').disabled=true; $('renderStyle').disabled=true; $('sceneNote').textContent='Projected fallback · no orbit controls. The behavioral simulation and trace export still work.'; }
 function latestAt(rows, timeUs) {
   let lo = 0, hi = rows.length;
   while (lo < hi) {
@@ -16,13 +19,18 @@ function latestAt(rows, timeUs) {
   }
   return lo ? rows[lo - 1].value : '—';
 }
+function renderInspector(frame){
+  const {title,rows,note}=inspectPart(selectedPart,frame,{fault:run.fault??$('fault').value,replay:isReplay});
+  $('partTitle').textContent=title;$('partNote').textContent=note;$('partNote').hidden=!note;
+  $('telemetry').replaceChildren(...rows.map(([label,value])=>{const row=document.createElement('div'),name=document.createElement('span'),reading=document.createElement('strong');name.textContent=label;reading.textContent=value;row.append(name,reading);return row}));
+}
 function render(index) {
   const frame = run.frames[index];
   $('seek').value = index;
-  const viewOptions={fault:run.fault ?? $('fault').value,camera:$('camera').value,theme:document.documentElement.dataset.theme};
+  const viewOptions={fault:run.fault ?? $('fault').value,camera:$('camera').value,theme:document.documentElement.dataset.theme,style:$('renderStyle').value};
   if(spatialView)spatialView.render(frame,viewOptions);else drawScene($('scene'),frame,viewOptions);
   $('timeValue').textContent = `${(frame.timeUs/1e6).toFixed(2)} s`;
-  $('telemetry').replaceChildren(...[['Battery',frame.voltage.toFixed(2)+' V'],['Motor L / R',frame.leftCurrent.toFixed(2)+' / '+frame.rightCurrent.toFixed(2)+' A'],['Encoder L / R',frame.leftTicks+' / '+frame.rightTicks+' ticks'],['Sensor L / R',frame.leftSensor.toFixed(2)+' / '+frame.rightSensor.toFixed(2)],['PWM L / R',Math.round(frame.leftDuty*100)+' / '+Math.round(frame.rightDuty*100)+' %']].map(([label,value])=>{const row=document.createElement('div'),name=document.createElement('span'),reading=document.createElement('strong');name.textContent=label;reading.textContent=value;row.append(name,reading);return row}));
+  renderInspector(frame);
   $('readout').textContent = [
     `${(frame.timeUs/1e6).toFixed(2)} s · Supply ${frame.voltage.toFixed(2)} V · lateral offset ${(frame.y*100).toFixed(1)} cm`,
     `Left / right: ${frame.leftCurrent.toFixed(2)} / ${frame.rightCurrent.toFixed(2)} A · ${frame.leftTicks} / ${frame.rightTicks} encoder ticks`,
@@ -97,6 +105,8 @@ new ResizeObserver(() => render(Number($('seek').value))).observe($('scene'));
 reset();
 
 $('camera').addEventListener('change',()=>render(Number($('seek').value)));
+$('renderStyle').addEventListener('change',()=>render(Number($('seek').value)));
+$('partPicker').addEventListener('change',()=>{showSelection($('partPicker').value);spatialView?.selectPart(selectedPart,{notify:false})});
 $('resetCamera').addEventListener('click',()=>spatialView?.reset());
 $('showInspector').addEventListener('click',()=>{$('robotInspector').hidden=!$('robotInspector').hidden;$('showInspector').setAttribute('aria-pressed',String(!$('robotInspector').hidden))});
 mountSuite({themeButton:$('suiteTheme'),sideButton:$('suitePanel'),onTheme:()=>render(Number($('seek').value))});

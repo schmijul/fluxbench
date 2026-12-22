@@ -1,0 +1,9 @@
+export const partNames=Object.freeze({robot:'Robot',chassis:'Chassis','motor-left':'Left motor and wheel','motor-right':'Right motor and wheel',controller:'Arduino controller',driver:'Motor driver',battery:'Battery pack',sensor:'Optical line sensor',harness:'Cable harness'});
+const v=(x,d=2)=>Number(x).toFixed(d);
+export function inspectPart(id,f,{fault='none',replay=false}={}){
+  const all=[['Battery',v(f.voltage)+' V'],['Motor L / R',v(f.leftCurrent)+' / '+v(f.rightCurrent)+' A'],['Encoder L / R',f.leftTicks+' / '+f.rightTicks+' ticks'],['Sensor L / R',v(f.leftSensor)+' / '+v(f.rightSensor)],['PWM L / R',Math.round(f.leftDuty*100)+' / '+Math.round(f.rightDuty*100)+' %']];
+  const motor=side=>[['Current',v(f[side+'Current'])+' A'],['PWM duty',Math.round(f[side+'Duty']*100)+' %'],['Encoder',f[side+'Ticks']+' ticks'],['Wheel radius','32 mm (model)']];
+  const rows={robot:all,chassis:[['X',v(f.x,3)+' m'],['Lateral offset',v(f.y*100,1)+' cm'],['Heading',v(f.heading*180/Math.PI,1)+'°'],['Track width','130 mm (model)']],
+    'motor-left':motor('left'),'motor-right':motor('right'),controller:[['Control source',replay?'Compiled replay':'Behavioral'],...all.slice(3)],driver:all.filter((_,i)=>i===1||i===4),battery:[['Terminal voltage',v(f.voltage)+' V'],['Scenario',fault==='weak-battery'?'Weak battery':'Nominal battery']],sensor:[['Left reflection',v(f.leftSensor)],['Right reflection',v(f.rightSensor)],['Left connection',fault==='left-sensor-open'?'Disconnected':'Connected']],harness:[['Routing','Illustrative only'],['Electrical harness','Not solved']]};
+  return {title:partNames[id]||partNames.robot,rows:rows[id]||rows.robot,note:id==='harness'?'Visual cables are not a validated wiring plan.':id==='controller'&&!replay?'Illustrative Uno mesh; this mode uses a behavioral controller.':''};
+}

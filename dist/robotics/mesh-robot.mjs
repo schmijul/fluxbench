@@ -10,8 +10,24 @@ const colors = {
   green:[0x328354,.08,.5], red:[0xc82f37,.05,.4], wireBlack:[0x292f34,.02,.56],
   lens:[0x111d2b,.3,.2], white:[0xe8ecef,.1,.48], yellow:[0xd6ac38,.25,.5],
 };
-function material([color,metalness,roughness]){return new T.MeshStandardMaterial({color,metalness,roughness})}
+function material([color,metalness,roughness]){return new T.MeshPhysicalMaterial({color,metalness,roughness,clearcoat:metalness>.6?.12:.08,clearcoatRoughness:.36,anisotropy:metalness>.6?.36:0})}
 const mats=Object.fromEntries(Object.entries(colors).map(([k,v])=>[k,material(v)]));
+let surfaceTextures;
+function makeTexture(kind){
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=256;const ctx=canvas.getContext('2d');const pixels=ctx.createImageData(256,256);let state=91721;
+  const random=()=>{state=(1664525*state+1013904223)>>>0;return state/4294967296};
+  for(let y=0;y<256;y++){const stripe=kind==='metal'?(random()-.5)*35:0;for(let x=0;x<256;x++){const i=4*(y*256+x),grain=(random()-.5)*(kind==='metal'?15:30),v=Math.max(0,Math.min(255,135+stripe+grain));pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=v;pixels.data[i+3]=255;}}
+  ctx.putImageData(pixels,0,0);const t=new T.CanvasTexture(canvas);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(3,3);return t;
+}
+export function applyMaterialStyle(style){
+  if(!surfaceTextures)surfaceTextures={metal:makeTexture('metal'),rubber:makeTexture('rubber')};
+  for(const [name,mat] of Object.entries(mats)){
+    const realistic=style==='material', metallic=colors[name][1]>.6, rough=colors[name][2];
+    mat.metalness=realistic?colors[name][1]:Math.min(.16,colors[name][1]);mat.roughness=realistic?rough:.82;mat.clearcoat=realistic?.18:0;mat.anisotropy=realistic&&metallic?.45:0;
+    mat.roughnessMap=realistic&&(metallic||name==='rubber'||name==='tread')?(metallic?surfaceTextures.metal:surfaceTextures.rubber):null;
+    mat.bumpMap=realistic&&(name==='aluminum'||name==='rubber')?(name==='aluminum'?surfaceTextures.metal:surfaceTextures.rubber):null;mat.bumpScale=name==='aluminum'?.00005:.00012;mat.needsUpdate=true;
+  }
+}
 function mesh(parent,geometry,mat,x=0,y=0,z=0){const m=new T.Mesh(geometry,typeof mat==='string'?mats[mat]:mat);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m}
 function box(parent,w,h,d,mat,x=0,y=0,z=0){return mesh(parent,new T.BoxGeometry(w,h,d),mat,x,y,z)}
 function cylinder(parent,r,h,mat,x=0,y=0,z=0,n=24,r2=r){return mesh(parent,new T.CylinderGeometry(r2,r,h,n),mat,x,y,z)}
@@ -36,16 +52,17 @@ function makeWheel(side){const g=new T.Group();const tireProfile=[new T.Vector2(
   for(let i=0;i<6;i++){const a=i*Math.PI/3;const groove=box(g,.010,.0025,.0008,'black',.012*Math.cos(a),.012*Math.sin(a),side*.0105);groove.rotation.z=a;cylinder(g,.0013,.0012,'steel',.017*Math.cos(a),.017*Math.sin(a),side*.0108,12).rotation.x=Math.PI/2}
   // Repeated tread blocks are real meshes, batched into one draw call.
   const n=36, inst=new T.InstancedMesh(new T.BoxGeometry(.0025,.0010,.010),mats.tread,n*2);const o=new T.Object3D();for(let i=0;i<n;i++)for(let row=0;row<2;row++){const a=(i+row*.5)*Math.PI*2/n;o.position.set(.0310*Math.cos(a),.0310*Math.sin(a),(row?1:-1)*.005);o.rotation.set(0,0,a-Math.PI/2);o.updateMatrix();inst.setMatrixAt(i*2+row,o.matrix)}inst.castShadow=true;inst.receiveShadow=true;g.add(inst);return g}
-export function createRobotMesh(){const bot=new T.Group();bot.name='Differential-drive line follower';const holes=[[-.077,-.051,.002],[-.077,.051,.002],[.077,-.051,.002],[.077,.051,.002]],slots=[[-.052,.034,.023,.005],[.052,.034,.023,.005],[-.052,-.034,.023,.005],[.052,-.034,.023,.005]];
-  plate(bot,.18,.12,.003,.024,'aluminum',holes,slots);plate(bot,.18,.12,.003,.058,'aluminum',holes,slots);
-  for(const [x,z] of holes){cylinder(bot,.0042,.032,'brass',x,.043,z,6);screw(bot,x,.063,z,.0026);screw(bot,x,.028,z,.0026)}
-  const wheels=[];for(const side of [1,-1]){const wheel=makeWheel(side);wheel.position.set(0,.032,side*.065);wheel.name=side===1?'Left wheel':'Right wheel';bot.add(wheel);wheels.push(wheel);box(bot,.035,.020,.023,'yellow',-.004,.029,side*.039);const motor=cylinder(bot,.008,.023,'steel',-.021,.029,side*.039);motor.rotation.z=Math.PI/2;const axle=cylinder(bot,.003,.016,'steel',0,.032,side*.053);axle.rotation.x=Math.PI/2;}
-  const uno=makeUno();uno.name='Arduino Uno illustrative mesh';uno.position.set(.012,.065,-.011);bot.add(uno);const driver=makeDriver();driver.name='Motor driver illustrative mesh';driver.position.set(.046,.065,.028);bot.add(driver);
-  const battery=new T.Group();battery.name='Battery pack';battery.position.set(-.054,.064,0);plate(battery,.052,.082,.026,0,'black',[],[],.006);box(battery,.053,.001,.018,'connector',0,.027,0);for(let i=0;i<8;i++)box(battery,.053,.00025,.0005,'black',0,.0276,-.007+i*.002);decal(battery,'6 V',.023,.009,0,.0278,.026,'#d9e0e6');bot.add(battery);
-  const sensor= new T.Group();sensor.name='Optical line sensor';sensor.position.set(.099,.017,0);plate(sensor,.022,.066,.0018,0,'greenPCB',[[.006,.027,.0015],[.006,-.027,.0015]],[],.0015);const sensors=[];for(const side of [1,-1]){box(sensor,.008,.007,.010,'connector',.006,-.003,side*.028);const lens=box(sensor,.005,.0018,.006,'lens',.006,-.007,side*.028);lens.material=lens.material.clone();sensors.push(lens);cylinder(sensor,.0015,.004,'steel',-.006,.003,side*.027);box(sensor,.003,.0027,.004,'yellow',-.003,.0028,side*.021)}bot.add(sensor);
+export function createRobotMesh(){const bot=new T.Group();bot.name='Differential-drive line follower';bot.userData.partId='robot';const groups={};const part=(id,name)=>{const g=new T.Group();g.name=name;g.userData.partId=id;groups[id]=g;bot.add(g);return g};const chassis=part('chassis','Chassis');const holes=[[-.077,-.051,.002],[-.077,.051,.002],[.077,-.051,.002],[.077,.051,.002]],slots=[[-.052,.034,.023,.005],[.052,.034,.023,.005],[-.052,-.034,.023,.005],[.052,-.034,.023,.005]];
+  plate(chassis,.18,.12,.003,.024,'aluminum',holes,slots);plate(chassis,.18,.12,.003,.058,'aluminum',holes,slots);
+  for(const [x,z] of holes){cylinder(chassis,.0042,.032,'brass',x,.043,z,6);screw(chassis,x,.063,z,.0026);screw(chassis,x,.028,z,.0026)}
+  const wheels=[];for(const side of [1,-1]){const wheel=makeWheel(side);wheel.position.set(0,.032,side*.065);wheel.name=side===1?'Left wheel':'Right wheel';const drive=part(side===1?'motor-left':'motor-right',side===1?'Left motor and wheel':'Right motor and wheel');drive.add(wheel);wheels.push(wheel);box(drive,.035,.020,.023,'yellow',-.004,.029,side*.039);const motor=cylinder(drive,.008,.023,'steel',-.021,.029,side*.039);motor.rotation.z=Math.PI/2;const axle=cylinder(drive,.003,.016,'steel',0,.032,side*.053);axle.rotation.x=Math.PI/2;}
+  const uno=makeUno();uno.name='Arduino Uno illustrative mesh';uno.position.set(.012,.065,-.011);part('controller','Arduino controller').add(uno);const driver=makeDriver();driver.name='Motor driver illustrative mesh';driver.position.set(.046,.065,.028);part('driver','Motor driver').add(driver);
+  const battery=part('battery','Battery pack');battery.position.set(-.054,.064,0);plate(battery,.052,.082,.026,0,'black',[],[],.006);box(battery,.053,.001,.018,'connector',0,.027,0);for(let i=0;i<8;i++)box(battery,.053,.00025,.0005,'black',0,.0276,-.007+i*.002);decal(battery,'6 V',.023,.009,0,.0278,.026,'#d9e0e6');
+  const sensor=part('sensor','Optical line sensor');sensor.position.set(.099,.017,0);plate(sensor,.022,.066,.0018,0,'greenPCB',[[.006,.027,.0015],[.006,-.027,.0015]],[],.0015);const sensors=[];for(const side of [1,-1]){box(sensor,.008,.007,.010,'connector',.006,-.003,side*.028);const lens=box(sensor,.005,.0018,.006,'lens',.006,-.007,side*.028);lens.material=lens.material.clone();sensors.push(lens);cylinder(sensor,.0015,.004,'steel',-.006,.003,side*.027);box(sensor,.003,.0027,.004,'yellow',-.003,.0028,side*.021)}
   // Curves join illustrative jack positions, not a validated harness/netlist.
-  tube(bot,[[ -.033,.087,.028],[-.016,.098,.045],[.022,.092,.047],[.055,.075,.039]],.0012,'red');tube(bot,[[-.033,.085,.023],[-.010,.094,.038],[.023,.087,.043],[.056,.073,.035]],.0011,'wireBlack');
-  for(const side of [1,-1]){tube(bot,[[.048,.074,.028],[.055,.068,side*.051],[.023,.046,side*.053],[-.010,.034,side*.040]],.001,'red');tube(bot,[[.052,.074,.025],[.057,.065,side*.049],[.018,.043,side*.050],[-.010,.032,side*.038]],.0009,'wireBlack')}
-  tube(bot,[[.039,.074,-.028],[.070,.081,-.025],[.094,.050,0],[.093,.027,0]],.001,'yellow');tube(bot,[[.034,.074,-.030],[.065,.079,-.027],[.091,.048,-.004],[.091,.025,-.003]],.001,'wireBlack');
-  return {bot,wheels,sensors};
+  const harness=part('harness','Cable harness');
+  tube(harness,[[ -.033,.087,.028],[-.016,.098,.045],[.022,.092,.047],[.055,.075,.039]],.0012,'red');tube(harness,[[-.033,.085,.023],[-.010,.094,.038],[.023,.087,.043],[.056,.073,.035]],.0011,'wireBlack');
+  for(const side of [1,-1]){tube(harness,[[.048,.074,.028],[.055,.068,side*.051],[.023,.046,side*.053],[-.010,.034,side*.040]],.001,'red');tube(harness,[[.052,.074,.025],[.057,.065,side*.049],[.018,.043,side*.050],[-.010,.032,side*.038]],.0009,'wireBlack')}
+  tube(harness,[[.039,.074,-.028],[.070,.081,-.025],[.094,.050,0],[.093,.027,0]],.001,'yellow');tube(harness,[[.034,.074,-.030],[.065,.079,-.027],[.091,.048,-.004],[.091,.025,-.003]],.001,'wireBlack');
+  return {bot,wheels,sensors,groups};
 }

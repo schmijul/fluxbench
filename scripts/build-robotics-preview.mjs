@@ -1,0 +1,13 @@
+import {build} from 'esbuild';
+import {readFile,writeFile} from 'node:fs/promises';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+const root=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const read=relative=>readFile(path.join(root,'dist',relative),'utf8');
+let html=await read('robotics/index.html');
+const css=(await Promise.all(['suite/shell.css','robotics/robotics.css'].map(read))).join('\n');
+const js=(await build({entryPoints:[path.join(root,'dist/robotics/studio.mjs')],bundle:true,format:'iife',target:'es2022',minify:true,write:false,legalComments:'eof'})).outputFiles[0].text;
+html=html.replace(/<link rel="stylesheet"[^>]+>/g,'').replace('</head>',`<style>${css}</style></head>`);
+html=html.replace(/<nav class="suite-nav"[\s\S]*?<\/nav>/,'<nav class="suite-nav"><a aria-current="page" href="#">Robotics preview</a></nav>');
+html=html.replace('<script type="module" src="studio.mjs"></script>',()=>`<script>${js.replace(/<\/script/gi,'<\\/script')}</script>`);
+const dest=process.argv[2]||'FluxBench-Robotics.html';await writeFile(dest,html);console.log('Built',dest,Buffer.byteLength(html),'bytes');

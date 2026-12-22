@@ -1,7 +1,7 @@
 import {THREE as T,OrbitControls,RoomEnvironment} from './vendor/three-robotics.mjs';
-import {createRobotMesh} from './mesh-robot.mjs';
+import {createRobotMesh,applyMaterialStyle} from './mesh-robot.mjs';
 
-export function createWebGLView(canvas) {
+export function createWebGLView(canvas,{onSelect=()=>{}}={}) {
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
   renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.toneMapping=T.ACESFilmicToneMapping;
@@ -27,18 +27,40 @@ export function createWebGLView(canvas) {
   const floor=new T.Mesh(new T.PlaneGeometry(8,6),new T.MeshStandardMaterial({color:0xffffff,map:lightGrid,roughness:.85,metalness:0}));floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;scene.add(floor);
 
   const line=new T.Mesh(new T.PlaneGeometry(2.4,.036),new T.MeshStandardMaterial({color:0x202830,roughness:.92}));line.rotation.x=-Math.PI/2;line.position.set(.5,.0013,0);line.receiveShadow=true;scene.add(line);
-  const {bot,wheels,sensors}=createRobotMesh();scene.add(bot);
+  const {bot,wheels,sensors,groups}=createRobotMesh();scene.add(bot);
   // Subtle contact shadow prevents the model looking detached on a plain workbench.
   const shadowCanvas=document.createElement('canvas');shadowCanvas.width=128;shadowCanvas.height=128;
   const shadowCtx=shadowCanvas.getContext('2d');const shadowGradient=shadowCtx.createRadialGradient(64,64,5,64,64,64);shadowGradient.addColorStop(0,'rgba(24,33,45,.32)');shadowGradient.addColorStop(.55,'rgba(24,33,45,.19)');shadowGradient.addColorStop(1,'rgba(24,33,45,0)');shadowCtx.fillStyle=shadowGradient;shadowCtx.fillRect(0,0,128,128);
   const contactShadow=new T.Mesh(new T.PlaneGeometry(.245,.19),new T.MeshBasicMaterial({map:new T.CanvasTexture(shadowCanvas),transparent:true,depthWrite:false,opacity:.75}));contactShadow.rotation.x=-Math.PI/2;contactShadow.position.y=.0015;scene.add(contactShadow);
   const camera=new T.PerspectiveCamera(42,1,.005,15);
-  let controls=new OrbitControls(camera,canvas),view='',theme='',lastPosition=new T.Vector3(),hasFrame=false,lastFrame;
+  let controls=new OrbitControls(camera,canvas),view='',theme='',style='',lastPosition=new T.Vector3(),hasFrame=false,lastFrame;
   controls.enableDamping=false;controls.enablePan=true;controls.minDistance=.095;controls.maxDistance=4;controls.maxPolarAngle=Math.PI*.49;controls.screenSpacePanning=true;
   const target=new T.Vector3();
   function resize(){const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight);if(renderer.domElement.width!==Math.round(w*renderer.getPixelRatio())||renderer.domElement.height!==Math.round(h*renderer.getPixelRatio())){renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}}
   function draw(){resize();renderer.render(scene,camera)}
   controls.addEventListener('change',draw);
+  const raycaster=new T.Raycaster(),pointer=new T.Vector2(),highlightMaterial=new T.LineBasicMaterial({color:0x1680ea,transparent:true,opacity:.88});
+  let highlighted=[],down=null,selected='robot';
+  function selectPart(id,{notify=true}={}){
+    const next=Object.hasOwn(groups,id)?id:'robot';
+    if(next===selected)return;
+    for(const lines of highlighted){lines.parent?.remove(lines);lines.geometry.dispose();}highlighted=[];
+    selected=next;canvas.dataset.selectedPart=next;
+    if(next!=='robot'){
+      const meshes=[];groups[next].traverse(obj=>{if(obj.isMesh&&!obj.isInstancedMesh&&obj.geometry)meshes.push(obj)});
+      for(const obj of meshes){const geometry=new T.EdgesGeometry(obj.geometry,32),lines=new T.LineSegments(geometry,highlightMaterial);lines.name='Selection outline';lines.renderOrder=2;obj.add(lines);highlighted.push(lines);}
+    }
+    draw();if(notify)onSelect(next);
+  }
+  function onDown(event){if(event.isPrimary&&event.button===0)down={x:event.clientX,y:event.clientY,id:event.pointerId}}
+  function onUp(event){if(!down||event.pointerId!==down.id)return;const d=down;down=null;if(Math.hypot(event.clientX-d.x,event.clientY-d.y)>5)return;
+    const rect=canvas.getBoundingClientRect();pointer.set(2*(event.clientX-rect.left)/rect.width-1,1-2*(event.clientY-rect.top)/rect.height);raycaster.setFromCamera(pointer,camera);
+    const hit=raycaster.intersectObject(bot,true).find(result=>result.object.isMesh);let node=hit?.object;while(node&&!node.userData.partId)node=node.parent;
+    selectPart(node?.userData.partId||'robot');
+  }
+  canvas.addEventListener('pointerdown',onDown);canvas.addEventListener('pointerup',onUp);canvas.addEventListener('pointercancel',()=>{down=null});canvas.dataset.selectedPart='robot';
+  function setStyle(value){style=value;const realistic=value==='material';applyMaterialStyle(style);scene.environmentIntensity=realistic?.82:.35;hemi.intensity=realistic?1.15:1.55;sun.intensity=realistic?2.45:1.75;fill.intensity=realistic?.65:.85;renderer.toneMappingExposure=realistic?1.02:1.1;canvas.dataset.renderStyle=value;}
+
   function setTheme(value){theme=value;const dark=value==='dark';scene.background=new T.Color(dark?0x202935:0xf0f2f5);floor.material.map=dark?darkGrid:lightGrid;floor.material.needsUpdate=true;line.material.color.setHex(dark?0x101a24:0x202830);}
   function setCamera(mode,position){view=mode;const close=mode!=='track';target.copy(close?position:new T.Vector3(.5,0,0));target.y=mode==='track'?.035:.052;controls.target.copy(target);
     if(mode==='top') camera.position.copy(target).add(new T.Vector3(0,.40,.0001));
@@ -47,7 +69,7 @@ export function createWebGLView(canvas) {
     camera.lookAt(target);controls.update();
   }
   const position=new T.Vector3();
-  function render(frame,{camera:mode='focus',theme:requestedTheme='light',fault='none'}={}) {
+  function render(frame,{camera:mode='focus',theme:requestedTheme='light',fault='none',style:requestedStyle='material'}={}) {
     lastFrame=frame;
     if(![frame.x,frame.y,frame.heading].every(Number.isFinite))return;
     position.set(frame.x,0,frame.y);bot.position.copy(position);bot.rotation.y=-frame.heading;
@@ -57,10 +79,11 @@ export function createWebGLView(canvas) {
     // Left corresponds to positive lateral coordinate in the plant.
     sensors[0].material.emissive.setHex(fault==='left-sensor-open'?0xb7242b:0x000000);sensors[0].material.emissiveIntensity=fault==='left-sensor-open'?.65:0;
     if(requestedTheme!==theme)setTheme(requestedTheme);
+    if(requestedStyle!==style)setStyle(requestedStyle);
     if(view!==mode||!hasFrame)setCamera(mode,position);
     else if(mode!=='track') { const delta=new T.Vector3().subVectors(position,lastPosition);camera.position.add(delta);controls.target.add(delta);controls.update(); }
     lastPosition.copy(position);hasFrame=true;draw();
     canvas.dataset.renderer='webgl';canvas.dataset.leftTicks=String(frame.leftTicks);canvas.dataset.rightTicks=String(frame.rightTicks);
   }
-  return {render,reset(){if(lastFrame){position.set(lastFrame.x,0,lastFrame.y);setCamera(view,position);draw()}},dispose(){controls.dispose();environment?.dispose();lightGrid.dispose();darkGrid.dispose();renderer.dispose()}};
+  return {render,selectPart,reset(){if(lastFrame){position.set(lastFrame.x,0,lastFrame.y);setCamera(view,position);draw()}},dispose(){canvas.removeEventListener('pointerdown',onDown);canvas.removeEventListener('pointerup',onUp);controls.dispose();for(const lines of highlighted){lines.parent?.remove(lines);lines.geometry.dispose()}highlightMaterial.dispose();environment?.dispose();lightGrid.dispose();darkGrid.dispose();renderer.dispose()}};
 }
