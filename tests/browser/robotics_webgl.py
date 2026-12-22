@@ -28,8 +28,17 @@ def main():
         page=browser.new_page(viewport={'width':1360,'height':920}, device_scale_factor=1)
         errors=[]
         page.on('pageerror',lambda error: errors.append(str(error)))
-        page.goto(url+'robotics/')
+        # Exercise loading separately from the shell's projected fallback.
+        held=[]
+        page.route('**/robotics/webgl-view.mjs',lambda route:held.append(route))
+        with page.expect_request('**/robotics/webgl-view.mjs'):
+            page.goto(url+'robotics/')
         canvas=page.locator('#scene')
+        expect(canvas).to_have_attribute('data-renderer','loading')
+        expect(page.locator('#readout')).to_contain_text('5.82 V')
+        assert len(held)==1
+        held[0].continue_()
+        page.unroute('**/robotics/webgl-view.mjs')
         expect(canvas).to_have_attribute('data-renderer','webgl',timeout=20000)
         expect(page.locator('#readout')).to_contain_text('5.82 V')
         expect(canvas).to_have_attribute('data-render-style','material')
@@ -323,8 +332,21 @@ def main():
             expect(page.locator('[data-link]')).to_have_count(7)
             page.screenshot(path=args.proof_directory/'04-schematic.png')
             page.locator('#schematicToggle').click()
+        page.locator('#customMode').click()
+        page.locator('#fault').select_option('none')
         page.set_viewport_size({'width':390,'height':844})
         assert page.evaluate('document.documentElement.scrollWidth')==390
+        # Exercise real WebGL teardown/navigation, not just shell fallback.
+        page.goto(url+'#lab')
+        expect(page.locator('#studioNav')).to_be_visible()
+        assert page.evaluate('document.documentElement.scrollWidth')<=390
+        page.go_back()
+        expect(canvas).to_have_attribute('data-renderer','webgl',timeout=30000)
+        expect(canvas).to_be_visible()
+        assert canvas.evaluate("c=>{const gl=c.getContext('webgl2');return !!gl&&!gl.isContextLost()}")
+        expect(page.locator('#readout')).to_contain_text('5.82 V')
+        page.locator('#fault').select_option('weak-battery')
+        expect(page.locator('#readout')).to_contain_text('3.69 V')
         assert not errors,errors
         browser.close()
         browser=runtime.chromium.launch(**options,args=['--disable-webgl'])

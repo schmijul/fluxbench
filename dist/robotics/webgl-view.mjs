@@ -95,7 +95,8 @@ export function createWebGLView(canvas,{onSelect=()=>{},onLayout=()=>{},onProjec
   controls.enableDamping=false;controls.enablePan=true;controls.minDistance=.095;controls.maxDistance=4;controls.maxPolarAngle=Math.PI*.49;controls.screenSpacePanning=true;
   const target=new T.Vector3();
   function resize(){const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight);if(renderer.domElement.width!==Math.round(w*renderer.getPixelRatio())||renderer.domElement.height!==Math.round(h*renderer.getPixelRatio())){renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}}
-  function draw(){resize();renderer.render(scene,camera)}
+  let updatingFrame=false,disposed=false;
+  function draw(){if(disposed||updatingFrame||canvas.hidden)return;resize();renderer.render(scene,camera)}
   controls.addEventListener('change',draw);
   const raycaster=new T.Raycaster(),pointer=new T.Vector2(),highlightMaterial=new T.LineBasicMaterial({color:0x1680ea,transparent:true,opacity:.88});
   let highlighted=[],down=null,selected='robot';
@@ -140,19 +141,25 @@ export function createWebGLView(canvas,{onSelect=()=>{},onLayout=()=>{},onProjec
   function render(frame,{camera:mode='focus',theme:requestedTheme='light',fault='none',style:requestedStyle='material'}={}) {
     lastFrame=frame;
     if(![frame.x,frame.y,frame.heading].every(Number.isFinite))return;
-    position.set(design?0:frame.x,0,design?0:frame.y);bot.position.copy(position);bot.rotation.y=design?0:-frame.heading;
-    contactShadow.position.set(position.x,.0015,position.z);contactShadow.rotation.z=design?0:frame.heading;contactShadow.visible=!design;
-    sun.target.position.copy(position);sun.position.copy(position).add(new T.Vector3(.7,1.1,.8));
-    wheels[0].rotation.z=design?0:-frame.leftTicks*Math.PI*2/48;wheels[1].rotation.z=design?0:-frame.rightTicks*Math.PI*2/48;
-    // Left corresponds to positive lateral coordinate in the plant.
-    sensors[0].material.emissive.setHex(!design&&fault==='left-sensor-open'?0xb7242b:0x000000);sensors[0].material.emissiveIntensity=!design&&fault==='left-sensor-open'?.65:0;
-    if(requestedTheme!==theme)setTheme(requestedTheme);
-    if(requestedStyle!==style)setStyle(requestedStyle);
-    if(view!==mode||!hasFrame)setCamera(mode,position);
-    else if(mode!=='track') { const delta=new T.Vector3().subVectors(position,lastPosition);camera.position.add(delta);controls.target.add(delta);controls.update(); }
-    lastPosition.copy(position);hasFrame=true;draw();
+    // OrbitControls.update() emits change during frame updates. Render once,
+    // after all pose, camera and material state has been applied.
+    updatingFrame=true;
+    try{
+      position.set(design?0:frame.x,0,design?0:frame.y);bot.position.copy(position);bot.rotation.y=design?0:-frame.heading;
+      contactShadow.position.set(position.x,.0015,position.z);contactShadow.rotation.z=design?0:frame.heading;contactShadow.visible=!design;
+      sun.target.position.copy(position);sun.position.copy(position).add(new T.Vector3(.7,1.1,.8));
+      wheels[0].rotation.z=design?0:-frame.leftTicks*Math.PI*2/48;wheels[1].rotation.z=design?0:-frame.rightTicks*Math.PI*2/48;
+      // Left corresponds to positive lateral coordinate in the plant.
+      sensors[0].material.emissive.setHex(!design&&fault==='left-sensor-open'?0xb7242b:0x000000);sensors[0].material.emissiveIntensity=!design&&fault==='left-sensor-open'?.65:0;
+      if(requestedTheme!==theme)setTheme(requestedTheme);
+      if(requestedStyle!==style)setStyle(requestedStyle);
+      if(view!==mode||!hasFrame)setCamera(mode,position);
+      else if(mode!=='track') { const delta=new T.Vector3().subVectors(position,lastPosition);camera.position.add(delta);controls.target.add(delta);controls.update(); }
+      lastPosition.copy(position);hasFrame=true;
+    }finally{updatingFrame=false;}
+    draw();
     canvas.dataset.renderer='webgl';canvas.dataset.designMode=String(design);canvas.dataset.leftTicks=design?'':String(frame.leftTicks);canvas.dataset.rightTicks=design?'':String(frame.rightTicks);
   }
   let drawingContext;
-  return {render,selectPart,setLayout,setDesign,setCustom,setProject,cancelDrag,drawing({cancelled}={}){return createAssemblyDrawing(activeRoot(),{design,custom,cancelled,context:()=>drawingContext??=createDrawingContext()})},reset(){if(lastFrame){position.set(design?0:lastFrame.x,0,design?0:lastFrame.y);setCamera(view,position);draw()}},dispose(){drawingContext?.dispose();canvas.removeEventListener('pointerdown',onDown,true);canvas.removeEventListener('pointerup',onUp,true);canvas.removeEventListener('pointermove',onMove,true);canvas.removeEventListener('pointercancel',onCancel,true);controls.dispose();for(const lines of highlighted){lines.parent?.remove(lines);lines.geometry.dispose()}highlightMaterial.dispose();environment?.dispose();lightGrid.dispose();darkGrid.dispose();renderer.dispose()}};
+  return {render,selectPart,setLayout,setDesign,setCustom,setProject,cancelDrag,drawing({cancelled}={}){return createAssemblyDrawing(activeRoot(),{design,custom,cancelled,context:()=>drawingContext??=createDrawingContext()})},reset(){if(lastFrame){position.set(design?0:lastFrame.x,0,design?0:lastFrame.y);setCamera(view,position);draw()}},dispose(){if(disposed)return;disposed=true;drawingContext?.dispose();canvas.removeEventListener('pointerdown',onDown,true);canvas.removeEventListener('pointerup',onUp,true);canvas.removeEventListener('pointermove',onMove,true);canvas.removeEventListener('pointercancel',onCancel,true);controls.dispose();for(const lines of highlighted){lines.parent?.remove(lines);lines.geometry.dispose()}highlightMaterial.dispose();environment?.dispose();lightGrid.dispose();darkGrid.dispose();renderer.dispose();renderer.forceContextLoss()}};
 }

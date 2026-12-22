@@ -288,11 +288,22 @@ if(sharedStudio==='electronics'){
   setWorkspace('custom');
   $('customMode').disabled=false;
 }
+let exiting=false;
+window.addEventListener('pagehide',event=>{
+  stop();
+  // BFCache retains this document and its existing renderer on a back/forward.
+  if(event.persisted)return;
+  exiting=true;sceneObserver.disconnect();
+  if($('drawingDialog').open)$('drawingDialog').close();
+  spatialView?.dispose();spatialView=undefined;
+});
 async function initializeRenderer(){
+  if(exiting)return;
   const projected=$('scene');
   let candidate;
   try {
     const {createWebGLView}=await import('./webgl-view.mjs');
+    if(exiting)return;
     // The projected canvas already owns a 2D context; WebGL needs a fresh canvas.
     candidate=projected.cloneNode(false);
     projected.replaceWith(candidate);

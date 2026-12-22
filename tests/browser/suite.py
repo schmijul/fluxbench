@@ -1,7 +1,6 @@
 """Exercise the shared studio navigation, appearance, persistent inspector and real experiments."""
 import argparse
 import json
-import re
 from playwright.sync_api import expect, sync_playwright
 from blink_bench import REPO, static_server
 
@@ -12,9 +11,12 @@ def main():
     parser.add_argument('--executable')
     args = parser.parse_args()
     options = {'executable_path': args.executable} if args.executable else {}
+    # This suite covers the shared shell and real behavioral simulation; the
+    # dedicated Chromium suite separately verifies real WebGL and navigation.
     if args.browser == 'chromium':
-        # Same real software WebGL renderer as the dedicated robotics regression.
-        options['args'] = ['--enable-unsafe-swiftshader','--use-angle=swiftshader']
+        options['args'] = ['--disable-webgl']
+    else:
+        options['firefox_user_prefs'] = {'webgl.disabled': True}
     with static_server() as url, sync_playwright() as runtime:
         browser = getattr(runtime, args.browser).launch(**options)
         page = browser.new_page(viewport={'width':1360,'height':920}, accept_downloads=True)
@@ -54,7 +56,7 @@ def main():
         assert len(renderer_routes)==1
         renderer_routes[0].continue_()
         page.unroute('**/robotics/webgl-view.mjs')
-        expect(page.locator('#scene')).to_have_attribute('data-renderer',re.compile('^(webgl|fallback)$'),timeout=20000)
+        expect(page.locator('#scene')).to_have_attribute('data-renderer','fallback',timeout=20000)
         page.locator('#suiteTheme').click()
         page.locator('#suitePanel').click()
         expect(page.locator('body')).to_have_attribute('data-inspector-side','right')
