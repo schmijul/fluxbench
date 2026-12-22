@@ -14,3 +14,7 @@ This is a UI prototype, not a CAD system. No new arbitrary robot assembly editor
 ## Local verification
 
 Use `npm test`, `python tests/browser/suite.py --browser chromium` (or `firefox`), and the existing offline-browser tests. The new browser test checks studio selection, retention of the wired divider, measured 2.500 V, persistent theme and inspector placement, real scenario voltage change, trace export, and mobile overflow.
+
+## WebGL robotics workbench (follow-up)
+
+The Robotics viewport now uses a real, local WebGL scene powered by pinned Three.js 0.180.0 (MIT; license shipped with the reproducible local bundle). Every visible major robot part is a mesh: slotted plates with extruded screw holes, screws and standoffs, cylindrical tires with tread and hubs, motor assemblies, Uno-style PCB and connectors, motor-driver PCB, battery, sensor board and curved visual cable tubes. The same simulation still supplies position, heading, wheel encoder counts and fault state. Orbit, zoom, reset, track and top cameras work directly in the browser. The previous projection remains an explicitly labeled fallback when WebGL is unavailable. This is a representative assembly, not validated mechanical CAD; cable curves are illustrative and not an electrical netlist. Rebuild the vendored renderer from the locked dependency with `npm ci && npm run robotics:vendor`. Static Pages and local SDK require no network to load Robotics.

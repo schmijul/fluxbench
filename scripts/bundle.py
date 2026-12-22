@@ -32,7 +32,7 @@ def dependencies(tree):
             if record.get("license") != "MIT" or not record.get("integrity", "").startswith("sha512-"):
                 raise ValueError(f"Review license and integrity of {package} in {path}")
             records.append(dict(package=package.removeprefix("node_modules/"), version=record["version"],
-                                license=record["license"], lock=path, bundled=False))
+                                license=record["license"], lock=path, bundled=(path == "package-lock.json" and package == "node_modules/three")))
     return records
 
 

@@ -1,0 +1,48 @@
+"""Verify actual WebGL, camera orbit, model-driven playback and fallback in Chromium."""
+import argparse
+from playwright.sync_api import expect, sync_playwright
+from blink_bench import static_server
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--executable')
+    args=parser.parse_args()
+    options={'executable_path':args.executable} if args.executable else {}
+    with static_server() as url, sync_playwright() as runtime:
+        browser=runtime.chromium.launch(**options,args=['--enable-unsafe-swiftshader','--use-angle=swiftshader'])
+        page=browser.new_page(viewport={'width':1360,'height':920}, device_scale_factor=1)
+        errors=[]
+        page.on('pageerror',lambda error: errors.append(str(error)))
+        page.goto(url+'robotics/')
+        canvas=page.locator('#scene')
+        expect(canvas).to_have_attribute('data-renderer','webgl',timeout=20000)
+        expect(page.locator('#readout')).to_contain_text('5.82 V')
+        original=canvas.screenshot()
+        bounds=canvas.bounding_box()
+        x,y=bounds['x']+bounds['width']*.45,bounds['y']+bounds['height']*.48
+        page.mouse.move(x,y);page.mouse.down();page.mouse.move(x+100,y-50,steps=6);page.mouse.up()
+        assert canvas.screenshot()!=original,'orbit must change the 3D projection'
+        page.locator('#resetCamera').click()
+        prior=canvas.get_attribute('data-left-ticks')
+        page.locator('#play').click()
+        page.wait_for_function("Number(document.querySelector('#seek').value)>10",timeout=15000)
+        page.locator('#play').click()
+        assert canvas.get_attribute('data-left-ticks')!=prior
+        page.locator('#camera').select_option('top')
+        page.locator('#camera').select_option('track')
+        page.locator('#suiteTheme').click()
+        page.locator('#fault').select_option('weak-battery')
+        expect(page.locator('#readout')).to_contain_text('3.69 V')
+        page.set_viewport_size({'width':390,'height':844})
+        assert page.evaluate('document.documentElement.scrollWidth')==390
+        assert not errors,errors
+        browser.close()
+        browser=runtime.chromium.launch(**options,args=['--disable-webgl'])
+        page=browser.new_page()
+        page.goto(url+'robotics/')
+        expect(page.locator('#scene')).to_have_attribute('data-renderer','fallback')
+        expect(page.locator('#readout')).to_contain_text('5.82 V')
+        browser.close()
+
+if __name__=='__main__':main()
