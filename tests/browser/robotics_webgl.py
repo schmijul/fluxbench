@@ -1,5 +1,6 @@
 """Verify actual WebGL, camera orbit, model-driven playback and fallback in Chromium."""
 import argparse
+import json
 from playwright.sync_api import expect, sync_playwright
 from blink_bench import static_server
 
@@ -43,6 +44,7 @@ def main():
         page.locator('#assemblyDrawing').click()
         expect(page.locator('#drawingDialog')).to_be_visible(timeout=20000)
         assert page.locator('#drawingImage').evaluate('(img)=>img.naturalWidth===2046 && img.naturalHeight===656')
+        stock_drawing=page.locator('#drawingImage').get_attribute('src')
         # The real PNG output is generated locally by the WebGL renderer.
         with page.expect_download() as downloaded:
             page.locator('#drawingSave').click()
@@ -67,6 +69,58 @@ def main():
         page.locator('#suiteTheme').click()
         page.locator('#fault').select_option('weak-battery')
         expect(page.locator('#readout')).to_contain_text('3.69 V')
+        # Edit a real rendered assembly, not the fixed behavioral plant.
+        page.locator('#suiteTheme').click()
+        page.locator('#fault').select_option('none')
+        page.locator('#camera').select_option('focus')
+        before_design=page.locator('#readout').inner_text()
+        before_ticks=canvas.get_attribute('data-left-ticks')
+        page.locator('#designMode').click()
+        expect(canvas).to_have_attribute('data-design-mode','true')
+        expect(page.locator('#play')).not_to_be_visible()
+        expect(page.locator('#telemetry')).not_to_be_visible()
+        page.locator('#camera').select_option('top')
+        page.locator('#partPicker').select_option('battery')
+        page.locator('#assemblyDrawing').click()
+        initial_length=float(page.locator('#drawingEnvelope').get_attribute('data-length'))
+        original_drawing=page.locator('#drawingImage').get_attribute('src')
+        page.locator('#drawingClose').click()
+        # Drag on actual battery mesh in the calibrated desktop top-view fixture.
+        page.mouse.move(390,500);page.mouse.down();page.mouse.move(310,540,steps=6);page.mouse.up()
+        expect(canvas).to_have_attribute('data-selected-part','battery')
+        drag_x=float(page.locator('#layoutX').input_value());drag_z=float(page.locator('#layoutZ').input_value())
+        assert drag_x < -10 and drag_z > 5 and drag_x%5==drag_z%5==0,(drag_x,drag_z)
+        page.locator('#layoutX').fill('-75');page.locator('#layoutY').fill('10');page.locator('#layoutZ').fill('0');page.locator('#layoutYaw').fill('45')
+        page.locator('#applyPose').click()
+        page.locator('#assemblyDrawing').click()
+        assert float(page.locator('#drawingEnvelope').get_attribute('data-length'))>initial_length+50
+        assert page.locator('#drawingImage').get_attribute('src')!=original_drawing
+        page.locator('#drawingClose').click()
+        with page.expect_download() as downloaded: page.locator('#saveLayout').click()
+        saved=json.loads(downloaded.value.path().read_text())
+        assert saved['parts']['battery']=={'x':-75,'y':10,'z':0,'yaw':45}
+        page.locator('#designMode').click()
+        expect(canvas).to_have_attribute('data-design-mode','false')
+        expect(page.locator('#play')).to_be_visible()
+        assert page.locator('#readout').inner_text()==before_design
+        assert canvas.get_attribute('data-left-ticks')==before_ticks
+        page.locator('#assemblyDrawing').click()
+        assert page.locator('#drawingImage').get_attribute('src')==stock_drawing
+        page.locator('#drawingClose').click()
+        # Reload persists the design only. JSON import validates before changing it.
+        page.reload();expect(canvas).to_have_attribute('data-design-mode','false',timeout=20000)
+        page.locator('#designMode').click();page.locator('#partPicker').select_option('battery')
+        expect(page.locator('#layoutX')).to_have_value('-75')
+        page.locator('#resetLayout').click();expect(page.locator('#layoutX')).to_have_value('0')
+        page.locator('#openLayout').set_input_files({'name':'layout.json','mimeType':'application/json','buffer':json.dumps(saved).encode()})
+        expect(page.locator('#layoutX')).to_have_value('-75')
+        page.locator('#openLayout').set_input_files({'name':'bad.json','mimeType':'application/json','buffer':b'{}'})
+        expect(page.locator('#layoutStatus')).to_have_text('Invalid assembly layout.')
+        expect(page.locator('#layoutX')).to_have_value('-75')
+        saved['parts']['battery']['x']=1.123
+        page.locator('#openLayout').set_input_files({'name':'precision.json','mimeType':'application/json','buffer':json.dumps(saved).encode()})
+        expect(page.locator('#layoutStatus')).to_have_text('Invalid assembly layout.')
+        expect(page.locator('#layoutX')).to_have_value('-75')
         page.set_viewport_size({'width':390,'height':844})
         assert page.evaluate('document.documentElement.scrollWidth')==390
         assert not errors,errors
@@ -76,6 +130,7 @@ def main():
         page.goto(url+'robotics/')
         expect(page.locator('#scene')).to_have_attribute('data-renderer','fallback')
         expect(page.locator('#assemblyDrawing')).to_be_disabled()
+        expect(page.locator('#designMode')).to_be_disabled()
         expect(page.locator('#readout')).to_contain_text('5.82 V')
         browser.close()
 

@@ -154,3 +154,7 @@ On the isolated rendering branch, refined metal and rubber roughness, added a ri
 ## 2026-12-22 – orthographic assembly reference
 
 On the isolated orthographic-drawing branch, generated actual top/front/side views from the mesh hierarchy rather than a second technical sketch. Same orthographic scale across all views; envelope derived by a model-local bounding box. Export a raster reference sheet from an independent renderer and preserve the original interactive model and readings. The drawing is not a dimensionally validated manufacturing model. Node tests cover nested transforms and orthographic dimensions; Chromium tests verify dialog and actual download, unchanged telemetry and fallback. No merge or deployment.
+
+## 2026-12-22 – assembly placement in a separate design mode
+
+Added a neutral-pose design-only mode and movable assembly pivots, X/Z-plane raycast drag, exact numeric position and yaw offsets, 5 mm/15° snap, persistent browser layout and validated JSON import/export. Restored stock transforms and unchanged run when switching to simulation. Illustrative cables are hidden in design mode and excluded from drawing clone bounds/rendering. Tested layout schema and round trips; Chromium covers actual direct dragging, altered mesh envelope/drawing, saved layout reload/import rejection, stock simulation restoration, mobile and no-WebGL fallback. Geometry remains illustrative and does not imply mounting, collision, harness, or dynamics validation. No merge or deployment.

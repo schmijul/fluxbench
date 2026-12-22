@@ -68,5 +68,10 @@ export function createRobotMesh(){const bot=new T.Group();bot.name='Differential
   tube(harness,[[-.0255,.082,.028],[-.014,.088,.043],[.017,.085,.023],[.0325,.072,.017]],.0012,'red');tube(harness,[[-.0255,.082,.023],[-.011,.086,.038],[.019,.083,.025],[.0375,.072,.017]],.0011,'wireBlack');
   for(const side of [1,-1]){const terminalZ=side===1?.039:.017; tube(harness,[[.050,.072,terminalZ],[.057,.068,side*.051],[.023,.046,side*.053],[-.010,.034,side*.040]],.001,'red');tube(harness,[[.055,.072,terminalZ],[.057,.065,side*.049],[.018,.043,side*.050],[-.010,.032,side*.038]],.0009,'wireBlack')}
   tube(harness,[[.039,.074,-.028],[.070,.081,-.025],[.094,.050,0],[.093,.027,0]],.001,'yellow');tube(harness,[[.034,.074,-.030],[.065,.079,-.027],[.091,.048,-.004],[.091,.025,-.003]],.001,'wireBlack');
+  // Recenter only group pivots while preserving the original world geometry.
+  // The actual board and motor/wheel meshes then rotate about their assembly origin.
+  for(const [id,pivot] of [['controller',uno.position.clone()],['driver',driver.position.clone()],['motor-left',new T.Vector3(0,.032,.065)],['motor-right',new T.Vector3(0,.032,-.065)]]){
+    const group=groups[id];group.position.copy(pivot);for(const child of group.children)child.position.sub(pivot);
+  }
   return {bot,wheels,sensors,groups};
 }

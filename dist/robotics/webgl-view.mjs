@@ -1,8 +1,9 @@
 import {THREE as T,OrbitControls,RoomEnvironment} from './vendor/three-robotics.mjs';
 import {createRobotMesh,applyMaterialStyle} from './mesh-robot.mjs';
 import {createAssemblyDrawing} from './assembly-drawing.mjs';
+import {movableParts,emptyLayout,clampPose} from './assembly-layout.mjs';
 
-export function createWebGLView(canvas,{onSelect=()=>{}}={}) {
+export function createWebGLView(canvas,{onSelect=()=>{},onLayout=()=>{}}={}) {
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
   renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.toneMapping=T.ACESFilmicToneMapping;
@@ -30,6 +31,12 @@ export function createWebGLView(canvas,{onSelect=()=>{}}={}) {
 
   const line=new T.Mesh(new T.PlaneGeometry(2.4,.036),new T.MeshStandardMaterial({color:0x202830,roughness:.92}));line.rotation.x=-Math.PI/2;line.position.set(.5,.0013,0);line.receiveShadow=true;scene.add(line);
   const {bot,wheels,sensors,groups}=createRobotMesh();scene.add(bot);
+  const defaults=Object.fromEntries(movableParts.map(id=>[id,{position:groups[id].position.clone(),yaw:groups[id].rotation.y}]));
+  let design=false,layout=emptyLayout(),snap=true,drag=null;
+  function applyLayout(){for(const id of movableParts){const g=groups[id],base=defaults[id],p=design?layout[id]:{x:0,y:0,z:0,yaw:0};g.position.copy(base.position).add(new T.Vector3(p.x/1000,p.y/1000,p.z/1000));g.rotation.y=base.yaw+p.yaw*Math.PI/180;}groups.harness.visible=!design;}
+  function setLayout(next,{snap:enabled=true}={}){layout=next;snap=enabled;applyLayout();draw()}
+  function setDesign(value){if(value===design)return;design=value;view='';applyLayout();refreshBackdrop();canvas.dataset.designMode=String(design);}
+
   // Subtle contact shadow prevents the model looking detached on a plain workbench.
   const shadowCanvas=document.createElement('canvas');shadowCanvas.width=128;shadowCanvas.height=128;
   const shadowCtx=shadowCanvas.getContext('2d');const shadowGradient=shadowCtx.createRadialGradient(64,64,5,64,64,64);shadowGradient.addColorStop(0,'rgba(16,23,30,.48)');shadowGradient.addColorStop(.55,'rgba(16,23,30,.25)');shadowGradient.addColorStop(1,'rgba(24,33,45,0)');shadowCtx.fillStyle=shadowGradient;shadowCtx.fillRect(0,0,128,128);
@@ -54,16 +61,24 @@ export function createWebGLView(canvas,{onSelect=()=>{}}={}) {
     }
     draw();if(notify)onSelect(next);
   }
-  function onDown(event){if(event.isPrimary&&event.button===0)down={x:event.clientX,y:event.clientY,id:event.pointerId}}
-  function onUp(event){if(!down||event.pointerId!==down.id)return;const d=down;down=null;if(Math.hypot(event.clientX-d.x,event.clientY-d.y)>5)return;
-    const rect=canvas.getBoundingClientRect();pointer.set(2*(event.clientX-rect.left)/rect.width-1,1-2*(event.clientY-rect.top)/rect.height);raycaster.setFromCamera(pointer,camera);
-    const hit=raycaster.intersectObject(bot,true).find(result=>result.object.isMesh);let node=hit?.object;while(node&&!node.userData.partId)node=node.parent;
-    selectPart(node?.userData.partId||'robot');
+  function setRay(event){const rect=canvas.getBoundingClientRect();pointer.set(2*(event.clientX-rect.left)/rect.width-1,1-2*(event.clientY-rect.top)/rect.height);raycaster.setFromCamera(pointer,camera);}
+  function pick(event){setRay(event);for(const hit of raycaster.intersectObject(bot,true)){if(!hit.object.isMesh)continue;let node=hit.object;while(node&&!node.userData.partId)node=node.parent;if(node?.visible&&node.userData.partId)return node.userData.partId;}return 'robot';}
+  function onDown(event){if(!event.isPrimary||event.button!==0)return;down={x:event.clientX,y:event.clientY,id:event.pointerId};
+    if(!design)return;const id=pick(event);if(!movableParts.includes(id))return;
+    selectPart(id);const group=groups[id],origin=group.getWorldPosition(new T.Vector3()),plane=new T.Plane(new T.Vector3(0,1,0),-origin.y),start=raycaster.ray.intersectPlane(plane,new T.Vector3());if(!start)return;
+    drag={id,pointerId:event.pointerId,start,plane,pose:{...layout[id]},moved:false};controls.enabled=false;canvas.setPointerCapture(event.pointerId);event.preventDefault();event.stopImmediatePropagation();
   }
-  canvas.addEventListener('pointerdown',onDown);canvas.addEventListener('pointerup',onUp);canvas.addEventListener('pointercancel',()=>{down=null});canvas.dataset.selectedPart='robot';
+  function onMove(event){if(!drag||drag.pointerId!==event.pointerId)return;event.preventDefault();event.stopImmediatePropagation();setRay(event);const next=raycaster.ray.intersectPlane(drag.plane,new T.Vector3());if(!next)return;
+    if(!drag.moved&&Math.hypot(event.clientX-down.x,event.clientY-down.y)<4)return;drag.moved=true;
+    const delta=next.sub(drag.start),pose=clampPose({...drag.pose,x:drag.pose.x+delta.x*1000,z:drag.pose.z+delta.z*1000},snap);pose.y=drag.pose.y;pose.yaw=drag.pose.yaw;layout={...layout,[drag.id]:pose};applyLayout();draw();onLayout(drag.id,pose);
+  }
+  function endDrag(event){if(!drag||event.pointerId!==drag.pointerId)return false;const id=drag.pointerId;drag=null;down=null;controls.enabled=true;if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);event.stopImmediatePropagation();return true;}
+  function onUp(event){if(endDrag(event))return;if(!down||event.pointerId!==down.id)return;const d=down;down=null;if(Math.hypot(event.clientX-d.x,event.clientY-d.y)>5)return;selectPart(pick(event));}
+  function onCancel(event){if(!endDrag(event))down=null;}
+  canvas.addEventListener('pointerdown',onDown,true);canvas.addEventListener('pointermove',onMove,true);canvas.addEventListener('pointerup',onUp,true);canvas.addEventListener('pointercancel',onCancel,true);canvas.dataset.selectedPart='robot';
   function setStyle(value){style=value;const realistic=value==='material'||value==='studio';applyMaterialStyle(realistic?'material':'technical');scene.environmentIntensity=realistic?.98:.35;hemi.intensity=realistic?.55:1.55;sun.intensity=realistic?3.15:1.75;fill.intensity=realistic?.6:.85;rim.intensity=realistic?1.15:0;renderer.toneMappingExposure=realistic?.88:1.1;canvas.dataset.renderStyle=value;refreshBackdrop();}
 
-  function refreshBackdrop(){const dark=theme==='dark',studio=style==='studio';scene.background=new T.Color(dark?0x202935:0xf0f2f5);floor.material.map=studio?null:(dark?darkGrid:lightGrid);floor.material.color.setHex(studio?(dark?0x303944:0xe6e9eb):0xffffff);floor.material.needsUpdate=true;line.visible=!studio;line.material.color.setHex(dark?0x101a24:0x202830);}
+  function refreshBackdrop(){const dark=theme==='dark',studio=style==='studio';scene.background=new T.Color(dark?0x202935:0xf0f2f5);floor.material.map=studio?null:(dark?darkGrid:lightGrid);floor.material.color.setHex(studio?(dark?0x303944:0xe6e9eb):0xffffff);floor.material.needsUpdate=true;line.visible=!studio&&!design;line.material.color.setHex(dark?0x101a24:0x202830);}
   function setTheme(value){theme=value;refreshBackdrop();}
   function setCamera(mode,position){view=mode;const close=mode!=='track';target.copy(close?position:new T.Vector3(.5,0,0));target.y=mode==='track'?.035:.052;controls.target.copy(target);
     if(mode==='top') camera.position.copy(target).add(new T.Vector3(0,.40,.0001));
@@ -75,18 +90,18 @@ export function createWebGLView(canvas,{onSelect=()=>{}}={}) {
   function render(frame,{camera:mode='focus',theme:requestedTheme='light',fault='none',style:requestedStyle='material'}={}) {
     lastFrame=frame;
     if(![frame.x,frame.y,frame.heading].every(Number.isFinite))return;
-    position.set(frame.x,0,frame.y);bot.position.copy(position);bot.rotation.y=-frame.heading;
-    contactShadow.position.set(frame.x,.0015,frame.y);contactShadow.rotation.z=frame.heading;
+    position.set(design?0:frame.x,0,design?0:frame.y);bot.position.copy(position);bot.rotation.y=design?0:-frame.heading;
+    contactShadow.position.set(position.x,.0015,position.z);contactShadow.rotation.z=design?0:frame.heading;contactShadow.visible=!design;
     sun.target.position.copy(position);sun.position.copy(position).add(new T.Vector3(.7,1.1,.8));
-    wheels[0].rotation.z=-frame.leftTicks*Math.PI*2/48;wheels[1].rotation.z=-frame.rightTicks*Math.PI*2/48;
+    wheels[0].rotation.z=design?0:-frame.leftTicks*Math.PI*2/48;wheels[1].rotation.z=design?0:-frame.rightTicks*Math.PI*2/48;
     // Left corresponds to positive lateral coordinate in the plant.
-    sensors[0].material.emissive.setHex(fault==='left-sensor-open'?0xb7242b:0x000000);sensors[0].material.emissiveIntensity=fault==='left-sensor-open'?.65:0;
+    sensors[0].material.emissive.setHex(!design&&fault==='left-sensor-open'?0xb7242b:0x000000);sensors[0].material.emissiveIntensity=!design&&fault==='left-sensor-open'?.65:0;
     if(requestedTheme!==theme)setTheme(requestedTheme);
     if(requestedStyle!==style)setStyle(requestedStyle);
     if(view!==mode||!hasFrame)setCamera(mode,position);
     else if(mode!=='track') { const delta=new T.Vector3().subVectors(position,lastPosition);camera.position.add(delta);controls.target.add(delta);controls.update(); }
     lastPosition.copy(position);hasFrame=true;draw();
-    canvas.dataset.renderer='webgl';canvas.dataset.leftTicks=String(frame.leftTicks);canvas.dataset.rightTicks=String(frame.rightTicks);
+    canvas.dataset.renderer='webgl';canvas.dataset.designMode=String(design);canvas.dataset.leftTicks=design?'':String(frame.leftTicks);canvas.dataset.rightTicks=design?'':String(frame.rightTicks);
   }
-  return {render,selectPart,drawing(){return createAssemblyDrawing(bot)},reset(){if(lastFrame){position.set(lastFrame.x,0,lastFrame.y);setCamera(view,position);draw()}},dispose(){canvas.removeEventListener('pointerdown',onDown);canvas.removeEventListener('pointerup',onUp);controls.dispose();for(const lines of highlighted){lines.parent?.remove(lines);lines.geometry.dispose()}highlightMaterial.dispose();environment?.dispose();lightGrid.dispose();darkGrid.dispose();renderer.dispose()}};
+  return {render,selectPart,setLayout,setDesign,drawing(){return createAssemblyDrawing(bot,{design})},reset(){if(lastFrame){position.set(design?0:lastFrame.x,0,design?0:lastFrame.y);setCamera(view,position);draw()}},dispose(){canvas.removeEventListener('pointerdown',onDown,true);canvas.removeEventListener('pointerup',onUp,true);canvas.removeEventListener('pointermove',onMove,true);canvas.removeEventListener('pointercancel',onCancel,true);controls.dispose();for(const lines of highlighted){lines.parent?.remove(lines);lines.geometry.dispose()}highlightMaterial.dispose();environment?.dispose();lightGrid.dispose();darkGrid.dispose();renderer.dispose()}};
 }
