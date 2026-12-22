@@ -161,3 +161,6 @@ Added a neutral-pose design-only mode and movable assembly pivots, X/Z-plane ray
 
 ### 2026-12-22 – Custom Robotics design project
 Added a blank reusable visual component catalog and separately persisted project. Reuse seven stock assembly meshes at absolute workbench poses, independent instances, direct drag or numeric positioning, removal and confirmed clear, strict bounded versioned JSON, geometry-derived drawing with empty safeguard. Original controlled line follower and stock layout restored on mode switch; custom geometry is illustrative and not simulated or wired. No external models or new dependencies. Tests: component schema/duplicate-instance roundtrip; actual Chromium WebGL interactions and drawing export, existing stock regression.
+
+## 2026-12-22 – Custom robotics connectivity
+Implemented v2 custom-design connection persistence/import (v1 compatible), generic typed mesh-local ports and actual wire curves following part transforms, point-to-point topology checks, cascade removal and net/BOM JSON export. Existing stock simulation and original design layout remain independent. No pinout or electrical/collision/dynamics certification; generic terminal roles and limited connectivity are deliberately disclosed. Added tests for invalid endpoint links and migration plus real browser connection, transform and persistence regression.

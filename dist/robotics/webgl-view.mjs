@@ -3,6 +3,7 @@ import {createRobotMesh,applyMaterialStyle} from './mesh-robot.mjs';
 import {createAssemblyDrawing} from './assembly-drawing.mjs';
 import {movableParts,emptyLayout,clampPose} from './assembly-layout.mjs';
 import {catalog} from './component-project.mjs';
+import {terminals} from './connectivity.mjs';
 
 export function createWebGLView(canvas,{onSelect=()=>{},onLayout=()=>{},onProjectPose=()=>{}}={}) {
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
@@ -39,18 +40,41 @@ export function createWebGLView(canvas,{onSelect=()=>{},onLayout=()=>{},onProjec
   const templates=Object.fromEntries(Object.keys(catalog).map(type=>{
     const mesh=groups[type].clone(true);mesh.position.set(0,0,0);mesh.quaternion.identity();
     mesh.traverse(o=>{delete o.userData.partId;if(o.isMesh&&sensors.some(sensor=>sensor.material===o.material)){o.material=o.material.clone();o.material.emissive.setHex(0x000000);o.material.emissiveIntensity=0;}});
+    // Catalog-only motor contacts on the upper gearbox housing; original simulation mesh stays unchanged.
+    if(type.startsWith('motor-'))for(const t of terminals[type]){
+      const contact=new T.Mesh(new T.BoxGeometry(.002,.003,.002),new T.MeshStandardMaterial({color:0xc9a35a,metalness:.7,roughness:.35}));
+      contact.position.set(...t.position);contact.position.y-=.0015;mesh.add(contact);
+    }
     const box=new T.Box3().setFromObject(mesh,true),centre=box.getCenter(new T.Vector3());
     mesh.position.set(-centre.x,-box.min.y,-centre.z);
     const wrapper=new T.Group();wrapper.add(mesh);return [type,wrapper];
   }));
+  const wiresRoot=new T.Group();wiresRoot.name='Project wires';customRoot.add(wiresRoot);
+  const wireMaterials={supply:new T.MeshStandardMaterial({color:0xb93435}),ground:new T.MeshStandardMaterial({color:0x30363c}),motor:new T.MeshStandardMaterial({color:0xba8732}),signal:new T.MeshStandardMaterial({color:0x257aa9})};
+  let wires=[];
   let design=false,custom=false,project=[],customGroups={},layout=emptyLayout(),snap=true,drag=null;
   function activeGroups(){return custom?customGroups:groups}
   function activeRoot(){return custom?customRoot:bot}
   function movable(id){return custom?Object.hasOwn(customGroups,id):movableParts.includes(id)}
   function poseOf(id){return custom?project.find(p=>p.id===id)?.pose:layout[id]}
-  function applyProject(){for(const p of project){const g=customGroups[p.id];if(!g)continue;g.position.set(p.pose.x/1000,p.pose.y/1000,p.pose.z/1000);g.rotation.y=p.pose.yaw*Math.PI/180;}}
-  function setProject(next,{snap:enabled=true}={}){
-    snap=enabled;project=next;
+  function refreshWires(){
+    for(const mesh of [...wiresRoot.children]){mesh.geometry.dispose();mesh.removeFromParent();}
+    const positions=[];
+    for(const w of wires){
+      const a=customGroups[w.from.part],b=customGroups[w.to.part];if(!a||!b)continue;
+      const ta=terminals[a.userData.type].find(t=>t.id===w.from.port),tb=terminals[b.userData.type].find(t=>t.id===w.to.port);
+      const point=(g,t)=>customRoot.worldToLocal(g.children[0].localToWorld(new T.Vector3(...t.position)));
+      const start=point(a,ta),end=point(b,tb),h=Math.max(start.y,end.y)+.018;
+      const first=start.clone(),last=end.clone();first.y=h;last.y=h;
+      const curve=new T.CatmullRomCurve3([start,first,last,end]);
+      const wire=new T.Mesh(new T.TubeGeometry(curve,24,.0011,8,false),wireMaterials[ta.kind]);wiresRoot.add(wire);
+      positions.push([start.toArray(),end.toArray()]);
+    }
+    canvas.dataset.wireCount=String(positions.length);canvas.dataset.wireEndpoints=JSON.stringify(positions);
+  }
+  function applyProject(){for(const p of project){const g=customGroups[p.id];if(!g)continue;g.position.set(p.pose.x/1000,p.pose.y/1000,p.pose.z/1000);g.rotation.y=p.pose.yaw*Math.PI/180;}refreshWires();}
+  function setProject(next,{snap:enabled=true,connections=wires}={}){
+    snap=enabled;project=next;wires=connections;
     const ids=new Set(next.map(p=>p.id));
     if(custom&&selected!=='robot'&&(!ids.has(selected)||customGroups[selected]?.userData.type!==next.find(p=>p.id===selected)?.type))selectPart('robot',{notify:false});
     for(const [id,g] of Object.entries(customGroups))if(!ids.has(id)||g.userData.type!==next.find(p=>p.id===id)?.type){g.removeFromParent();delete customGroups[id];}
@@ -87,7 +111,7 @@ export function createWebGLView(canvas,{onSelect=()=>{},onLayout=()=>{},onProjec
     draw();if(notify)onSelect(next);
   }
   function setRay(event){const rect=canvas.getBoundingClientRect();pointer.set(2*(event.clientX-rect.left)/rect.width-1,1-2*(event.clientY-rect.top)/rect.height);raycaster.setFromCamera(pointer,camera);}
-  function pick(event){setRay(event);for(const hit of raycaster.intersectObject(activeRoot(),true)){if(!hit.object.isMesh)continue;let node=hit.object;while(node&&!node.userData.partId)node=node.parent;if(node?.visible&&node.userData.partId)return node.userData.partId;}return 'robot';}
+  function pick(event){setRay(event);for(const hit of raycaster.intersectObject(activeRoot(),true)){if(!hit.object.isMesh||hit.object.parent===wiresRoot)continue;let node=hit.object;while(node&&!node.userData.partId)node=node.parent;if(node?.visible&&node.userData.partId)return node.userData.partId;}return 'robot';}
   function onDown(event){if(!event.isPrimary||event.button!==0)return;down={x:event.clientX,y:event.clientY,id:event.pointerId};
     if(!design)return;const id=pick(event);if(!movable(id))return;
     selectPart(id);const group=activeGroups()[id],origin=group.getWorldPosition(new T.Vector3()),plane=new T.Plane(new T.Vector3(0,1,0),-origin.y),start=raycaster.ray.intersectPlane(plane,new T.Vector3());if(!start)return;

@@ -4,18 +4,33 @@ import {mountSuite} from '../suite/shell.mjs';
 import {createWebGLView} from './webgl-view.mjs';
 import {partNames,inspectPart} from './part-inspector.mjs';
 import {movableParts,emptyLayout,loadSavedLayout,storeLayout,parseLayout,encodeLayout,clampPose} from './assembly-layout.mjs';
-import {catalog,maxParts,emptyProject,addPart,parseProject,encodeProject,loadSavedProject,storeProject} from './component-project.mjs';
+import {catalog,maxParts,emptyProject,addPart} from './component-project.mjs';
+import {terminals,endpointKey,validateWires,parseConnectedProject,encodeConnectedProject,loadConnectedProject,storeConnectedProject,exportConnectivity} from './connectivity.mjs';
 const $ = id => document.getElementById(id);
 let run, isReplay = false, playing = false, started, animation = 0, adc = [];
-let spatialView,selectedPart='robot',design=false,custom=false,layout=emptyLayout(),project=emptyProject();
-try{layout=loadSavedLayout(window.localStorage);project=loadSavedProject(window.localStorage)}catch{}
+let spatialView,selectedPart='robot',design=false,custom=false,layout=emptyLayout(),project=emptyProject(),wires=[];
+try{layout=loadSavedLayout(window.localStorage);({parts:project,wires}=loadConnectedProject(window.localStorage))}catch{}
 const poseInputs={x:'layoutX',y:'layoutY',z:'layoutZ',yaw:'layoutYaw'};
 function currentPart(){return project.find(p=>p.id===selectedPart)}
 function movable(){return custom?!!currentPart():movableParts.includes(selectedPart)}
 function partTitle(id){const p=project.find(p=>p.id===id);return custom?(p?catalog[p.type]+' · #'+p.id.slice(1):'Design project'):(partNames[id]||partNames.robot)}
 function updatePoseForm(){const editable=movable(),pose=custom?currentPart()?.pose:layout[selectedPart];for(const [key,id] of Object.entries(poseInputs)){$(id).disabled=!editable;$(id).value=editable?pose[key]:'';}$('applyPose').disabled=$('resetPart').disabled=!editable;$('removeComponent').disabled=!custom||!editable;$('layoutForm').hidden=custom&&!editable;$('poseNote').hidden=custom&&!editable;}
-function saveLocal(){let saved=false;try{saved=custom?storeProject(window.localStorage,project):storeLayout(window.localStorage,layout)}catch{}$('layoutStatus').textContent=saved?'Saved locally in this browser.':'Local storage unavailable. Save JSON to keep this layout.';}
-function applyLayout(){if(custom)spatialView?.setProject(project,{snap:$('layoutSnap').checked});else spatialView?.setLayout(layout,{snap:$('layoutSnap').checked});updatePoseForm();saveLocal();}
+function saveLocal(){let saved=false;try{saved=custom?storeConnectedProject(window.localStorage,project,wires):storeLayout(window.localStorage,layout)}catch{}$('layoutStatus').textContent=saved?'Saved locally in this browser.':'Local storage unavailable. Save JSON to keep this layout.';}
+function applyLayout(){if(custom)spatialView?.setProject(project,{snap:$('layoutSnap').checked,connections:wires});else spatialView?.setLayout(layout,{snap:$('layoutSnap').checked});updatePoseForm();saveLocal();populateConnections();}
+function populateConnections(){
+  const labels=new Map(project.flatMap(p=>terminals[p.type].map(t=>[p.id+'/'+t.id,partTitle(p.id)+' · '+t.id+' ('+t.kind+')'])));
+  const used=new Set(wires.flatMap(w=>[endpointKey(w.from),endpointKey(w.to)]));
+  const options=[...labels].filter(([key])=>!used.has(key));
+  const fill=(id,items)=>{$(id).replaceChildren(...items.map(([value,label])=>new Option(label,value)))};
+  fill('wireFrom',options);fill('wireTo',options);if(options.length>1)$('wireTo').selectedIndex=1;
+  fill('wirePicker',wires.map((w,i)=>[String(i),labels.get(endpointKey(w.from))+' → '+labels.get(endpointKey(w.to))]));
+  $('wireStatus').textContent=wires.length+' connection(s); '+(labels.size-used.size)+' open terminals. Topology only.';
+  $('connectWire').disabled=options.length<2;$('removeWire').disabled=!wires.length;$('exportConnectivity').disabled=!project.length;
+}
+function readEndpoint(id){const [part,port]=$(id).value.split('/');return {part,port}}
+$('connectWire').addEventListener('click',()=>{if(!custom)return;try{wires=validateWires(project,[...wires,{from:readEndpoint('wireFrom'),to:readEndpoint('wireTo')}]);applyLayout()}catch(error){$('wireStatus').textContent=error.message}});
+$('removeWire').addEventListener('click',()=>{if(!custom||!wires.length)return;wires=wires.filter((_,i)=>i!==Number($('wirePicker').value));applyLayout()});
+$('exportConnectivity').addEventListener('click',()=>{if(!custom)return;const url=URL.createObjectURL(new Blob([JSON.stringify(exportConnectivity(project,wires),null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='fluxbench-connectivity.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)});
 function populateParts(){
   const entries=custom?[['robot','Design project'],...project.map(p=>[p.id,partTitle(p.id)])]:Object.entries(partNames);
   $('partPicker').replaceChildren(...entries.map(([id,title])=>{const option=document.createElement('option');option.value=id;option.textContent=title;return option}));
@@ -23,7 +38,7 @@ function populateParts(){
   if(!custom)$('partPicker').querySelector('[value="harness"]').disabled=design;
   $('projectCount').textContent=project.length?project.length+' / '+maxParts+' components':'Empty workbench. Choose a component to get started.';
   $('addComponent').disabled=project.length>=maxParts;$('assemblyDrawing').disabled=!spatialView||(custom&&!project.length);
-  $('resetLayout').disabled=custom&&!project.length;
+  $('resetLayout').disabled=custom&&!project.length;populateConnections();
 }
 for(const [id,title] of Object.entries(catalog)){const option=document.createElement('option');option.value=id;option.textContent=title;$('catalogPicker').append(option)}
 function showSelection(id){selectedPart=id;$('partPicker').value=id;if(design)updatePoseForm();if(run)renderInspector(run.frames[Number($('seek').value)])}
@@ -143,14 +158,14 @@ function setWorkspace(mode){
   $('designMode').hidden=custom;$('designMode').textContent=design?'Back to simulation':'Edit layout';$('designMode').setAttribute('aria-pressed',String(design&&!custom));
   $('customMode').textContent=custom?'Back to simulation':'Build project';$('customMode').setAttribute('aria-pressed',String(custom));
   $('workspaceMode').textContent=custom?'Custom design only':design?'Assembly design only':'Behavioral simulation';$('inspectorMode').textContent=design?'Design only':'Simulation';
-  $('catalogPanel').hidden=!custom;$('layoutEditor').hidden=!design;for(const id of ['testConditions','firmwareExport','telemetry','readout','robotTimeline','replayStatus','play'])$(id).hidden=design;
+  $('catalogPanel').hidden=!custom;$('connectionEditor').hidden=!custom;$('layoutEditor').hidden=!design;for(const id of ['testConditions','firmwareExport','telemetry','readout','robotTimeline','replayStatus','play'])$(id).hidden=design;
   $('camera').querySelector('[value="track"]').disabled=design;
   $('poseNote').textContent=custom?'Place parts using absolute workbench coordinates. Y is height above the work surface.':'Position offsets relative to the stock assembly. Drag movable components in 3D or enter exact offsets.';
-  $('designNote').textContent=custom?'Visual components only; fit, wiring and dynamics are not validated. Simulation is the separate original example robot.':'Design only. Cables are hidden; fit, connections and dynamics are not validated. Switching to Simulation restores the original robot.';
+  $('designNote').textContent=custom?'Generic terminal links only; physical routing, electrical ratings and dynamics are not validated. Simulation is the separate original example robot.':'Design only. Cables are hidden; fit, connections and dynamics are not validated. Switching to Simulation restores the original robot.';
   $('resetLayout').textContent=custom?'Clear project':'Reset layout';$('openLabel').textContent=custom?'Open saved project':'Open saved layout';$('layoutStatus').textContent='';
   $('sceneNote').textContent=design?'Design only · Drag a movable component to relocate it on the X/Z plane. Drag empty space to orbit. No simulation or wiring validation.':'Behavioral controller; replay supports compiled Uno runs. Idealized motor, battery and surface; Mesh geometry is illustrative, not a mechanical CAD model. Click any part to inspect it. Drag to orbit, scroll to zoom.';
   spatialView.setCustom(custom);spatialView.setDesign(design);
-  if(custom)spatialView.setProject(project,{snap:$('layoutSnap').checked});
+  if(custom)spatialView.setProject(project,{snap:$('layoutSnap').checked,connections:wires});
   else spatialView.setLayout(layout,{snap:$('layoutSnap').checked});
   populateParts();spatialView.selectPart(selectedPart,{notify:false});if(design)updatePoseForm();render(Number($('seek').value));
 }
@@ -158,15 +173,15 @@ $('designMode').addEventListener('click',()=>setWorkspace(design?'simulation':'l
 $('customMode').addEventListener('click',()=>setWorkspace(custom?'simulation':'custom'));
 function selectNew(id){populateParts();showSelection(id);spatialView.selectPart(id,{notify:false});}
 $('addComponent').addEventListener('click',()=>{if(!custom)return;try{project=addPart(project,$('catalogPicker').value);applyLayout();selectNew(project.at(-1).id)}catch(error){$('layoutStatus').textContent=error.message}});
-$('removeComponent').addEventListener('click',()=>{if(!custom||!movable())return;project=project.filter(p=>p.id!==selectedPart);applyLayout();selectNew('robot')});
-$('layoutSnap').addEventListener('change',()=>{if(custom)spatialView?.setProject(project,{snap:$('layoutSnap').checked});else spatialView?.setLayout(layout,{snap:$('layoutSnap').checked})});
+$('removeComponent').addEventListener('click',()=>{if(!custom||!movable())return;project=project.filter(p=>p.id!==selectedPart);wires=wires.filter(w=>w.from.part!==selectedPart&&w.to.part!==selectedPart);applyLayout();selectNew('robot')});
+$('layoutSnap').addEventListener('change',()=>{if(custom)spatialView?.setProject(project,{snap:$('layoutSnap').checked,connections:wires});else spatialView?.setLayout(layout,{snap:$('layoutSnap').checked})});
 function setPose(pose){if(custom)project=project.map(p=>p.id===selectedPart?{...p,pose}:p);else layout={...layout,[selectedPart]:pose};applyLayout()}
 $('layoutForm').addEventListener('submit',event=>{event.preventDefault();if(!design||!movable())return;const pose=Object.fromEntries(Object.entries(poseInputs).map(([k,id])=>[k,$(id).valueAsNumber]));try{setPose(clampPose(pose,$('layoutSnap').checked))}catch(error){$('layoutStatus').textContent=error.message}});
 $('resetPart').addEventListener('click',()=>{if(design&&movable())setPose({x:0,y:0,z:0,yaw:0})});
-$('resetLayout').addEventListener('click',()=>{if(!design)return;if(custom){if(project.length&&!window.confirm('Clear every component in the saved design project?'))return;project=emptyProject();applyLayout();selectNew('robot')}else{layout=emptyLayout();applyLayout()}});
-$('saveLayout').addEventListener('click',()=>{if(!design)return;const url=URL.createObjectURL(new Blob([custom?encodeProject(project):encodeLayout(layout)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=custom?'fluxbench-design-project.json':'fluxbench-assembly-layout.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)});
+$('resetLayout').addEventListener('click',()=>{if(!design)return;if(custom){if(project.length&&!window.confirm('Clear every component in the saved design project?'))return;project=emptyProject();wires=[];applyLayout();selectNew('robot')}else{layout=emptyLayout();applyLayout()}});
+$('saveLayout').addEventListener('click',()=>{if(!design)return;const url=URL.createObjectURL(new Blob([custom?encodeConnectedProject(project,wires):encodeLayout(layout)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=custom?'fluxbench-design-project.json':'fluxbench-assembly-layout.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)});
 let layoutGeneration=0;
-$('openLayout').addEventListener('change',async()=>{const file=$('openLayout').files[0],gen=++layoutGeneration,customAtOpen=custom;if(!design||!file)return;try{if(file.size>50000)throw Error('Layout is too large.');const source=await file.text();const next=customAtOpen?parseProject(source):parseLayout(source);if(!design||gen!==layoutGeneration)return;if(custom){project=next;applyLayout();selectNew('robot')}else{layout=next;applyLayout()}}catch(error){if(design&&gen===layoutGeneration)$('layoutStatus').textContent=error.message}finally{$('openLayout').value=''}});
+$('openLayout').addEventListener('change',async()=>{const file=$('openLayout').files[0],gen=++layoutGeneration,customAtOpen=custom;if(!design||!file)return;try{if(file.size>50000)throw Error('Layout is too large.');const source=await file.text();const next=customAtOpen?parseConnectedProject(source):parseLayout(source);if(!design||gen!==layoutGeneration)return;if(custom){project=next.parts;wires=next.wires;applyLayout();selectNew('robot')}else{layout=next;applyLayout()}}catch(error){if(design&&gen===layoutGeneration)$('layoutStatus').textContent=error.message}finally{$('openLayout').value=''}});
 
 $('assemblyDrawing').addEventListener('click',()=>{
   if(!spatialView)return;

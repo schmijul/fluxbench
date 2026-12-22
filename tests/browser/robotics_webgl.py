@@ -158,7 +158,8 @@ def main():
         page.locator('#drawingClose').click()
         with page.expect_download() as downloaded: page.locator('#saveLayout').click()
         custom_saved=json.loads(downloaded.value.path().read_text())
-        assert custom_saved['format']=='fluxbench-robot-design-v1'
+        assert custom_saved['format']=='fluxbench-robot-design-v2'
+        assert custom_saved['wires']==[]
         assert [p['id'] for p in custom_saved['parts']]==['p1','p2']
         assert all(p['type']=='battery' for p in custom_saved['parts'])
         assert custom_saved['parts'][1]['pose']['x']==-150
@@ -185,6 +186,55 @@ def main():
         page.locator('#resetLayout').click()
         expect(canvas).to_have_attribute('data-project-count','0')
         expect(page.locator('#assemblyDrawing')).to_be_disabled()
+        # Import legacy v1, connect real battery and driver terminals, follow transforms.
+        legacy={'format':'fluxbench-robot-design-v1','parts':[{'id':'p1','type':'battery','pose':{'x':-75,'y':0,'z':0,'yaw':0}},{'id':'p2','type':'driver','pose':{'x':75,'y':0,'z':0,'yaw':0}}]}
+        page.locator('#openLayout').set_input_files({'name':'legacy.json','mimeType':'application/json','buffer':json.dumps(legacy).encode()})
+        expect(canvas).to_have_attribute('data-project-count','2')
+        page.locator('#connectionEditor summary').click()
+        def connect(a,b):
+            page.locator('#wireFrom').select_option(a)
+            page.locator('#wireTo').select_option(b)
+            page.locator('#connectWire').click()
+        connect('p1/+','p2/GND')
+        expect(page.locator('#wireStatus')).to_contain_text('same type')
+        connect('p1/+','p2/VIN');connect('p1/-','p2/GND')
+        expect(canvas).to_have_attribute('data-wire-count','2')
+        old=json.loads(canvas.get_attribute('data-wire-endpoints'))
+        page.locator('#partPicker').select_option('p1')
+        page.locator('#layoutX').fill('-100');page.locator('#layoutYaw').fill('90')
+        page.locator('#applyPose').click()
+        new=json.loads(canvas.get_attribute('data-wire-endpoints'))
+        assert new[0][0]!=old[0][0] and new[0][1]==old[0][1]
+        # Actual pointer drag: use top camera and project the first part (left of center).
+        page.locator('#camera').select_option('top')
+        page.locator('#resetCamera').click()
+        bounds=canvas.bounding_box()
+        # At camera height .75, FOV 42°, x=-.1 maps to center minus ~0.174 canvas heights.
+        x=bounds['x']+bounds['width']/2-.174*bounds['height']
+        y=bounds['y']+bounds['height']/2
+        page.mouse.move(x,y);page.mouse.down();page.mouse.move(x+55,y+25,steps=6);page.mouse.up()
+        dragged=json.loads(canvas.get_attribute('data-wire-endpoints'))
+        assert dragged[0][0]!=new[0][0] and dragged[0][1]==new[0][1]
+        with page.expect_download() as downloaded: page.locator('#exportConnectivity').click()
+        exported=json.loads(downloaded.value.path().read_text())
+        assert len(exported['nets'])==2 and len(exported['bom'])==2
+        page.reload();expect(canvas).to_have_attribute('data-design-mode','false')
+        page.locator('#customMode').click()
+        expect(canvas).to_have_attribute('data-wire-count','2')
+        assert json.loads(canvas.get_attribute('data-wire-endpoints'))==dragged
+        page.locator('#connectionEditor summary').click()
+        page.locator('#removeWire').click()
+        expect(canvas).to_have_attribute('data-wire-count','1')
+        page.locator('#partPicker').select_option('p1')
+        page.locator('#removeComponent').click()
+        expect(canvas).to_have_attribute('data-wire-count','0')
+        page.locator('#customMode').click()
+        page.locator('#assemblyDrawing').click()
+        assert page.locator('#drawingImage').get_attribute('src')==stock_drawing
+        page.locator('#drawingClose').click()
+        page.locator('#customMode').click()
+        page.once('dialog',lambda dialog: dialog.accept())
+        page.locator('#resetLayout').click()
         if args.proof_directory:
             def place(part,x,y,z,yaw=0):
                 page.locator('#catalogPicker').select_option(part)
@@ -199,6 +249,12 @@ def main():
             place('motor-left',0,0,65)
             place('motor-right',0,0,-65)
             place('sensor',100,10,0)
+            if page.locator('#connectionEditor').get_attribute('open') is None:
+                page.locator('#connectionEditor summary').click()
+            connect('p4/+','p3/VIN');connect('p4/-','p3/GND')
+            connect('p3/L-A','p5/A');connect('p3/L-B','p5/B')
+            connect('p3/R-A','p6/A');connect('p3/R-B','p6/B')
+            connect('p2/SIGNAL-1','p7/SIGNAL-1')
             page.locator('#partPicker').select_option('robot')
             page.locator('#renderStyle').select_option('studio')
             page.locator('#resetCamera').click()
