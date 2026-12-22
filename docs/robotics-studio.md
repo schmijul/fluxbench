@@ -14,3 +14,7 @@ The default line follower is behavioral, not compiled Arduino firmware. Power is
 ## Development notes
 
 Built a separate scene and stepped plant to avoid tying simulation to frames. Nominal, weak battery and disconnected sensor runs diverge measurably; added surface and payload presets. Browser checks cover desktop and phone width, file load, scene code without page errors, changed supply, playback and trace export; headless tests cover deterministic replay, event contract and preset effects. The environment's system Chromium wrapper lacked its actual binary; the smoke was rerun successfully using an already installed Chromium binary.
+
+## Rendering and part inspection
+
+The WebGL viewport offers Realistic materials, Technical, and Studio inspection. Studio inspection hides only the course markings and grid; the plant, sensor readings, trace and controls remain the same. Use the other modes to see the actual course. The geometry includes representative fasteners, board supports, power terminals, sensor bracket and a passive caster. These are illustrative meshes, not a mechanical CAD model, verified wiring diagram or extra simulated contacts. Click an assembly or use the keyboard-accessible part selector to inspect the existing simulated values. A projected fallback remains available without WebGL.

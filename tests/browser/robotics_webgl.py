@@ -32,6 +32,10 @@ def main():
         page.locator('#renderStyle').select_option('technical')
         expect(canvas).to_have_attribute('data-render-style','technical')
         assert canvas.screenshot()!=original,'material mode must change rendering'
+        page.locator('#renderStyle').select_option('studio')
+        expect(canvas).to_have_attribute('data-render-style','studio')
+        expect(page.locator('#readout')).to_contain_text('3.69 V')
+        assert canvas.screenshot()!=original,'studio mode must change backdrop'
         page.locator('#renderStyle').select_option('material')
         page.locator('#partPicker').select_option('robot')
         page.locator('#fault').select_option('none')
