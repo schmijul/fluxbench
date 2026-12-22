@@ -1,5 +1,6 @@
 import {THREE as T,OrbitControls,RoomEnvironment} from './vendor/three-robotics.mjs';
 import {createRobotMesh,applyMaterialStyle} from './mesh-robot.mjs';
+import {createAssemblyDrawing} from './assembly-drawing.mjs';
 
 export function createWebGLView(canvas,{onSelect=()=>{}}={}) {
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
@@ -87,5 +88,5 @@ export function createWebGLView(canvas,{onSelect=()=>{}}={}) {
     lastPosition.copy(position);hasFrame=true;draw();
     canvas.dataset.renderer='webgl';canvas.dataset.leftTicks=String(frame.leftTicks);canvas.dataset.rightTicks=String(frame.rightTicks);
   }
-  return {render,selectPart,reset(){if(lastFrame){position.set(lastFrame.x,0,lastFrame.y);setCamera(view,position);draw()}},dispose(){canvas.removeEventListener('pointerdown',onDown);canvas.removeEventListener('pointerup',onUp);controls.dispose();for(const lines of highlighted){lines.parent?.remove(lines);lines.geometry.dispose()}highlightMaterial.dispose();environment?.dispose();lightGrid.dispose();darkGrid.dispose();renderer.dispose()}};
+  return {render,selectPart,drawing(){return createAssemblyDrawing(bot)},reset(){if(lastFrame){position.set(lastFrame.x,0,lastFrame.y);setCamera(view,position);draw()}},dispose(){canvas.removeEventListener('pointerdown',onDown);canvas.removeEventListener('pointerup',onUp);controls.dispose();for(const lines of highlighted){lines.parent?.remove(lines);lines.geometry.dispose()}highlightMaterial.dispose();environment?.dispose();lightGrid.dispose();darkGrid.dispose();renderer.dispose()}};
 }

@@ -39,6 +39,18 @@ def main():
         page.locator('#renderStyle').select_option('material')
         page.locator('#partPicker').select_option('robot')
         page.locator('#fault').select_option('none')
+        before_drawing=page.locator('#readout').inner_text()
+        page.locator('#assemblyDrawing').click()
+        expect(page.locator('#drawingDialog')).to_be_visible(timeout=20000)
+        assert page.locator('#drawingImage').evaluate('(img)=>img.naturalWidth===2046 && img.naturalHeight===656')
+        # The real PNG output is generated locally by the WebGL renderer.
+        with page.expect_download() as downloaded:
+            page.locator('#drawingSave').click()
+        assert downloaded.value.suggested_filename=='fluxbench-assembly-drawing.png'
+        page.locator('#drawingClose').click()
+        expect(page.locator('#drawingDialog')).not_to_be_visible()
+        assert page.locator('#readout').inner_text()==before_drawing
+        expect(canvas).to_have_attribute('data-renderer','webgl')
         original=canvas.screenshot()
         bounds=canvas.bounding_box()
         x,y=bounds['x']+bounds['width']*.45,bounds['y']+bounds['height']*.48
@@ -63,6 +75,7 @@ def main():
         page=browser.new_page()
         page.goto(url+'robotics/')
         expect(page.locator('#scene')).to_have_attribute('data-renderer','fallback')
+        expect(page.locator('#assemblyDrawing')).to_be_disabled()
         expect(page.locator('#readout')).to_contain_text('5.82 V')
         browser.close()
 

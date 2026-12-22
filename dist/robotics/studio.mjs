@@ -9,7 +9,7 @@ let spatialView,selectedPart='robot';
 for(const [id,title] of Object.entries(partNames)) {const option=document.createElement('option');option.value=id;option.textContent=title;$('partPicker').append(option)}
 function showSelection(id){selectedPart=id;$('partPicker').value=id;if(run)renderInspector(run.frames[Number($('seek').value)])}
 try { spatialView=createWebGLView($('scene'),{onSelect:showSelection}); $('renderMode').textContent='3D · WebGL'; }
-catch { const old=$('scene'),replacement=old.cloneNode(false);old.replaceWith(replacement);replacement.dataset.renderer='fallback';$('renderMode').textContent='2D projected fallback'; $('resetCamera').disabled=true; $('renderStyle').disabled=true; $('sceneNote').textContent='Projected fallback · no orbit controls. The behavioral simulation and trace export still work.'; }
+catch { const old=$('scene'),replacement=old.cloneNode(false);old.replaceWith(replacement);replacement.dataset.renderer='fallback';$('renderMode').textContent='2D projected fallback'; $('resetCamera').disabled=true; $('renderStyle').disabled=true; $('assemblyDrawing').disabled=true; $('sceneNote').textContent='Projected fallback · no orbit controls. The behavioral simulation and trace export still work.'; }
 function latestAt(rows, timeUs) {
   let lo = 0, hi = rows.length;
   while (lo < hi) {
@@ -110,3 +110,10 @@ $('partPicker').addEventListener('change',()=>{showSelection($('partPicker').val
 $('resetCamera').addEventListener('click',()=>spatialView?.reset());
 $('showInspector').addEventListener('click',()=>{$('robotInspector').hidden=!$('robotInspector').hidden;$('showInspector').setAttribute('aria-pressed',String(!$('robotInspector').hidden))});
 mountSuite({themeButton:$('suiteTheme'),sideButton:$('suitePanel'),onTheme:()=>render(Number($('seek').value))});
+
+$('assemblyDrawing').addEventListener('click',()=>{
+  if(!spatialView)return;
+  try{const {dataUrl}=spatialView.drawing();$('drawingImage').src=dataUrl;$('drawingSave').href=dataUrl;$('drawingStatus').textContent='';$('drawingDialog').showModal();}
+  catch(error){$('drawingStatus').textContent='Drawing unavailable: '+error.message;}
+});
+$('drawingClose').addEventListener('click',()=>$('drawingDialog').close());

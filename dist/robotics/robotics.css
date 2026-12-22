@@ -5,3 +5,5 @@
 #scene[data-renderer='webgl']{cursor:grab;touch-action:none}#scene[data-renderer='webgl']:active{cursor:grabbing}
 
 .part-selector{padding-top:10px}.part-note{margin:8px 0;font-size:12px;color:var(--suite-muted);line-height:1.4}
+
+#drawingDialog{width:min(96vw,1200px);max-width:96vw;max-height:92dvh;border:1px solid var(--suite-line);border-radius:8px;background:var(--suite-panel);color:var(--suite-ink);padding:16px;overflow:auto}#drawingDialog::backdrop{background:#121c2bcc}.drawing-header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap}.drawing-header h2{margin:0;font-size:19px}.drawing-header p{margin:5px 0;color:var(--suite-muted)}.drawing-actions{display:flex;gap:8px}.drawing-actions a{text-decoration:none;display:inline-flex;align-items:center}#drawingImage{width:100%;height:auto;display:block;border:1px solid var(--suite-line)}#drawingStatus{font-size:12px;color:var(--suite-muted)}

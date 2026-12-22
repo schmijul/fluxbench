@@ -150,3 +150,7 @@ The owner liked the WebGL step but asked for a more realistic rendering that can
 ## 2026-12-22 – studio inspection render refinement
 
 On the isolated rendering branch, refined metal and rubber roughness, added a rim light and stronger contact occlusion, improved PCB features, board mounts and connector geometry. An independent review found a detached caster mount and overlapping visual terminals; corrected them with a taller mount and a separate illustrative power terminal block. Added a studio inspection render option that hides the course visually without changing the existing plant, selectable assemblies or timing. Technical and realistic workbench modes remain. No CAD/netlist claims, merge or deployment.
+
+## 2026-12-22 – orthographic assembly reference
+
+On the isolated orthographic-drawing branch, generated actual top/front/side views from the mesh hierarchy rather than a second technical sketch. Same orthographic scale across all views; envelope derived by a model-local bounding box. Export a raster reference sheet from an independent renderer and preserve the original interactive model and readings. The drawing is not a dimensionally validated manufacturing model. Node tests cover nested transforms and orthographic dimensions; Chromium tests verify dialog and actual download, unchanged telemetry and fallback. No merge or deployment.

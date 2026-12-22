@@ -18,3 +18,7 @@ Built a separate scene and stepped plant to avoid tying simulation to frames. No
 ## Rendering and part inspection
 
 The WebGL viewport offers Realistic materials, Technical, and Studio inspection. Studio inspection hides only the course markings and grid; the plant, sensor readings, trace and controls remain the same. Use the other modes to see the actual course. The geometry includes representative fasteners, board supports, power terminals, sensor bracket and a passive caster. These are illustrative meshes, not a mechanical CAD model, verified wiring diagram or extra simulated contacts. Click an assembly or use the keyboard-accessible part selector to inspect the existing simulated values. A projected fallback remains available without WebGL.
+
+### Orthographic assembly reference
+
+Choose **3-view drawing** in the inspector to create a depth-tested top/front/side sheet from a clone of the actual displayed 3D assembly. The views share one orthographic display scale; the bounding-envelope dimensions are derived in millimetres from the real model geometry and its part transforms, not from separately entered dimensions. Camera and world pose are not part of the assembly dimensions. Select Save PNG to export the drawing. The original plant state and trace remain unchanged, and the drawing option is disabled in the projected fallback. This is a representative assembly reference, not a fabrication or tolerance drawing, full hidden-line algorithm, or a CAD export.
