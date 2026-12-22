@@ -4,19 +4,32 @@ import {mountSuite} from '../suite/shell.mjs';
 import {createWebGLView} from './webgl-view.mjs';
 import {partNames,inspectPart} from './part-inspector.mjs';
 import {movableParts,emptyLayout,loadSavedLayout,storeLayout,parseLayout,encodeLayout,clampPose} from './assembly-layout.mjs';
+import {catalog,maxParts,emptyProject,addPart,parseProject,encodeProject,loadSavedProject,storeProject} from './component-project.mjs';
 const $ = id => document.getElementById(id);
 let run, isReplay = false, playing = false, started, animation = 0, adc = [];
-let spatialView,selectedPart='robot',design=false,layout=emptyLayout();
-try{layout=loadSavedLayout(window.localStorage)}catch{}
+let spatialView,selectedPart='robot',design=false,custom=false,layout=emptyLayout(),project=emptyProject();
+try{layout=loadSavedLayout(window.localStorage);project=loadSavedProject(window.localStorage)}catch{}
 const poseInputs={x:'layoutX',y:'layoutY',z:'layoutZ',yaw:'layoutYaw'};
-function updatePoseForm(){const movable=movableParts.includes(selectedPart);for(const [key,id] of Object.entries(poseInputs)){$(id).disabled=!movable;$(id).value=movable?layout[selectedPart][key]:'';}$('applyPose').disabled=$('resetPart').disabled=!movable;}
-function saveLocal(){let saved=false;try{saved=storeLayout(window.localStorage,layout)}catch{}$('layoutStatus').textContent=saved?'Saved locally in this browser.':'Local storage unavailable. Save JSON to keep this layout.';}
-function applyLayout(){spatialView?.setLayout(layout,{snap:$('layoutSnap').checked});updatePoseForm();saveLocal();}
-
-for(const [id,title] of Object.entries(partNames)) {const option=document.createElement('option');option.value=id;option.textContent=title;$('partPicker').append(option)}
+function currentPart(){return project.find(p=>p.id===selectedPart)}
+function movable(){return custom?!!currentPart():movableParts.includes(selectedPart)}
+function partTitle(id){const p=project.find(p=>p.id===id);return custom?(p?catalog[p.type]+' · #'+p.id.slice(1):'Design project'):(partNames[id]||partNames.robot)}
+function updatePoseForm(){const editable=movable(),pose=custom?currentPart()?.pose:layout[selectedPart];for(const [key,id] of Object.entries(poseInputs)){$(id).disabled=!editable;$(id).value=editable?pose[key]:'';}$('applyPose').disabled=$('resetPart').disabled=!editable;$('removeComponent').disabled=!custom||!editable;$('layoutForm').hidden=custom&&!editable;$('poseNote').hidden=custom&&!editable;}
+function saveLocal(){let saved=false;try{saved=custom?storeProject(window.localStorage,project):storeLayout(window.localStorage,layout)}catch{}$('layoutStatus').textContent=saved?'Saved locally in this browser.':'Local storage unavailable. Save JSON to keep this layout.';}
+function applyLayout(){if(custom)spatialView?.setProject(project,{snap:$('layoutSnap').checked});else spatialView?.setLayout(layout,{snap:$('layoutSnap').checked});updatePoseForm();saveLocal();}
+function populateParts(){
+  const entries=custom?[['robot','Design project'],...project.map(p=>[p.id,partTitle(p.id)])]:Object.entries(partNames);
+  $('partPicker').replaceChildren(...entries.map(([id,title])=>{const option=document.createElement('option');option.value=id;option.textContent=title;return option}));
+  if(!entries.some(([id])=>id===selectedPart))selectedPart='robot';$('partPicker').value=selectedPart;
+  if(!custom)$('partPicker').querySelector('[value="harness"]').disabled=design;
+  $('projectCount').textContent=project.length?project.length+' / '+maxParts+' components':'Empty workbench. Choose a component to get started.';
+  $('addComponent').disabled=project.length>=maxParts;$('assemblyDrawing').disabled=!spatialView||(custom&&!project.length);
+  $('resetLayout').disabled=custom&&!project.length;
+}
+for(const [id,title] of Object.entries(catalog)){const option=document.createElement('option');option.value=id;option.textContent=title;$('catalogPicker').append(option)}
 function showSelection(id){selectedPart=id;$('partPicker').value=id;if(design)updatePoseForm();if(run)renderInspector(run.frames[Number($('seek').value)])}
-try { spatialView=createWebGLView($('scene'),{onSelect:showSelection,onLayout:(id,pose)=>{layout={...layout,[id]:pose};updatePoseForm();saveLocal()}}); $('renderMode').textContent='3D · WebGL'; }
-catch { const old=$('scene'),replacement=old.cloneNode(false);old.replaceWith(replacement);replacement.dataset.renderer='fallback';$('renderMode').textContent='2D projected fallback'; $('resetCamera').disabled=true; $('renderStyle').disabled=true; $('assemblyDrawing').disabled=true; $('designMode').disabled=true; $('sceneNote').textContent='Projected fallback · no orbit controls. The behavioral simulation and trace export still work.'; }
+try { spatialView=createWebGLView($('scene'),{onSelect:showSelection,onLayout:(id,pose)=>{layout={...layout,[id]:pose};updatePoseForm();saveLocal()},onProjectPose:(id,pose)=>{project=project.map(p=>p.id===id?{...p,pose}:p);updatePoseForm();saveLocal()}}); $('renderMode').textContent='3D · WebGL'; }
+catch { const old=$('scene'),replacement=old.cloneNode(false);old.replaceWith(replacement);replacement.dataset.renderer='fallback';$('renderMode').textContent='2D projected fallback'; $('resetCamera').disabled=true; $('renderStyle').disabled=true; $('assemblyDrawing').disabled=true; $('designMode').disabled=true; $('customMode').disabled=true; $('sceneNote').textContent='Projected fallback · no orbit controls. The behavioral simulation and trace export still work.'; }
+populateParts();
 function latestAt(rows, timeUs) {
   let lo = 0, hi = rows.length;
   while (lo < hi) {
@@ -27,7 +40,7 @@ function latestAt(rows, timeUs) {
   return lo ? rows[lo - 1].value : '—';
 }
 function renderInspector(frame){
-  if(design){$('partTitle').textContent=partNames[selectedPart]||partNames.robot;const movable=movableParts.includes(selectedPart);$('partNote').textContent=movable?'Editable assembly placement.':'Select a movable component to change its placement.';$('partNote').hidden=false;return;}
+  if(design){$('partTitle').textContent=partTitle(selectedPart);$('partNote').textContent=movable()?'Editable assembly placement.':'Select a movable component to change its placement.';$('partNote').hidden=false;return;}
   const {title,rows,note}=inspectPart(selectedPart,frame,{fault:run.fault??$('fault').value,replay:isReplay});
   $('partTitle').textContent=title;$('partNote').textContent=note;$('partNote').hidden=!note;
   $('telemetry').replaceChildren(...rows.map(([label,value])=>{const row=document.createElement('div'),name=document.createElement('span'),reading=document.createElement('strong');name.textContent=label;reading.textContent=value;row.append(name,reading);return row}));
@@ -121,22 +134,39 @@ $('resetCamera').addEventListener('click',()=>spatialView?.reset());
 $('showInspector').addEventListener('click',()=>{$('robotInspector').hidden=!$('robotInspector').hidden;$('showInspector').setAttribute('aria-pressed',String(!$('robotInspector').hidden))});
 mountSuite({themeButton:$('suiteTheme'),sideButton:$('suitePanel'),onTheme:()=>render(Number($('seek').value))});
 
-$('designMode').addEventListener('click',()=>{
-  if(!spatialView)return;stop();design=!design;++openGeneration;
-  ++layoutGeneration;if(design){$('camera').value='focus';if(selectedPart==='harness'){showSelection('robot');spatialView.selectPart('robot',{notify:false});}}
-  $('designMode').textContent=design?'Back to simulation':'Edit layout';$('designMode').setAttribute('aria-pressed',String(design));$('workspaceMode').textContent=design?'Assembly design only':'Behavioral simulation';$('inspectorMode').textContent=design?'Design only':'Simulation';
-  $('layoutEditor').hidden=!design;for(const id of ['testConditions','firmwareExport','telemetry','readout','robotTimeline','replayStatus','play'])$(id).hidden=design;
-  $('camera').querySelector('[value="track"]').disabled=design;$('partPicker').querySelector('[value="harness"]').disabled=design;
+function setWorkspace(mode){
+  if(!spatialView)return;stop();
+  const wasCustom=custom;custom=mode==='custom';design=mode!=='simulation';++openGeneration;++layoutGeneration;
+  if(design)$('camera').value='focus';
+  if(wasCustom!==custom||selectedPart==='harness'&&design){selectedPart='robot';}
+  $('workspaceTitle').textContent=custom?'Design project':'Line follower';
+  $('designMode').hidden=custom;$('designMode').textContent=design?'Back to simulation':'Edit layout';$('designMode').setAttribute('aria-pressed',String(design&&!custom));
+  $('customMode').textContent=custom?'Back to simulation':'Build project';$('customMode').setAttribute('aria-pressed',String(custom));
+  $('workspaceMode').textContent=custom?'Custom design only':design?'Assembly design only':'Behavioral simulation';$('inspectorMode').textContent=design?'Design only':'Simulation';
+  $('catalogPanel').hidden=!custom;$('layoutEditor').hidden=!design;for(const id of ['testConditions','firmwareExport','telemetry','readout','robotTimeline','replayStatus','play'])$(id).hidden=design;
+  $('camera').querySelector('[value="track"]').disabled=design;
+  $('poseNote').textContent=custom?'Place parts using absolute workbench coordinates. Y is height above the work surface.':'Position offsets relative to the stock assembly. Drag movable components in 3D or enter exact offsets.';
+  $('designNote').textContent=custom?'Visual components only; fit, wiring and dynamics are not validated. Simulation is the separate original example robot.':'Design only. Cables are hidden; fit, connections and dynamics are not validated. Switching to Simulation restores the original robot.';
+  $('resetLayout').textContent=custom?'Clear project':'Reset layout';$('openLabel').textContent=custom?'Open saved project':'Open saved layout';$('layoutStatus').textContent='';
   $('sceneNote').textContent=design?'Design only · Drag a movable component to relocate it on the X/Z plane. Drag empty space to orbit. No simulation or wiring validation.':'Behavioral controller; replay supports compiled Uno runs. Idealized motor, battery and surface; Mesh geometry is illustrative, not a mechanical CAD model. Click any part to inspect it. Drag to orbit, scroll to zoom.';
-  spatialView.setDesign(design);spatialView.setLayout(layout,{snap:$('layoutSnap').checked});if(design)updatePoseForm();render(Number($('seek').value));
-});
-$('layoutSnap').addEventListener('change',()=>spatialView?.setLayout(layout,{snap:$('layoutSnap').checked}));
-$('layoutForm').addEventListener('submit',event=>{event.preventDefault();if(!design||!movableParts.includes(selectedPart))return;const pose=Object.fromEntries(Object.entries(poseInputs).map(([k,id])=>[k,$(id).valueAsNumber]));try{layout={...layout,[selectedPart]:clampPose(pose,$('layoutSnap').checked)};applyLayout()}catch(error){$('layoutStatus').textContent=error.message}});
-$('resetPart').addEventListener('click',()=>{if(design&&movableParts.includes(selectedPart)){layout={...layout,[selectedPart]:emptyLayout()[selectedPart]};applyLayout()}});
-$('resetLayout').addEventListener('click',()=>{if(design){layout=emptyLayout();applyLayout()}});
-$('saveLayout').addEventListener('click',()=>{if(!design)return;const url=URL.createObjectURL(new Blob([encodeLayout(layout)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='fluxbench-assembly-layout.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)});
+  spatialView.setCustom(custom);spatialView.setDesign(design);
+  if(custom)spatialView.setProject(project,{snap:$('layoutSnap').checked});
+  else spatialView.setLayout(layout,{snap:$('layoutSnap').checked});
+  populateParts();spatialView.selectPart(selectedPart,{notify:false});if(design)updatePoseForm();render(Number($('seek').value));
+}
+$('designMode').addEventListener('click',()=>setWorkspace(design?'simulation':'layout'));
+$('customMode').addEventListener('click',()=>setWorkspace(custom?'simulation':'custom'));
+function selectNew(id){populateParts();showSelection(id);spatialView.selectPart(id,{notify:false});}
+$('addComponent').addEventListener('click',()=>{if(!custom)return;try{project=addPart(project,$('catalogPicker').value);applyLayout();selectNew(project.at(-1).id)}catch(error){$('layoutStatus').textContent=error.message}});
+$('removeComponent').addEventListener('click',()=>{if(!custom||!movable())return;project=project.filter(p=>p.id!==selectedPart);applyLayout();selectNew('robot')});
+$('layoutSnap').addEventListener('change',()=>{if(custom)spatialView?.setProject(project,{snap:$('layoutSnap').checked});else spatialView?.setLayout(layout,{snap:$('layoutSnap').checked})});
+function setPose(pose){if(custom)project=project.map(p=>p.id===selectedPart?{...p,pose}:p);else layout={...layout,[selectedPart]:pose};applyLayout()}
+$('layoutForm').addEventListener('submit',event=>{event.preventDefault();if(!design||!movable())return;const pose=Object.fromEntries(Object.entries(poseInputs).map(([k,id])=>[k,$(id).valueAsNumber]));try{setPose(clampPose(pose,$('layoutSnap').checked))}catch(error){$('layoutStatus').textContent=error.message}});
+$('resetPart').addEventListener('click',()=>{if(design&&movable())setPose({x:0,y:0,z:0,yaw:0})});
+$('resetLayout').addEventListener('click',()=>{if(!design)return;if(custom){if(project.length&&!window.confirm('Clear every component in the saved design project?'))return;project=emptyProject();applyLayout();selectNew('robot')}else{layout=emptyLayout();applyLayout()}});
+$('saveLayout').addEventListener('click',()=>{if(!design)return;const url=URL.createObjectURL(new Blob([custom?encodeProject(project):encodeLayout(layout)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=custom?'fluxbench-design-project.json':'fluxbench-assembly-layout.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)});
 let layoutGeneration=0;
-$('openLayout').addEventListener('change',async()=>{const file=$('openLayout').files[0],gen=++layoutGeneration;if(!design||!file)return;try{if(file.size>50000)throw Error('Layout is too large.');const next=parseLayout(await file.text());if(!design||gen!==layoutGeneration)return;layout=next;applyLayout()}catch(error){if(design&&gen===layoutGeneration)$('layoutStatus').textContent=error.message}finally{$('openLayout').value=''}});
+$('openLayout').addEventListener('change',async()=>{const file=$('openLayout').files[0],gen=++layoutGeneration,customAtOpen=custom;if(!design||!file)return;try{if(file.size>50000)throw Error('Layout is too large.');const source=await file.text();const next=customAtOpen?parseProject(source):parseLayout(source);if(!design||gen!==layoutGeneration)return;if(custom){project=next;applyLayout();selectNew('robot')}else{layout=next;applyLayout()}}catch(error){if(design&&gen===layoutGeneration)$('layoutStatus').textContent=error.message}finally{$('openLayout').value=''}});
 
 $('assemblyDrawing').addEventListener('click',()=>{
   if(!spatialView)return;

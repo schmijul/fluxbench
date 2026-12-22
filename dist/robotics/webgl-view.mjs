@@ -2,8 +2,9 @@ import {THREE as T,OrbitControls,RoomEnvironment} from './vendor/three-robotics.
 import {createRobotMesh,applyMaterialStyle} from './mesh-robot.mjs';
 import {createAssemblyDrawing} from './assembly-drawing.mjs';
 import {movableParts,emptyLayout,clampPose} from './assembly-layout.mjs';
+import {catalog} from './component-project.mjs';
 
-export function createWebGLView(canvas,{onSelect=()=>{},onLayout=()=>{}}={}) {
+export function createWebGLView(canvas,{onSelect=()=>{},onLayout=()=>{},onProjectPose=()=>{}}={}) {
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
   renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.toneMapping=T.ACESFilmicToneMapping;
@@ -32,7 +33,31 @@ export function createWebGLView(canvas,{onSelect=()=>{},onLayout=()=>{}}={}) {
   const line=new T.Mesh(new T.PlaneGeometry(2.4,.036),new T.MeshStandardMaterial({color:0x202830,roughness:.92}));line.rotation.x=-Math.PI/2;line.position.set(.5,.0013,0);line.receiveShadow=true;scene.add(line);
   const {bot,wheels,sensors,groups}=createRobotMesh();scene.add(bot);
   const defaults=Object.fromEntries(movableParts.map(id=>[id,{position:groups[id].position.clone(),yaw:groups[id].rotation.y}]));
-  let design=false,layout=emptyLayout(),snap=true,drag=null;
+  const customRoot=new T.Group();customRoot.name='Custom design';customRoot.userData.partId='robot';customRoot.visible=false;scene.add(customRoot);
+  // Clone the exact stock component meshes once, before any simulation motion.
+  // Local origin is the centre of the base footprint at the bottom of the mesh.
+  const templates=Object.fromEntries(Object.keys(catalog).map(type=>{
+    const mesh=groups[type].clone(true);mesh.position.set(0,0,0);mesh.quaternion.identity();
+    mesh.traverse(o=>{delete o.userData.partId;if(o.isMesh&&sensors.some(sensor=>sensor.material===o.material)){o.material=o.material.clone();o.material.emissive.setHex(0x000000);o.material.emissiveIntensity=0;}});
+    const box=new T.Box3().setFromObject(mesh,true),centre=box.getCenter(new T.Vector3());
+    mesh.position.set(-centre.x,-box.min.y,-centre.z);
+    const wrapper=new T.Group();wrapper.add(mesh);return [type,wrapper];
+  }));
+  let design=false,custom=false,project=[],customGroups={},layout=emptyLayout(),snap=true,drag=null;
+  function activeGroups(){return custom?customGroups:groups}
+  function activeRoot(){return custom?customRoot:bot}
+  function movable(id){return custom?Object.hasOwn(customGroups,id):movableParts.includes(id)}
+  function poseOf(id){return custom?project.find(p=>p.id===id)?.pose:layout[id]}
+  function applyProject(){for(const p of project){const g=customGroups[p.id];if(!g)continue;g.position.set(p.pose.x/1000,p.pose.y/1000,p.pose.z/1000);g.rotation.y=p.pose.yaw*Math.PI/180;}}
+  function setProject(next,{snap:enabled=true}={}){
+    snap=enabled;project=next;
+    const ids=new Set(next.map(p=>p.id));
+    if(custom&&selected!=='robot'&&(!ids.has(selected)||customGroups[selected]?.userData.type!==next.find(p=>p.id===selected)?.type))selectPart('robot',{notify:false});
+    for(const [id,g] of Object.entries(customGroups))if(!ids.has(id)||g.userData.type!==next.find(p=>p.id===id)?.type){g.removeFromParent();delete customGroups[id];}
+    for(const p of next)if(!customGroups[p.id]){const g=templates[p.type].clone(true);g.name=catalog[p.type];g.userData={partId:p.id,type:p.type};customGroups[p.id]=g;customRoot.add(g)}
+    applyProject();canvas.dataset.projectCount=String(next.length);draw();
+  }
+  function setCustom(value){if(value===custom)return;selectPart('robot',{notify:false});custom=value;customRoot.visible=value;bot.visible=!value;view='';canvas.dataset.customMode=String(value);refreshBackdrop()}
   function applyLayout(){for(const id of movableParts){const g=groups[id],base=defaults[id],p=design?layout[id]:{x:0,y:0,z:0,yaw:0};g.position.copy(base.position).add(new T.Vector3(p.x/1000,p.y/1000,p.z/1000));g.rotation.y=base.yaw+p.yaw*Math.PI/180;}groups.harness.visible=!design;}
   function setLayout(next,{snap:enabled=true}={}){layout=next;snap=enabled;applyLayout();draw()}
   function setDesign(value){if(value===design)return;design=value;view='';applyLayout();refreshBackdrop();canvas.dataset.designMode=String(design);}
@@ -51,26 +76,26 @@ export function createWebGLView(canvas,{onSelect=()=>{},onLayout=()=>{}}={}) {
   const raycaster=new T.Raycaster(),pointer=new T.Vector2(),highlightMaterial=new T.LineBasicMaterial({color:0x1680ea,transparent:true,opacity:.88});
   let highlighted=[],down=null,selected='robot';
   function selectPart(id,{notify=true}={}){
-    const next=Object.hasOwn(groups,id)?id:'robot';
+    const gs=activeGroups();const next=Object.hasOwn(gs,id)?id:'robot';
     if(next===selected)return;
     for(const lines of highlighted){lines.parent?.remove(lines);lines.geometry.dispose();}highlighted=[];
     selected=next;canvas.dataset.selectedPart=next;
     if(next!=='robot'){
-      const meshes=[];groups[next].traverse(obj=>{if(obj.isMesh&&!obj.isInstancedMesh&&obj.geometry)meshes.push(obj)});
+      const meshes=[];gs[next].traverse(obj=>{if(obj.isMesh&&!obj.isInstancedMesh&&obj.geometry)meshes.push(obj)});
       for(const obj of meshes){const geometry=new T.EdgesGeometry(obj.geometry,32),lines=new T.LineSegments(geometry,highlightMaterial);lines.name='Selection outline';lines.renderOrder=2;obj.add(lines);highlighted.push(lines);}
     }
     draw();if(notify)onSelect(next);
   }
   function setRay(event){const rect=canvas.getBoundingClientRect();pointer.set(2*(event.clientX-rect.left)/rect.width-1,1-2*(event.clientY-rect.top)/rect.height);raycaster.setFromCamera(pointer,camera);}
-  function pick(event){setRay(event);for(const hit of raycaster.intersectObject(bot,true)){if(!hit.object.isMesh)continue;let node=hit.object;while(node&&!node.userData.partId)node=node.parent;if(node?.visible&&node.userData.partId)return node.userData.partId;}return 'robot';}
+  function pick(event){setRay(event);for(const hit of raycaster.intersectObject(activeRoot(),true)){if(!hit.object.isMesh)continue;let node=hit.object;while(node&&!node.userData.partId)node=node.parent;if(node?.visible&&node.userData.partId)return node.userData.partId;}return 'robot';}
   function onDown(event){if(!event.isPrimary||event.button!==0)return;down={x:event.clientX,y:event.clientY,id:event.pointerId};
-    if(!design)return;const id=pick(event);if(!movableParts.includes(id))return;
-    selectPart(id);const group=groups[id],origin=group.getWorldPosition(new T.Vector3()),plane=new T.Plane(new T.Vector3(0,1,0),-origin.y),start=raycaster.ray.intersectPlane(plane,new T.Vector3());if(!start)return;
-    drag={id,pointerId:event.pointerId,start,plane,pose:{...layout[id]},moved:false};controls.enabled=false;canvas.setPointerCapture(event.pointerId);event.preventDefault();event.stopImmediatePropagation();
+    if(!design)return;const id=pick(event);if(!movable(id))return;
+    selectPart(id);const group=activeGroups()[id],origin=group.getWorldPosition(new T.Vector3()),plane=new T.Plane(new T.Vector3(0,1,0),-origin.y),start=raycaster.ray.intersectPlane(plane,new T.Vector3());if(!start)return;
+    drag={id,pointerId:event.pointerId,start,plane,pose:{...poseOf(id)},moved:false};controls.enabled=false;canvas.setPointerCapture(event.pointerId);event.preventDefault();event.stopImmediatePropagation();
   }
   function onMove(event){if(!drag||drag.pointerId!==event.pointerId)return;event.preventDefault();event.stopImmediatePropagation();setRay(event);const next=raycaster.ray.intersectPlane(drag.plane,new T.Vector3());if(!next)return;
     if(!drag.moved&&Math.hypot(event.clientX-down.x,event.clientY-down.y)<4)return;drag.moved=true;
-    const delta=next.sub(drag.start),pose=clampPose({...drag.pose,x:drag.pose.x+delta.x*1000,z:drag.pose.z+delta.z*1000},snap);pose.y=drag.pose.y;pose.yaw=drag.pose.yaw;layout={...layout,[drag.id]:pose};applyLayout();draw();onLayout(drag.id,pose);
+    const delta=next.sub(drag.start),pose=clampPose({...drag.pose,x:drag.pose.x+delta.x*1000,z:drag.pose.z+delta.z*1000},snap);pose.y=drag.pose.y;pose.yaw=drag.pose.yaw;if(custom){project=project.map(p=>p.id===drag.id?{...p,pose}:p);applyProject();draw();onProjectPose(drag.id,pose)}else{layout={...layout,[drag.id]:pose};applyLayout();draw();onLayout(drag.id,pose);}
   }
   function endDrag(event){if(!drag||event.pointerId!==drag.pointerId)return false;const id=drag.pointerId;drag=null;down=null;controls.enabled=true;if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);event.stopImmediatePropagation();return true;}
   function onUp(event){if(endDrag(event))return;if(!down||event.pointerId!==down.id)return;const d=down;down=null;if(Math.hypot(event.clientX-d.x,event.clientY-d.y)>5)return;selectPart(pick(event));}
@@ -80,10 +105,10 @@ export function createWebGLView(canvas,{onSelect=()=>{},onLayout=()=>{}}={}) {
 
   function refreshBackdrop(){const dark=theme==='dark',studio=style==='studio';scene.background=new T.Color(dark?0x202935:0xf0f2f5);floor.material.map=studio?null:(dark?darkGrid:lightGrid);floor.material.color.setHex(studio?(dark?0x303944:0xe6e9eb):0xffffff);floor.material.needsUpdate=true;line.visible=!studio&&!design;line.material.color.setHex(dark?0x101a24:0x202830);}
   function setTheme(value){theme=value;refreshBackdrop();}
-  function setCamera(mode,position){view=mode;const close=mode!=='track';target.copy(close?position:new T.Vector3(.5,0,0));target.y=mode==='track'?.035:.052;controls.target.copy(target);
-    if(mode==='top') camera.position.copy(target).add(new T.Vector3(0,.40,.0001));
+  function setCamera(mode,position){view=mode;const close=mode!=='track';target.copy(close?position:new T.Vector3(.5,0,0));target.y=mode==='track'?.035:custom?.015:.052;controls.target.copy(target);
+    if(mode==='top') camera.position.copy(target).add(new T.Vector3(0,custom?.75:.40,.0001));
     else if(mode==='track') camera.position.copy(target).add(new T.Vector3(1.02,1.72,1.58));
-    else camera.position.copy(target).add(new T.Vector3(.205,.185,.235));
+    else camera.position.copy(target).add(new T.Vector3(...(custom?[.40,.36,.46]:[.205,.185,.235])));
     camera.lookAt(target);controls.update();
   }
   const position=new T.Vector3();
@@ -103,5 +128,5 @@ export function createWebGLView(canvas,{onSelect=()=>{},onLayout=()=>{}}={}) {
     lastPosition.copy(position);hasFrame=true;draw();
     canvas.dataset.renderer='webgl';canvas.dataset.designMode=String(design);canvas.dataset.leftTicks=design?'':String(frame.leftTicks);canvas.dataset.rightTicks=design?'':String(frame.rightTicks);
   }
-  return {render,selectPart,setLayout,setDesign,drawing(){return createAssemblyDrawing(bot,{design})},reset(){if(lastFrame){position.set(design?0:lastFrame.x,0,design?0:lastFrame.y);setCamera(view,position);draw()}},dispose(){canvas.removeEventListener('pointerdown',onDown,true);canvas.removeEventListener('pointerup',onUp,true);canvas.removeEventListener('pointermove',onMove,true);canvas.removeEventListener('pointercancel',onCancel,true);controls.dispose();for(const lines of highlighted){lines.parent?.remove(lines);lines.geometry.dispose()}highlightMaterial.dispose();environment?.dispose();lightGrid.dispose();darkGrid.dispose();renderer.dispose()}};
+  return {render,selectPart,setLayout,setDesign,setCustom,setProject,drawing(){return createAssemblyDrawing(activeRoot(),{design,custom})},reset(){if(lastFrame){position.set(design?0:lastFrame.x,0,design?0:lastFrame.y);setCamera(view,position);draw()}},dispose(){canvas.removeEventListener('pointerdown',onDown,true);canvas.removeEventListener('pointerup',onUp,true);canvas.removeEventListener('pointermove',onMove,true);canvas.removeEventListener('pointercancel',onCancel,true);controls.dispose();for(const lines of highlighted){lines.parent?.remove(lines);lines.geometry.dispose()}highlightMaterial.dispose();environment?.dispose();lightGrid.dispose();darkGrid.dispose();renderer.dispose()}};
 }

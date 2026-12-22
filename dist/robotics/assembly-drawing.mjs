@@ -25,7 +25,7 @@ function guide(ctx,x0,y0,x1,y1){ctx.strokeStyle='#a2abb4';ctx.lineWidth=1;ctx.be
 
 // A depth-tested orthographic rendering of the currently displayed assembly.
 // This is an illustrative reference drawing; no hidden-line/tolerance or fabrication guarantee.
-export function createAssemblyDrawing(source,{design=false}={}) {
+export function createAssemblyDrawing(source,{design=false,custom=false}={}) {
   const assembly=source.clone(true);assembly.position.set(0,0,0);assembly.quaternion.identity();assembly.scale.set(1,1,1);
   const omit=[];assembly.traverse(o=>{if(!o.visible||o.isLineSegments||(o.isMesh&&o.material?.transparent&&o.material?.depthWrite===false))omit.push(o)});for(const o of omit)o.removeFromParent();
   const {size,center,mm}=measureAssembly(assembly),views=drawingViews(size);
@@ -38,7 +38,7 @@ export function createAssemblyDrawing(source,{design=false}={}) {
   const tileW=650,tileH=460,columns=3,margin=32,gap=16,header=110,footer=86;
   const sheet=document.createElement('canvas');sheet.width=margin*2+columns*tileW+(columns-1)*gap;sheet.height=header+tileH+footer;
   const ctx=sheet.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,sheet.width,sheet.height);
-  ctx.fillStyle='#16232d';ctx.font='700 36px system-ui';ctx.fillText('FLUXBENCH  /  ROBOTICS',margin,50);ctx.font='19px system-ui';ctx.fillStyle='#4b5964';ctx.fillText(design?'Design layout • no harness or validated fit • dimensions in mm':'Line follower • orthographic assembly reference • dimensions in mm',margin,82);
+  ctx.fillStyle='#16232d';ctx.font='700 36px system-ui';ctx.fillText('FLUXBENCH  /  ROBOTICS',margin,50);ctx.font='19px system-ui';ctx.fillStyle='#4b5964';ctx.fillText(custom?'Custom project • visual geometry only • dimensions in mm':design?'Design layout • no harness or validated fit • dimensions in mm':'Line follower • orthographic assembly reference • dimensions in mm',margin,82);
   const pixelsPerMetre=Math.min((tileW-150)/Math.max(...views.map(v=>v.w)),(tileH-125)/Math.max(...views.map(v=>v.h)));
   const renderer=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});renderer.setSize(tileW,tileH,false);renderer.setPixelRatio(1);renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.toneMapping=T.NoToneMapping;
