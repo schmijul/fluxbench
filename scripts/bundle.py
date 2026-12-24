@@ -57,6 +57,12 @@ def build(dest):
         if run("node", "-p", "require('esbuild').version", cwd=tree, env=env) != expected:
             raise ValueError("Run npm ci to install the pinned offline compiler.")
         locks = dependencies(tree)
+        notice = tree / "dist/robotics/vendor/THREE-LICENSE.txt"
+        upstream_notice = ROOT / "node_modules/three/LICENSE"
+        if not notice.is_file() or notice.read_bytes() != upstream_notice.read_bytes():
+            raise ValueError("Bundled Three.js notice does not match the installed pinned dependency.")
+        if not (tree / "dist/THIRD_PARTY_NOTICES.txt").is_file():
+            raise ValueError("Missing distribution notice inventory.")
         run("node", "scripts/build-offline.mjs", dest / "Fluxbench.html", cwd=tree, env=env)
         project = tree / "python"
         runtime = project / "fluxbench" / "_runtime"

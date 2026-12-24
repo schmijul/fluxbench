@@ -22,9 +22,21 @@ def verify(directory, revision):
         payload = (directory / name).read_bytes()
         assert len(payload) == metadata["bytes"]
         assert hashlib.sha256(payload).hexdigest() == metadata["sha256"]
+    notices = ("THIRD_PARTY_NOTICES.txt", "robotics/vendor/THREE-LICENSE.txt")
+    root = Path(__file__).resolve().parents[1]
+    html = (directory / "Fluxbench.html").read_text()
+    assert "Robotics and the Three.js bundle are not included." in html
+    assert "Bundled license information:" not in html  # no Three.js bundle
     with ZipFile(directory / "Fluxbench-Source.zip") as archive:
         assert archive.testzip() is None
         assert archive.comment.decode() == revision
+        for notice in notices:
+            assert archive.read("fluxbench/dist/" + notice) == (root / "dist" / notice).read_bytes()
+        assert "fluxbench/dist/robotics/vendor/three-robotics.mjs" in archive.namelist()
+    with ZipFile(directory / wheel) as archive:
+        for notice in notices:
+            assert archive.read("fluxbench/_runtime/dist/" + notice) == (root / "dist" / notice).read_bytes()
+        assert "fluxbench/_runtime/dist/robotics/vendor/three-robotics.mjs" in archive.namelist()
     with tempfile.TemporaryDirectory() as work:
         venv.create(work, with_pip=True)
         executable = Path(work) / "bin" / "python"
@@ -62,6 +74,18 @@ with subprocess.Popen([Path(sys.executable).parent / "fluxbench-local", "--port"
         client.request("GET", "/studio.html")
         response = client.getresponse()
         assert response.status == 200 and b"Fluxbench" in response.read()
+        client.close()
+        client = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=10)
+        client.request("GET", "/THIRD_PARTY_NOTICES.txt")
+        response = client.getresponse()
+        assert response.status == 200 and b"Three.js 0.180.0" in response.read()
+        assert response.getheader("Content-Type") == "text/plain; charset=utf-8"
+        client.close()
+        client = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=10)
+        client.request("GET", "/robotics/vendor/THREE-LICENSE.txt")
+        response = client.getresponse()
+        assert response.status == 200 and b"The MIT License" in response.read()
+        assert response.getheader("Content-Type") == "text/plain; charset=utf-8"
         client.close()
         assert fb.capabilities(url=url)["engines"]["network"]["available"]
         assert fb.run_job("network", {}, url=url) == fb.run_network()

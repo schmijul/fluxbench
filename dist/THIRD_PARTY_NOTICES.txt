@@ -1,0 +1,19 @@
+FluxBench distribution: third-party notices
+
+Three.js 0.180.0 (MIT)
+  Robotics browser bundle: robotics/vendor/three-robotics.mjs
+  Copyright and full license: robotics/vendor/THREE-LICENSE.txt
+  Upstream: https://github.com/mrdoob/three.js/tree/r180
+
+The source distribution and local Python SDK runtime contain this Robotics
+browser bundle and its original notice. The separate single-file Lab/Studio
+HTML build does not include the Robotics page or Three.js.
+
+The npm build tool esbuild 0.25.12 and optional local Arduino SIL dependency
+avr8js 0.21.1 have MIT licenses; they are installed separately from the
+lockfiles, not bundled as those packages into the release archives.
+The optional Python NumPy and external local tools (including UHD, SoapySDR,
+Arduino CLI/core, Verilator, ngspice and openEMS) are obtained separately
+by the user or local preparation step and retain their upstream licenses.
+This notice is an inventory, not a license for FluxBench or a statement
+that every optional tool combination has been approved for redistribution.

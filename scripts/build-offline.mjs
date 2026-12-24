@@ -16,12 +16,22 @@ const settings = {
   format: 'esm',
   target: 'es2022',
   minify: true,
+  metafile: true,
 };
+
+// Refuse unreviewed third-party imports in the self-contained Lab/Studio edition.
+// Robotics and its MIT-licensed Three.js bundle are distributed separately.
+function offlineText(built) {
+  const unexpected = Object.keys(built.metafile.inputs).filter(name =>
+    name.split(/[\\/]/).includes('node_modules') || name.includes('robotics/vendor/'));
+  if (unexpected.length) throw Error('Review offline third-party notices: ' + unexpected.join(', '));
+  return built.outputFiles[0].text;
+}
 const workerURLs = new Map();
 for (const filename of (await fs.readdir(path.join(dist, 'studio'))).sort()) {
   if (!filename.endsWith('-worker.mjs')) continue;
   const built = await build({ ...settings, entryPoints: ['studio/' + filename] });
-  workerURLs.set(filename, built.outputFiles[0].text);
+  workerURLs.set(filename, offlineText(built));
 }
 
 const plugin = {
@@ -69,7 +79,7 @@ async function page(entry) {
   const body = html.match(/<body(?:\s[^>]*)?>([\s\S]*?)<script type="module"/)[1];
   const bodyClass = html.match(/<body[^>]*class="([^"]*)"/)?.[1] || '';
   const built = await build({ ...settings, entryPoints: [js], plugins: [plugin] });
-  return { body, bodyClass, css: styles.join('\n'), js: built.outputFiles[0].text };
+  return { body, bodyClass, css: styles.join('\n'), js: offlineText(built) };
 }
 const studio = await page('studio'),
   lab = await page('index');
@@ -100,7 +110,7 @@ const code = `
   });
 `;
 const html =
-  '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fluxbench · Offline</title><style></style><body><script type="module">' +
+  '<!doctype html><!-- FluxBench standalone Lab/Studio distribution. Robotics and the Three.js bundle are not included. Third-party local tools are installed separately. -->\n<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fluxbench · Offline</title><style></style><body><script type="module">' +
   code.replace(/<\/script/gi, '<\\/script') +
   '</script></body></html>';
 await fs.writeFile(dest, html);

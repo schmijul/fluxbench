@@ -60,7 +60,8 @@ async function assetAt(pathname) {
   if (!inside || inside === '..' || inside.startsWith('..' + path.sep) || path.isAbsolute(inside)) {
     throw new Error('Invalid asset path.');
   }
-  const type = types[path.extname(target)];
+  const notice = ['THIRD_PARTY_NOTICES.txt', path.join('robotics', 'vendor', 'THREE-LICENSE.txt')].includes(inside);
+  const type = notice ? 'text/plain; charset=utf-8' : types[path.extname(target)];
   if (!type) throw new Error('Unknown asset type.');
   return { data: await readFile(target), type };
 }
