@@ -1,5 +1,5 @@
 import { normalize, parseValue } from './circuit-solver.mjs';
-import { kinds, maxParts, modelId, terminals } from './circuit-models.mjs';
+import { kinds, maxParts, modelId, modelOptions, terminals } from './circuit-models.mjs';
 
 export const maxXmlBytes = 4 * 1024 * 1024;
 
@@ -20,13 +20,13 @@ export function connections(components, networks) {
   const devices = new Map(),
     pinMaps = new Map(),
     issues = [];
-  for (const { ref, value, model, order, sheet } of components) {
+  for (const { ref, value, model, order, sheet, kp } of components) {
     try {
       const k = ref[0]?.toUpperCase();
       if (!/^[RCLVIDEQMOU][a-z0-9_]{0,15}$/i.test(ref) || devices.has(ref))
         throw Error('Use valid, unique component references. Check ' + ref + '.');
       const generic = 'RCLVI'.includes(k);
-      if ((!generic || model !== undefined) && model !== modelId(k))
+      if ((!generic || model !== undefined) && !modelOptions(k).includes(model))
         throw Error('Set Fluxbench.Model to ' + modelId(k) + ' on ' + ref + '.');
       const pins = terminals(k);
       // Pin numbers are never assumed for semiconductors or ICs. The field
@@ -39,6 +39,7 @@ export function connections(components, networks) {
         id: ref,
         model,
         sheet,
+        kp,
         value: generic ? componentValue(k, value) : parseValue(value),
       });
     } catch (error) {
@@ -96,6 +97,7 @@ export function importXML(xml) {
       model: field('Model'),
       order: field('Pins'),
       sheet: field('Sheet'),
+      kp: field('KP'),
     };
   });
   const nets = Array.from(doc.querySelectorAll('export > nets > net'), (el) => ({
@@ -132,6 +134,7 @@ export function exportXML(input) {
       pins.join('') +
       '</field>' +
       (sheet ? '<field name="Fluxbench.Sheet">' + sheet + '</field>' : '') +
+      (p.kp !== undefined ? '<field name="Fluxbench.KP">' + p.kp + '</field>' : '') +
       '</fields>';
     return '    <comp ref="' + id + '"><value>' + value + '</value>' + fields + '</comp>';
   });
@@ -169,7 +172,7 @@ export function billOfMaterials(input) {
   const groups = new Map();
   for (const p of normalize(input)) {
     const [kind, unit] = kinds[p.id[0]];
-    const key = [p.model, kind, p.value, unit].join(',');
+    const key = [p.model, (p.model === 'fb-q-pnp-1' ? 'PNP' : p.model === 'fb-m-pmos-1' ? 'PMOS' : kind) + (p.kp !== undefined ? ' (KP=' + p.kp + ' A/V²)' : ''), p.value, p.model.startsWith('fb-d-is-') ? 'A IS' : unit].join(',');
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(p.id);
   }

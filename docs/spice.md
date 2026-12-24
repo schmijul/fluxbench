@@ -81,6 +81,9 @@ The selected component displays its model ID. Version 1 is the default for older
 | R, C, L | `fb-r-1`, `fb-c-1`, `fb-l-1` | From, to | Ω, F or H. Ideal storage and resistance |
 | V, I | `fb-v-1`, `fb-i-1` | From, to | Signed V or A |
 | D | `fb-d-1` | Anode, cathode | Voltage at 10 mA. Emission coefficient 2 |
+| D | `fb-d-is-n1-1`, `fb-d-is-n2-1` | Anode, cathode | Saturation current IS in A; N=1 or 2, no series resistance or reverse breakdown |
+| Q | `fb-q-pnp-1` | Collector, emitter, base | PNP forward gain, same ideal Ebers–Moll assumptions as NPN |
+| M | `fb-m-pmos-1` | Drain, source, gate | PMOS threshold magnitude in V, KP default 0.01 A/V²; browser assumes Vds ≤ 0, no body diode |
 | Q | `fb-q-1` | Collector, emitter, base | NPN forward gain. Saturation current 10 fA, reverse gain 1 |
 | M | `fb-m-1` | Drain, source, gate | NMOS threshold in V. Square law, K = 10 mA/V². Browser assumes nonnegative drain-source voltage |
 | E | `fb-e-1` | Output, common, positive input, negative input | Ideal differential gain |
@@ -119,3 +122,20 @@ For a local browser check, install Playwright with Chromium and Firefox, then ru
 python tests/browser/circuit_local.py --browser chromium
 python tests/browser/circuit_local.py --browser firefox
 ```
+
+### Numeric semiconductor model subset
+
+Select the model in the component inspector. Legacy LED voltage-at-10 mA projects remain unchanged. PNP and PMOS report signed conventional currents. MOSFET KP is editable and exported in KiCad XML as `Fluxbench.KP` when nondefault.
+
+Import a local netlist with explicit numeric `.model` cards. This intentionally supports only the following authored examples, not a general vendor library parser:
+
+```spice
+V1 supply 0 5
+R1 supply out 1k
+V2 gate 0 2
+M1 out gate 0 0 sample W=1u L=1u
+.model sample NMOS(LEVEL=1 KP=0.02 VTO=1)
+.op
+```
+
+PMOS uses negative VTO on its imported SPICE card but a positive threshold magnitude in the editor. The body must be tied to the source, aspect ratio fixed at 1, and the only allowed MOS model parameters are LEVEL=1, KP and VTO. Diodes accept numerical IS and N=1 or 2; BJTs accept the fixed IS=1e-14, BR=1 and positive BF. Unsupported model parameters, arbitrary behavioral source code, directives such as `.include` and `.control`, duplicate names and malformed values are rejected rather than ignored. Native comparisons regenerate normalized decks; no raw imported model code executes. These models omit body diode, capacitance, channel-length modulation and package parasitics. The original named vendor part is not retained by normalizing a numeric model; this is not calibrated manufacturer fidelity.

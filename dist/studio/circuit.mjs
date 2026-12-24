@@ -1,5 +1,5 @@
 import { runJob } from './jobs.mjs';
-import { inspect, maxParts, previewParts, referenceLadder, wireBus } from './circuit-models.mjs';
+import { inspect, maxParts, previewParts, referenceLadder, wireBus, modelOptions, modelSign } from './circuit-models.mjs';
 import { importXML, exportXML, billOfMaterials, maxXmlBytes } from './circuit-kicad.mjs';
 import { compareTraces } from './circuit-compare.mjs';
 import { kinds, parseValue, normalize, nets, modes, deck, parseDeck } from './circuit-solver.mjs';
@@ -59,6 +59,7 @@ const symbols = {
   I: 'M-50 0H-20A20 20 0 1 0 20 0A20 20 0 1 0 -20 0M20 0H50M-10 0H10L3 -6M10 0L3 6',
   D: 'M-50 0H-11V-14L11 0L-11 14V0M11 -14V14M11 0H50',
 };
+const modelLabels = { 'fb-q-1': 'NPN', 'fb-q-pnp-1': 'PNP', 'fb-m-1': 'NMOS', 'fb-m-pmos-1': 'PMOS', 'fb-d-1': 'Legacy diode / LED (Vf)', 'fb-d-is-n1-1': 'Shockley diode (IS, N=1)', 'fb-d-is-n2-1': 'Shockley diode (IS, N=2)' };
 const text = (el, v) => {
   el.textContent = v;
   return el;
@@ -149,7 +150,7 @@ function drawing(parts, selected, from, probe) {
       '<g transform="rotate(' +
       (p.vertical ? 90 : 0) +
       ')"><rect x="-38" y="-28" width="76" height="56" rx="8"/><path d="' +
-      symbols[t] +
+      (p.model === 'fb-q-pnp-1' ? 'M-50 0H-24L-7 12M-14 12H14M7 12L24 0H50M14 3L7 12L18 11M0 12V50' : symbols[t]) +
       '"/></g>' +
       '<text text-anchor="' +
       (p.vertical ? 'start' : 'middle') +
@@ -158,13 +159,13 @@ function drawing(parts, selected, from, probe) {
       '" y="' +
       y +
       '">' +
-      p.id +
+      p.id + (modelSign(p.model) < 0 ? ' ' + modelLabels[p.model] : '') +
       '<tspan x="' +
       x +
       '" dy="18">' +
       eng(p.value) +
       ' ' +
-      kinds[t][1].split(' ')[0] +
+      (p.model?.startsWith('fb-d-is-') ? 'A' : kinds[t][1].split(' ')[0]) +
       '</tspan></text></g>';
   }
   for (const p of points) {
@@ -263,6 +264,8 @@ export function mount(root, api) {
       <section class="card stack">
         <div class="row"><h3>Component</h3><span class="cc-spacer"></span><select data-current aria-label="Selected component"></select></div>
         <div data-edit class="stack">
+          <label class="field" data-modelrow>Model<select data-model aria-label="Semiconductor model"></select></label>
+          <label class="field" data-kprow>KP (A/V²)<input data-kp autocomplete="off"></label>
           <label class="field"><span data-unit></span><input data-value autocomplete="off"></label>
           <div class="cc-pair"><label class="field">From<input data-a list="cc-nets" maxlength="14"></label><label class="field">To<input data-b list="cc-nets" maxlength="14"></label></div>
           <div class="cc-pair" data-controls><label class="field"><span data-ctitle></span><input data-c list="cc-nets" maxlength="14"></label><label class="field">Control −<input data-d list="cc-nets" maxlength="14"></label></div>
@@ -422,15 +425,34 @@ export function mount(root, api) {
     $('current').value = selected || '';
     $('edit').hidden = !p;
     if (!p) return;
-    text($('unit'), kinds[p.id[0]].slice(0, 2).join(' · '));
+    const opts = modelOptions(p.id[0]);
+    $('modelrow').hidden = opts.length === 1;
+    $('model').replaceChildren();
+    for (const id of opts) option($('model'), id, modelLabels[id] || id);
+    $('model').value = p.model;
+    $('model').onchange = () => {
+      try {
+        const newModel = $('model').value;
+        const value = p.id[0] === 'D' ? (newModel === 'fb-d-1' ? 2 : 1e-14) : p.value;
+        Object.assign(p, normalize([{ ...p, model: newModel, value }])[0]);
+        save();
+      } catch (e) { error(e.message); $('model').value = p.model; }
+    };
+    $('kprow').hidden = p.id[0] !== 'M';
+    $('kp').value = p.kp ?? 0.01;
+    $('kp').onchange = () => {
+      try { const next = normalize([{ ...p, kp: $('kp').value }])[0]; delete p.kp; Object.assign(p, next); save(); }
+      catch(e) { error(e.message); $('kp').value = p.kp ?? 0.01; }
+    };
+    text($('unit'), p.model?.startsWith('fb-d-is-') ? 'Saturation current · A' : (modelLabels[p.model] || kinds[p.id[0]][0]) + ' · ' + kinds[p.id[0]][1]);
     $('sheet').value = p.sheet || '';
     const kind = p.id[0];
     const notes = {
       O: 'From output to common. Control + and − are high impedance inputs. Soft ±10 V limit, ideal bandwidth. Supply current omitted.',
       U: 'From output to common. Input supplies the load current. Ideal regulation with 0.3 V dropout. No quiescent load or current limit.',
-      D: 'From anode to cathode. Enter forward voltage at 10 mA, n = 2.',
+      D: p.model === 'fb-d-1' ? 'From anode to cathode. Enter forward voltage at 10 mA, N = 2.' : 'Shockley model. Enter saturation current IS in A. No series resistance or breakdown.',
       Q: 'Collector → emitter. Ebers–Moll, saturation current 10 fA, reverse gain 1. No parasitics.',
-      M: 'Drain → source. Square law, K = 10 mA/V². Vds ≥ 0 only, no body diode.',
+      M: 'Drain → source. Square law; positive threshold magnitude, channel-oriented voltage only, no body diode.',
       E: 'Ideal voltage-controlled voltage source. Output = gain × differential input. No supply or bandwidth limits.',
     };
     text(
@@ -800,7 +822,7 @@ export function mount(root, api) {
         table,
         text(
           document.createElement('p'),
-          'Signed from first to second pin. Negative power means delivered to the circuit. NPN current is collector current. Power includes base drive and regulator input current.',
+          'Signed from first to second pin. Negative power means delivered to the circuit. BJT current is collector current. Power includes base drive and regulator input current.',
         ),
       );
       for (const [id, v] of Object.entries(op.voltages)) rows.push(['net_' + id, v, '', '']);
