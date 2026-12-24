@@ -64,6 +64,23 @@ class RealProjectPair(unittest.TestCase):
         self.assertFalse(result['available'])
         self.assertIn('Select an existing virtual USRP transmitter id.', result['error'])
 
+    def test_tx_label_reports_wired_part_id_before_compiling(self):
+        project = json.loads(FIXTURE.read_text())
+        code, result = self.run_pair(project, tx=Path('/not-selected.cpp'), tx_id='Signal source')
+        self.assertEqual(code, 2, result)
+        self.assertFalse(result['available'])
+        self.assertNotIn('Invalid Workbench project', result['error'])
+        self.assertIn('project part ID, not its display name', result['error'])
+        self.assertTrue(result['error'].endswith('Try --tx-id tx'), result)
+
+    def test_tx_id_diagnostic_does_not_guess_when_no_tx_is_wired(self):
+        project = json.loads(FIXTURE.read_text())
+        project['wires'].pop(0)
+        code, result = self.run_pair(project, tx=Path('/not-selected.cpp'), tx_id='Signal source')
+        self.assertEqual(code, 2, result)
+        self.assertIn('project part ID, not its display name', result['error'])
+        self.assertNotIn('Try --tx-id', result['error'])
+
     def test_custom_source_follows_filter_and_open_wire(self):
         results = {}
         for case in ('narrow', 'wide', 'bypass', 'open'):
