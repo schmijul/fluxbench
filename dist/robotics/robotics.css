@@ -19,3 +19,5 @@
 #openWorkbench{display:inline-flex;align-items:center;text-decoration:none}#openWorkbench[hidden]{display:none}
 
 #drawingImage[hidden],#drawingSave[hidden]{display:none}
+
+.schematic-link.selected .schematic-wire{stroke-width:4;stroke-dasharray:6 3}#connectionEditor label,#connectionEditor select{min-width:0}#connectionEditor select{width:100%;max-width:100%}
