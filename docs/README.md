@@ -14,19 +14,17 @@ Start with an empty Lab, drag in two virtual USRPs, wire TX to RX and send **Hel
 | Inspect or reproduce an error | [Live and offline inspector](world-view.md) · [Packet sweeps and replay](world-experiments.md) |
 | Connect an existing tool | [Virtual radios, UHD, SoapySDR and Workbench projects](world-endpoints.md) · [Compare measured and simulated captures](world-validation.md) |
 
-## Workbench and Studio
+## RF Workbench, Studio and integration
 
 | Guide | What it covers |
 | --- | --- |
-| [Electronics and 3D robotics](electronics-robotics.md) | Measure a wired circuit, close an actual Uno feedback loop, and replay the robot in 3D. |
-| [Uno sensor lab](sensors.md) | Change temperature, light, soil moisture, joystick position and digital inputs in a running sketch. |
 | [OFDM message packets](iq-packet.md) | Generate an I/Q packet and verify the decoded message at the receive end of a Workbench cable. |
 | [Workbench Python API](python-api.md) · [RF power budget](free-space-link.md) | Run portable projects, apply a circuit to I/Q samples and compare link budgets. |
 | [Studio field guide](studio.md) | OFDM, analog circuits, RF networks, SDR limits and model assumptions. |
 | [Studio Python](studio-python.md) | Parameter sweeps, captures, MIMO, HDL and instrument adapters. |
 | [Signal flow](flow.md) · [Wireless PHY](radio.md) · [Arrays](arrays.md) | DSP blocks, WLAN frames, 5G NR, MIMO and beamforming. |
 | [Instrument bench](instruments.md) · [RF performance](frontend.md) | Waveform measurement, serial protocols, noise figure and amplifier curves. |
-| [Circuits](spice.md) · [Networks](network.md) · [RF & PCB](physics.md) | SPICE, multiport measurements, nonlinear loads, traces and heat. |
+| [Networks](network.md) · [RF & PCB](physics.md) | Multiport measurements, modeled traces and heat. |
 | [Hardware comparison](measurement.md) · [Streaming](streaming.md) | SDR limits, cost, uncertainty and synchronized acquisition. |
 | [Neural receiver](receiver.md) · [Clocked HDL](hdlstream.md) | Reproducible model transfer and stateful Verilator simulation. |
 | [Live review](review.md) | Compare a tool file or review edits directly with a colleague. |
@@ -39,6 +37,15 @@ Start with an empty Lab, drag in two virtual USRPs, wire TX to RX and send **Hel
 | [B206mini-i lab runner](fpga-lab.md) | Evidence from fixture runs, approved image manifests, and physical loopback setup. |
 | [Browser demo publishing](browser-demo-publishing.md) | Publish the static workbench and test the Blink circuit at its deployment URL. |
 | [Roadmap](roadmap.md) | Priorities and acceptance criteria for the next Fluxbench releases. |
+
+## Electronics and robotics demonstrations
+
+| Guide | What it covers |
+| --- | --- |
+| [Electronics and 3D robotics](electronics-robotics.md) | Bounded DC/RC fixtures and a compiled Uno replay of the fixed behavioral line follower. |
+| [Robotics Studio](robotics-studio.md) · [Design connections](robotics-connectivity.md) | Illustrative assembly editing and point-to-point topology; no generic robot physics or CAD validation. |
+| [Circuits](spice.md) | Bounded circuit analysis and model exchange; not PCB layout or fabrication outputs. |
+| [Uno sensor lab](sensors.md) | Change temperature, light, soil moisture, joystick position and digital inputs in a running sketch. |
 
 ## Recorded examples
 
