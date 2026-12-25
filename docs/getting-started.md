@@ -109,7 +109,7 @@ The RF panel displays power calculated from cable loss, gain and splitter loss. 
 
 ## Run the FPGA FIR demo
 
-Install **Node.js 22 or later**, **Verilator 5 or later**, GNU Make and a C++ compiler. Verify that `verilator --version` works in your terminal, then run the local workbench from the repository root.
+Use a non-root Linux account with a [working bubblewrap sandbox](ubuntu.md#native-hdl-and-firmware). Install **Node.js 22 or later**, **Verilator 5 or later**, GNU Make and a C++ compiler. Verify that `verilator --version` works in your terminal, then run the local workbench from the repository root.
 
 ```sh
 npm start

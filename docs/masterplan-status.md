@@ -14,14 +14,14 @@ or evidence. Run the commands on the branch tip.
 
 | Task | Status | Commits | Reproduction |
 |---|---|---|---|
-| F-01 | done | `0416dd3`, `ed6da0e` | `CI=true node --test tests/foundation/sandbox.test.mjs` |
+| F-01 | done | `0416dd3`, `ed6da0e`, `669db77` | `CI=true node --test tests/foundation/sandbox.test.mjs` |
 | F-02 | done | `0416dd3`, `efee9b3` | `CI=true node --test tests/fpga/*.test.mjs tests/verification.test.mjs` and `CI=true node --test tests/foundation/fir.test.mjs` |
 | F-03 | done | `0416dd3`, `6d962f0` | `node --test tests/foundation/ci.test.mjs` |
 | F-04 | done | `0416dd3`, `b1af2d1` | `python3 tests/python/test_world_foundation.py -v` |
 | F-05 | done | `0416dd3`, `b1af2d1` | `PYTHONPATH=python:tests/python python3 -m unittest -v test_world_foundation test_world_bandlimited_delay` |
 | F-06 | done | `828fad1` | `CI=true python3 tests/python/test_hdlstream.py -v` |
 | F-07 | done | `7018539`, `c6d1e12`, `06bd055` | `FLUXBENCH_RUN_SIL_INTEGRATION=1 node --test tests/sil/*.test.mjs` and `PYTHONPATH=python:tests/python python3 -m unittest -v test_foundation_clients test_world_pipe test_modem_verification test_world_report_provenance` |
-| F-08 | done | `915d023`, `b401add`, `06bd055`, `c6d1e12`, `cfd2dc9`, `d7b828a`, `4924eef` | `node --test tests/foundation/review.test.mjs` checks the [ledger](foundation-review.md). `bash scripts/check-foundation.sh /usr/bin/chromium` runs its evidence. |
+| F-08 | done | `915d023`, `b401add`, `06bd055`, `c6d1e12`, `cfd2dc9`, `d7b828a`, `4924eef`, `06fdc24` | `node --test tests/foundation/review.test.mjs` checks the [ledger](foundation-review.md). `bash scripts/check-foundation.sh /usr/bin/chromium` runs its evidence. |
 
 F-08 requires a disposition for every phase 0–2 item. Three items remain
 deferred and receive no pass credit. License and release approval (0.1) and
@@ -48,15 +48,19 @@ arduino-cli core install arduino:avr@1.8.6
 python3 -m venv .venv
 . .venv/bin/activate
 python3 -m pip install setuptools wheel numpy onnx onnxruntime cocotb==2.0.1 -r tests/browser/requirements.txt
-python3 -m playwright install firefox
+python3 -m playwright install chromium firefox
 bash scripts/check-foundation.sh /usr/bin/chromium
 ```
+
+To use Playwright's own Chromium for every browser check, omit the
+executable argument. The offline checks use Playwright's two browsers even
+when a local executable is provided for HTTP testing.
 
 The runner sets `CI=true`, `FLUXBENCH_TEST_NATIVE=1` and
 `FLUXBENCH_RUN_SIL_INTEGRATION=1`, then runs `node --test` and
 `python3 -m unittest discover -s tests/python`. It rejects skips in those
 suites. It also runs the four pilot checks, electronics preflight, Chromium
-flows and a clean local bundle install with an offline Firefox run.
+flows and a clean local bundle install with offline Firefox and Chromium runs.
 The bundle step requires a clean tracked tree. It publishes nothing.
 
 ## Evidence and limits
@@ -64,7 +68,7 @@ The bundle step requires a clean tracked tree. It publishes nothing.
 - **Sandbox and HDL.** Both self-tests passed as uid 1000 in a fresh Ubuntu
   Base 24.04.4 userspace with bubblewrap 0.9.0 and Python linked through
   `/etc/alternatives`. The kernel was the Linux host's. This does not test
-  every Ubuntu AppArmor policy. The 46 FPGA and verification tests ran
+  every Ubuntu AppArmor policy. [Ubuntu setup](ubuntu.md#native-hdl-and-firmware) describes the additional permission on GitHub runners. The 46 FPGA and verification tests ran
   with no skips on 5.032. A separate signed full-scale step checks the
   333,333 ps clock interval. Targeted runs also passed with 5.020.
   The CI negative controls remove each required tool in turn and require

@@ -33,3 +33,24 @@ To run the [complete QPSK example](world.md), use `python examples/python/rf_wor
 If a previous install is still active, check `python -c "import fluxbench as fb; print(fb.__version__, fb.__file__)"`. Use a fresh virtual environment to isolate the SDK from system packages. For a local wheel build, start from clean sources without a previous `python/build/` directory.
 
 RF World runs locally in Python. Other Fluxbench features may require additional tools; see their respective documentation.
+
+## Native HDL and firmware
+
+Use a normal Linux account with Node.js 22 or later. For the local HDL
+service install the additional packages and run the live probes.
+
+```sh
+sudo apt install bubblewrap util-linux g++ make perl verilator
+CI=true node --test tests/foundation/sandbox.test.mjs tests/foundation/fir.test.mjs
+```
+
+Ubuntu 24.04 includes Verilator 5.020. The [foundation checks](masterplan-status.md)
+also exercise the CI pin of 5.032. A working installation must let
+`/usr/bin/bwrap` create user namespaces. If the launcher reports a permission
+error, ask the host administrator to check the AppArmor audit log and the
+profile for that executable. The disposable GitHub runner uses a dedicated
+user namespace grant for the system launcher in
+[scripts/ci-native.sh](../scripts/ci-native.sh). The host-wide restriction
+remains enabled. FluxBench refuses native builds if the self-test fails.
+
+The [Uno instructions](gpio-sil.md) describe the separate firmware toolchain.

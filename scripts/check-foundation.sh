@@ -26,4 +26,6 @@ for check in smoke fpga_wire_probe workspace_recovery combined_ce circuit_ac_sou
 done
 python3 scripts/bundle.py "$work/bundle"
 python3 tests/release_install.py "$work/bundle"
-python3 tests/browser/studio_offline.py "$work/bundle/Fluxbench.html" --browser firefox
+for engine in chromium firefox; do
+  python3 tests/browser/studio_offline.py "$work/bundle/Fluxbench.html" --browser "$engine"
+done

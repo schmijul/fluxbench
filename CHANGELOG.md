@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Standalone builds use self-contained classic workers so Chromium can start OFDM from a file URL. Windows archives preserve upstream notice bytes. The clean-install test resolves Windows temporary directory aliases before checking the wheel location.
+
 - Synchronize the Workbench footer and Python package versions from the canonical `package.json` version, and check committed mirrors in CI.
 - Prepare distribution verification, cross-platform installation checks and literal offline browser checks. These are checks, not certification of every platform or hardware configuration.
 

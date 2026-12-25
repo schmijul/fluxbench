@@ -49,8 +49,8 @@ presence of its test files. The individual tests provide the evidence.
 `tests/release_install.py` verifies a clean wheel installation, version,
 CLI, SDK and loopback service. `tests/python/test_world_report_provenance.py`
 checks versions and callback hashes. `tests/browser/studio_offline.py`
-loaded the standalone HTML via a literal file URL in Firefox on Linux in
-both locales and both viewports. Managed Chromium denied file URLs with
+loaded the standalone HTML via a literal file URL in Playwright Firefox and Chromium on Linux in
+both locales and both viewports. Managed system Chromium denied file URLs with
 `ERR_BLOCKED_BY_ADMINISTRATOR`. A memory-backed load cannot prove file URL
 support. A fresh virtual environment avoids the source directory import
 trap. Automatic resolution of arbitrary conflicting module names remains

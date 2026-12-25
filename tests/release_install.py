@@ -64,7 +64,8 @@ import fluxbench as fb
 from fluxbench.runtime import runtime_root
 assert fb.__version__ == sys.argv[1]
 assert metadata("fluxbench-local")["Version"] == sys.argv[1]
-assert Path(sys.prefix) in runtime_root().parents
+# Windows may pass an 8.3 alias for the temporary directory to venv.
+assert Path(sys.prefix).resolve(strict=True) in runtime_root().resolve(strict=True).parents
 assert fb.run_radio(dict(mode="nr-pusch", bandwidth=5, mcs=4, blocks=1, data="Test"))["measurement"]["valid"]
 assert fb.run_ofdm()["metrics"]["bits"] > 0
 assert callable(fb.run_5g_session) and callable(fb.align_independent)
