@@ -55,3 +55,13 @@ test('local server serves the workbench, enforces origin and serializes simulato
   assert.equal((await (await run).json()).test, 1);
   assert.equal(calls, 1);
 });
+
+test('all workspace navigation documents resolve, including directory URLs', async (t) => {
+  const server = await startFpgaServer({port: 0});
+  t.after(() => server.close());
+  for (const route of ['/', '/index.html', '/robotics/', '/robotics/index.html', '/robotics/?studio=electronics', '/studio.html#signal', '/studio.html#circuit', '/studio.html#tools','/#rf','/#lab']) {
+    const response = await fetch(server.url + route);
+    assert.equal(response.status, 200, route);
+    assert.match(response.headers.get('content-type'), /text\/html/, route);
+  }
+});

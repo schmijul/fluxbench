@@ -20,7 +20,7 @@ export function mountHistory({ snapshot, open, search, note }) {
   const workspace = sharedWorkspace({
     initial: base,
     active: () => 'lab',
-    read: () => ({ ...base, lab: JSON.parse(log.value) }),
+    read: () => ({ ...base, lab: JSON.parse(snapshot()) }),
     replace(next, reload) {
       base = next;
       if (reload) {

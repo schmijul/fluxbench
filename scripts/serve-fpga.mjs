@@ -54,7 +54,7 @@ async function parseBody(req, limit = maxRequest) {
 }
 
 async function assetAt(pathname) {
-  const relative = pathname === '/' ? 'index.html' : pathname.slice(1);
+  const relative = pathname.endsWith('/') ? pathname.slice(1) + 'index.html' : pathname.slice(1);
   const target = await realpath(path.resolve(assets, relative));
   const inside = path.relative(assets, target);
   if (!inside || inside === '..' || inside.startsWith('..' + path.sep) || path.isAbsolute(inside)) {

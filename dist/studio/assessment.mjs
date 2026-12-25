@@ -1,3 +1,4 @@
+import { berUpper95 } from './hardware-planning.mjs';
 import { evaluateSignal } from './signal-engine.mjs';
 
 // For independent bit errors, P(no errors|p)=(1-p)^bits. This is only
@@ -16,9 +17,10 @@ export function evaluateBackoff(config, requirements, report, inputs) {
     throw Error('Reduce the frame size for the 14-point back-off sweep.');
   const rows = tests.map((backoff, i) => {
     const { metrics } = evaluateSignal({ ...config, backoff }, inputs);
-    const ok = (evmPct == null || metrics.evm <= evmPct) && (ber == null || metrics.ber <= ber);
+    const berUpper = berUpper95(metrics.errors, metrics.bits);
+    const ok = (evmPct == null || metrics.evm <= evmPct) && (ber == null || berUpper <= ber);
     report?.(i + 1, tests.length);
-    return { backoff, evm: metrics.evm, ber: metrics.ber, errors: metrics.errors, bits: metrics.bits, ok };
+    return { backoff, evm: metrics.evm, ber: metrics.ber, berUpper95: berUpper, errors: metrics.errors, bits: metrics.bits, ok };
   });
   return { rows, first: rows.find((row) => row.ok) ?? null };
 }

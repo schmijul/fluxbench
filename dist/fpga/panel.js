@@ -200,6 +200,7 @@ export function mountFpgaPanel(host, hooks = {}) {
   let generation = 0;
   let running = false;
   let inspectedCycle = 0;
+  const trustedSources = new Set();
 
   host.classList.add('fpga-panel');
   host.innerHTML = `
@@ -234,7 +235,7 @@ export function mountFpgaPanel(host, hooks = {}) {
           <section class="fpga-card">
             <div class="fpga-card-head"><div><p class="fpga-eyebrow">Testbench</p><h3>Run settings</h3></div></div>
             <div class="fpga-fields">
-              <label>Top module<input class="fpga-top" type="text" autocomplete="off" required pattern="[A-Za-z_][A-Za-z0-9_$]*"></label>
+              <label>Top module<input class="fpga-top" type="text" autocomplete="off" required maxlength="256" pattern="[A-Za-z_][A-Za-z0-9_$]*"></label>
               <label>Clock (Hz)<input class="fpga-clock" type="number" min="1000" max="200000000" step="1" required></label>
               <label>Reset cycles<input class="fpga-reset" type="number" min="1" max="64" step="1" required></label>
               <label>Tail cycles<input class="fpga-tail" type="number" min="0" max="256" step="1" required></label>
@@ -394,12 +395,15 @@ export function mountFpgaPanel(host, hooks = {}) {
   function persistFields({ notify = false } = {}) {
     const part = currentPart();
     if (!part) return null;
+    if (partValue(part, 'source', DEFAULT_HDL) !== sourceEditor.value) {
+      delete part.reference;
+      if (part.props) delete part.props.reference;
+    }
     setPartValue(part, 'source', sourceEditor.value);
-    setPartValue(part, 'top', topInput.value.trim());
-    setPartValue(part, 'clockHz', finiteInteger(clockInput.value, DEFAULTS.clockHz));
-    setPartValue(part, 'resetCycles', finiteInteger(resetInput.value, DEFAULTS.resetCycles));
-    setPartValue(part, 'tailCycles', finiteInteger(tailInput.value, DEFAULTS.tailCycles));
-    setPartValue(part, 'gpioMask', finiteInteger(gpioInput.value, DEFAULTS.gpioMask));
+    for (const [input, key] of [[topInput, 'top'], [clockInput, 'clockHz'], [resetInput, 'resetCycles'], [tailInput, 'tailCycles'], [gpioInput, 'gpioMask']]) {
+      if (!input.validity.valid) continue;
+      setPartValue(part, key, key === 'top' ? input.value.trim() : input.valueAsNumber);
+    }
     if (notify) updateApp();
     updateSummary();
     return part;
@@ -673,6 +677,19 @@ export function mountFpgaPanel(host, hooks = {}) {
         gpioMask: finiteInteger(wiring.gpioMask, 0),
         samples,
       };
+      if (request.source !== DEFAULT_HDL || request.top !== DEFAULTS.top) {
+        const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(request.source));
+        const sha = Array.from(new Uint8Array(bytes), v => v.toString(16).padStart(2, '0')).join('');
+        if (runGeneration !== generation) return;
+        if (!trustedSources.has(sha)) {
+          if (!window.confirm('Run this untrusted HDL source using the local sandbox? Source SHA-256: ' + sha)) {
+            setRunState('Run cancelled', 'No custom HDL was sent to the simulator.');
+            return;
+          }
+          trustedSources.add(sha);
+        }
+        request.trustedSourceSha256 = sha;
+      }
       response = await fetch(SIMULATE_URL, {
         method: 'POST',
         redirect: 'error',
@@ -759,11 +776,34 @@ export function mountFpgaPanel(host, hooks = {}) {
   target.addEventListener('change', () => activate(target.value));
   sourceEditor.addEventListener('input', () => {
     const part = currentPart();
-    if (part) setPartValue(part, 'source', sourceEditor.value);
+    if (part) {
+      if (new TextEncoder().encode(sourceEditor.value).length > HDL_BYTES) {
+        sourceEditor.value = String(partValue(part, 'source', DEFAULT_HDL));
+        invalidate();
+        setRunState('Invalid setting rejected', 'HDL exceeds 256 KiB; the last valid source was kept.');
+        showDiagnostics(['HDL exceeds 256 KiB; the last valid source was kept.']);
+        return;
+      }
+      if (partValue(part, 'source', DEFAULT_HDL) !== sourceEditor.value) {
+        delete part.reference;
+        if (part.props) delete part.props.reference;
+      }
+      setPartValue(part, 'source', sourceEditor.value);
+    }
     invalidate('HDL source changed.');
   });
   for (const input of [topInput, clockInput, resetInput, tailInput, gpioInput]) {
     input.addEventListener('change', () => {
+      if (!input.validity.valid) {
+        const part = currentPart();
+        const key = new Map([[topInput, 'top'], [clockInput, 'clockHz'], [resetInput, 'resetCycles'], [tailInput, 'tailCycles'], [gpioInput, 'gpioMask']]).get(input);
+        const field = input.closest('label')?.firstChild?.textContent?.trim() || key;
+        input.value = String(partValue(part, key, DEFAULTS[key]));
+        invalidate();
+        setRunState('Invalid setting rejected', field + ' was invalid; the last valid value was kept.');
+        showDiagnostics([field + ' was invalid; the last valid value was kept.']);
+        return;
+      }
       persistFields({ notify: true });
       invalidate('Run settings changed.');
     });

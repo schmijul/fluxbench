@@ -78,6 +78,7 @@ export function restore(storage) {
 export function persist(storage, project) {
   const raw = JSON.stringify({ ...project, lab: JSON.parse(serializeProject(project.lab)) });
   if (new TextEncoder().encode(raw).length > maxBytes) throw Error('Studio projects must fit in 12 MB.');
+  decode(raw);
   storage.setItem(key, raw);
 }
 // Immutable snapshots. Unchanged modules are shared between history entries.
