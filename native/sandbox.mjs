@@ -7,7 +7,7 @@ const base = () => [
   '--unshare-all', '--unshare-user', '--disable-userns', '--die-with-parent', '--new-session',
   '--cap-drop', 'ALL', '--clearenv',
   ...['/usr', '/bin', '/lib', '/lib64'].filter(existsSync).flatMap(dir=>['--ro-bind',dir,dir]),
-  ...['/etc/ld.so.cache'].filter(existsSync).flatMap(file=>['--ro-bind',file,file]),
+  ...['/etc/ld.so.cache', '/etc/alternatives'].filter(existsSync).flatMap(file=>['--ro-bind',file,file]),
   '--proc','/proc','--dev','/dev','--size','268435456','--tmpfs','/tmp',
   '--dir','/home','--dir','/home/fluxbench',
   '--setenv','HOME','/home/fluxbench','--setenv','PATH','/usr/bin:/bin',
