@@ -118,6 +118,7 @@ jobs:
       - name: Exercise coherent fading theory receiver
         run: |
           "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/studio_coherent.py --browser "${{ matrix.browser }}"
+          "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/studio_ber_theory.py --browser "${{ matrix.browser }}"
       - name: Exercise the virtual bench
         run: |
           "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/virtual_bench.py --browser "${{ matrix.browser }}"

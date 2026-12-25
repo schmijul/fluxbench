@@ -25,6 +25,8 @@
 
 - Experimental FBW1 C++ client connects local stdio streams to RF World with bounded buffers, explicit flush/error handling and simulated-clock operation. Software fixture tests include million-pair round trips, nonideal propagation and backpressure; native CMake, Windows/macOS, SoapySDR and physical radios are not verified.
 
+- Studio BER sweep CSV v2 includes Es/N0 and Eb/N0 (per uncoded modulation bit), observed BER, explicitly labelled zero-error 95% independent-bit upper limits, applicable uncoded AWGN theory, and normal-receiver estimated penalty where meaningful. Logarithmic BER plotting handles subnormal values without zero or nonfinite axis labels. Unsupported theory conditions report unsupported; no calibrated hardware or general fading curve is claimed.
+
 ## 0.9.0-dev.2 (development snapshot)
 
 - SDR/modem focus, offline capture manifest verification and bounded semiconductor models.
