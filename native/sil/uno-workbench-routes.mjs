@@ -60,7 +60,7 @@ export function createUnoWorkbenchHandler() {
     try {
       reply(res, 200, await runReview(match[1], {signal:controller.signal}));
     } catch (error) {
-      const expected = new Set(['MISSING_ARDUINO_CLI','TOOL_VERSION_MISMATCH','MISSING_ARDUINO_CORE','MISSING_AVR8JS']);
+      const expected = new Set(['MISSING_ARDUINO_CLI','TOOL_VERSION_MISMATCH','MISSING_ARDUINO_CORE','MISSING_AVR8JS','UNSUPPORTED_SANDBOX']);
       reply(res, 503, {error: expected.has(error.code) ? error.message :
         'Uno run failed. Check the pinned local toolchain and try again.'});
     } finally {

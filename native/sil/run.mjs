@@ -167,7 +167,7 @@ function projectChecks(rawChecks, trace, simulatedThroughCycles, diagnostics) {
 }
 
 function unsupportedCode(code) {
-  return ["MISSING_ARDUINO_CLI", "MISSING_ARDUINO_CORE", "MISSING_AVR8JS", "MISSING_HOST_TOOL", "TOOL_VERSION_MISMATCH", "UNSUPPORTED_HOST"].includes(code);
+  return ["MISSING_ARDUINO_CLI", "MISSING_ARDUINO_CORE", "MISSING_AVR8JS", "MISSING_HOST_TOOL", "TOOL_VERSION_MISMATCH", "UNSUPPORTED_HOST", "UNSUPPORTED_SANDBOX"].includes(code);
 }
 
 function baseResult(status, diagnostics, extra = {}) {
@@ -238,8 +238,6 @@ export async function runSil(project, ctx) {
       firmwareSource = config.firmware.sketch;
     }
 
-    // Do not compile project firmware or execute host code without an isolated staging sandbox.
-    return baseResult("unavailable", ["Unsupported: SIL firmware and host execution require sandboxed input staging."]);
     // Check the private optional dependency before spending time compiling.
     loadAvr8js();
     const compiled = await compileUno({

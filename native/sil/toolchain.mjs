@@ -1,5 +1,3 @@
-import { mkdir, readdir, readFile } from "node:fs/promises";
-import path from "node:path";
 import { runProcess } from "./process.mjs";
 
 function json(text, label) {
@@ -58,25 +56,8 @@ export async function inspectArduinoCli(command, manifest, options) {
   return { arduinoCli: installedCli, arduinoCore: `${expected[0]}@${coreVersion(entry)}` };
 }
 
-export async function compileUno({ command = "arduino-cli", sketchPath, outDir, manifest, cwd, signal }) {
-  await mkdir(outDir, { recursive: true });
-  const tools = await inspectArduinoCli(command, manifest, { cwd, signal, timeoutMs: 10_000 });
-  const result = await runProcess(command, [
-    "compile",
-    "--fqbn", manifest.board.fqbn,
-    "--output-dir", outDir,
-    "--warnings", "all",
-    sketchPath,
-  ], { cwd, signal, timeoutMs: 120_000, outputLimit: 2 * 1024 * 1024 });
-  if (result.code !== 0) {
-    throw Object.assign(new Error(`Arduino firmware compilation failed: ${result.stderr.trim() || result.stdout.trim() || `exit ${result.code}`}`), {
-      code: "COMPILE_FAILED",
-    });
-  }
-  const files = (await readdir(outDir)).filter((name) => name.endsWith(".hex") && !name.includes("with_bootloader"));
-  if (files.length !== 1) {
-    throw new Error(`Expected one compiled firmware HEX artifact, found ${files.length}.`);
-  }
-  const hexPath = path.join(outDir, files[0]);
-  return { hexPath, hex: await readFile(hexPath, "utf8"), tools, stdout: result.stdout, stderr: result.stderr };
+// Until the pinned Arduino core and compiler can be staged without mounting
+// the user's home or project tree, native firmware compilation is unsupported.
+export async function compileUno() {
+  throw Object.assign(new Error("Unsupported: native Uno firmware compilation requires sandboxed input and toolchain staging."), {code:"UNSUPPORTED_SANDBOX"});
 }

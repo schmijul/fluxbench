@@ -70,3 +70,8 @@ test('CSV reference must be listed, relative and signed int16; SC16 matches the 
   await writeFile(path.join(root,'expected.csv'),'32768,0');
   await assert.rejects(readFpgaReference({reference:'expected.csv'},project,root),/16-bit/);
 });
+
+test('unconfined firmware compilation fails closed before invoking a tool', async ()=>{
+  const {compileUno}=await import('../../native/sil/toolchain.mjs');
+  await assert.rejects(compileUno({command:'/definitely/nonexistent'}),error=>error.code==='UNSUPPORTED_SANDBOX');
+});
