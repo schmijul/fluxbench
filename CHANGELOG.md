@@ -18,6 +18,8 @@
 
 - Studio coherent-theory receiver is explicitly restricted to a static flat fade; it does not replace the ordinary receiver or claim a full fading model. Backoff CSV version 2 records the receiver choice. Keep time-unit case and signed constellation labels legible.
 
+- RF World fixed-point HDL stimulus/reference vectors include hashes, signed IQ mapping and an explicit manifest comparison status of not checked. A cocotb example is provided, but actual native AXI ready/backpressure execution remains unverified.
+
 ## 0.9.0-dev.2 (development snapshot)
 
 - SDR/modem focus, offline capture manifest verification and bounded semiconductor models.
