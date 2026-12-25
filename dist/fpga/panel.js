@@ -466,6 +466,11 @@ export function mountFpgaPanel(host, hooks = {}) {
         comparison.textContent = `Could not compare the FIR reference: ${error instanceof Error ? error.message : error}`;
       }
       resultsBox.append(comparison);
+    } else {
+      const comparison = document.createElement('div');
+      comparison.className = 'fpga-comparison pending';
+      comparison.textContent = 'Output not checked. Use the verification CLI with a numerical reference to check custom HDL.';
+      resultsBox.append(comparison);
     }
 
     if (!cycles.length) {

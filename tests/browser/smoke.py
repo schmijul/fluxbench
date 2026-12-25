@@ -3,6 +3,7 @@
 import argparse
 from contextlib import contextmanager
 import csv
+import hashlib
 import json
 from io import StringIO
 from pathlib import Path
@@ -158,7 +159,34 @@ def detects_bad_coefficient(page):
     fixed = "out_i <= sum_i[19:4];"
     changed = "out_i <= sum_i[18:3];"
     assert source.count(fixed) == 1, "The FIR fixture changed. Update the intentional defect."
-    editor.fill(source.replace(fixed, changed))
+    edited = source.replace(fixed, changed)
+    editor.fill(edited)
+    prompts = []
+
+    def authorize(dialog):
+        prompts.append(dialog.message)
+        dialog.accept()
+
+    page.once("dialog", authorize)
+    exact_button(page, "Run HDL").click()
+    expect(page.locator(".fpga-run-state")).to_have_text("Simulation complete", timeout=SIM_TIMEOUT_MS)
+    assert len(prompts) == 1 and hashlib.sha256(edited.encode()).hexdigest() in prompts[0]
+    expect(page.locator(".fpga-comparison.pending")).to_contain_text("not checked")
+    # Editing detaches the old golden model. Supply it explicitly for the
+    # negative control, using the same reviewed source and stimulus.
+    fixture = json.loads((REPO / "dist/examples/fir.fluxbench.json").read_text())
+    board = next(part for part in fixture["parts"] if part["type"] == "fpga")
+    assert board["reference"] == "fir5"
+    board["source"] = edited
+    page.locator("#projectMenu").click()
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.locator("#projectFile").set_input_files({
+        "name": "bad-coefficient.fluxbench.json", "mimeType": "application/json",
+        "buffer": json.dumps(fixture).encode(),
+    })
+    expect(page.locator("#projectDialog")).to_be_hidden()
+    page.locator("#viewFpga").click()
+    expect(editor).to_have_value(edited)
     exact_button(page, "Run HDL").click()
     check = page.locator(".fpga-comparison")
     expect(check).to_contain_text("FIR reference mismatch", timeout=SIM_TIMEOUT_MS)

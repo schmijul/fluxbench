@@ -31,9 +31,13 @@ def run(page, base):
             original(text,x,y);
         };
         draw(canvas,'constellation',{config:{},constellation:[[1.228,0.1]],reference:[[-1.228,0.1]]},null,{});
+        canvas.style.width = '390px';
+        const peak = 1.3134 / 1.07;
+        draw(canvas,'constellation',{config:{},constellation:[[peak,0.1]],reference:[[-peak,0.1]]},null,{});
         canvas.remove();
         return entries;
     }''',base)
+    assert any(entry['text'] == '-0.6567' for entry in clipped),clipped
     assert clipped and all(entry['left'] >= 0 for entry in clipped),clipped
 
     page.reload()
