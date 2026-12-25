@@ -437,9 +437,14 @@ async function simulateCompiled(executable, runDirectory, privateDirectory, vali
     if (simulation.aborted) return errorResult("FPGA simulation was cancelled while running.");
     if (simulation.timedOut) return errorResult(`FPGA simulation exceeded ${SIMULATION_TIMEOUT_MS} ms.`);
     if (simulation.error || simulation.code !== 0) {
-      const diagnostics = stableDiagnostics(`${simulation.stdout}\n${simulation.stderr}`, privateDirectory)
-        .filter((line) => !line.startsWith("FLUXBENCH "));
-      return errorResult("The compiled FPGA simulation failed.", diagnostics);
+      // Drop cycle protocol records before capping diagnostics. An assertion
+      // can fail long after the first fifty clock edges.
+      const output = `${simulation.stdout}\n${simulation.stderr}`.replace(/^FLUXBENCH .*$/gm, "");
+      const diagnostics = stableDiagnostics(output, privateDirectory);
+      const result = errorResult("The compiled FPGA simulation failed.", diagnostics);
+      const assertion = diagnostics.find(line => /%Error: source\.sv:\d+: .*Assertion failed/i.test(line));
+      if (assertion) result.assertionFailure = assertion;
+      return result;
     }
     const cycles = parseCycles(simulation.stdout, expectedCycles, validated.gpioMask);
     return {

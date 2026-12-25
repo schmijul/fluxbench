@@ -42,7 +42,13 @@ export function compareFpgaReference(samples, cycles, resetCycles, {pairs,latenc
     if (cycles[cycle]?.cycle !== cycle || (!!expected !== !!actual)) return bad('Output validity or cycle mismatch at cycle '+cycle, compared, {cycle,expected,actual,field:'output'});
     if (expected) {
       compared++;
-      for (let k=0;k<2;k++) if (!Number.isInteger(actual[k]) || Math.abs(actual[k]-expected[k])>tolerance) return bad('Reference mismatch at cycle '+cycle, compared, {cycle,field:k?'output.q':'output.i',expected:expected[k],actual:actual[k]});
+      for (let k=0;k<2;k++) {
+        if (!Number.isInteger(actual[k]) || Math.abs(actual[k]-expected[k])>tolerance) {
+          const field = k ? 'output.q' : 'output.i';
+          return bad(`Reference mismatch at cycle ${cycle}, ${field}: expected ${expected[k]}, actual ${actual[k]}`,
+            compared, {cycle, field, expected:expected[k], actual:actual[k]});
+        }
+      }
     }
   }
   return {passed:true,compared,message:'Matched '+compared+' reference samples.',firstMismatch:null};

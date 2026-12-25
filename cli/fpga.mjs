@@ -18,6 +18,9 @@ export async function runFpgaProject(project, { signal, simulate = simulateFpga,
   const run = await simulate({
     ...settings, trustedSourceSha256, source: board.source ?? DEFAULT_HDL, top: board.top ?? 'fluxbench_top', samples,
   }, { signal, verilatorPath: process.env.FLUXBENCH_VERILATOR });
+  if (run.status === 'error' && run.assertionFailure) {
+    return failure('fpga', run.assertionFailure, 'failed');
+  }
   if (run.status !== 'ok') return failure('fpga', run.diagnostics.join('\n'), run.status);
   const comparison = (board.reference === 'fir5' || board.props?.reference === 'fir5')
     ? compareFir(samples, run.cycles, settings.resetCycles)
@@ -29,7 +32,7 @@ export async function runFpgaProject(project, { signal, simulate = simulateFpga,
     ...comparison.firstMismatch,
   }] : [];
   return {
-    version: 2, backend: 'fpga',
+    version: 3, backend: 'fpga',
     status: !comparison ? 'not checked' : comparison.passed ? 'passed' : 'failed',
     timeUnit: 'cycles', trace: run.cycles, checks, firstMismatch: comparison?.firstMismatch ? checks[0] : null,
     clockHz: run.clockHz,
