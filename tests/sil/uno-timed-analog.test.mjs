@@ -17,7 +17,7 @@ test("compiled Uno firmware exercises Timer0 pin D5 and timed ADC conversion", a
     loadAvr8js();
     sketch = await compileUno({ cwd, manifest, sketchPath: join(cwd, "examples/firmware/pwm-rc-adc"), outDir });
   } catch (error) {
-    if (["MISSING_AVR8JS", "MISSING_ARDUINO_CLI"].includes(error.code)) return t.skip(error.message);
+    if (!process.env.CI && !process.env.FLUXBENCH_RUN_SIL_INTEGRATION && ["MISSING_AVR8JS", "MISSING_ARDUINO_CLI"].includes(error.code)) return t.skip(error.message);
     throw error;
   }
   const image = parseIntelHex(sketch.hex);

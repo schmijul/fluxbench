@@ -57,5 +57,5 @@ export async function writeReport(directory, report, projectText) {
 }
 
 export function failure(backend, message, status='error') {
-  return {version: backend === 'fpga' ? 3 : 1, backend, status, timeUnit:'us', trace:[], checks:[], firstMismatch:null, diagnostics:[message]};
+  return {version: backend === 'fpga' ? 3 : backend === 'sil' ? 2 : 1, backend, status, timeUnit:'us', trace:[], checks:[], firstMismatch:null, diagnostics:[message]};
 }

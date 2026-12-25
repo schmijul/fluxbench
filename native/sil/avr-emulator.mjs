@@ -68,6 +68,21 @@ export class UnoEmulator {
         }
       };
     }
+    // ATmega328P data-space addresses and enable bits, independent of how
+    // the sketch names the library or writes the corresponding register.
+    for (const [address, mask, name] of [
+      [0xc1, 0x18, "Serial (UART)"], // UCSR0B: RXEN0 or TXEN0
+      [0xbc, 0x04, "Wire (I2C)"],    // TWCR: TWEN
+      [0x4c, 0x40, "SPI"],           // SPCR: SPE
+    ]) {
+      this.cpu.writeHooks[address] = value => {
+        if (value & mask) throw Object.assign(new Error("Unsupported Uno peripheral: " + name), {
+          code: "UNSUPPORTED_PERIPHERAL",
+        });
+        return false;
+      };
+    }
+    this.externalInputs = new Set();
     this.lastPins = new Map();
     for (const [name, port] of Object.entries(this.ports)) {
       port.addListener(() => this.#inspectPort(name));
@@ -86,6 +101,10 @@ export class UnoEmulator {
       const key = `${portName}${bit}`;
       if (this.lastPins.get(key) !== state) {
         this.lastPins.set(key, state);
+        // avr8js models the latch separately from the external PIN level.
+        if (!this.externalInputs.has(key) && (state === this.PinState.Input || state === this.PinState.InputPullUp)) {
+          port.setPin(bit, state === this.PinState.InputPullUp);
+        }
         const cycles = this.cycles;
         this.onPinChange({ port: portName, bit, state, cycles });
         const source = portName === "D" ? `D${bit}`
@@ -117,6 +136,7 @@ export class UnoEmulator {
     if (this.isOutput(pin) && this.pinValue(pin) !== Number(Boolean(value))) {
       throw Object.assign(new Error(`Conflicting drivers on Uno ${pin}.`), { code: "DRIVER_CONFLICT" });
     }
+    this.externalInputs.add(port + bit);
     this.ports[port].setPin(bit, Boolean(value));
   }
 

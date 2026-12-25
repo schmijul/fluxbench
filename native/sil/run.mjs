@@ -167,12 +167,12 @@ function projectChecks(rawChecks, trace, simulatedThroughCycles, diagnostics) {
 }
 
 function unsupportedCode(code) {
-  return ["MISSING_ARDUINO_CLI", "MISSING_ARDUINO_CORE", "MISSING_AVR8JS", "MISSING_HOST_TOOL", "TOOL_VERSION_MISMATCH", "UNSUPPORTED_HOST", "UNSUPPORTED_SANDBOX"].includes(code);
+  return ["MISSING_ARDUINO_CLI", "MISSING_ARDUINO_CORE", "MISSING_AVR8JS", "MISSING_HOST_TOOL", "TOOL_VERSION_MISMATCH", "UNSUPPORTED_HOST", "UNSUPPORTED_SANDBOX", "UNSUPPORTED_PERIPHERAL"].includes(code);
 }
 
 function baseResult(status, diagnostics, extra = {}) {
   return {
-    version: 1,
+    version: 2,
     backend: "sil",
     status,
     timeUnit: "cycles",
@@ -297,6 +297,7 @@ export async function runSil(project, ctx) {
       diagnostics.push(`Reference host exited with status ${host.code}${host.signal ? ` (${host.signal})` : ""}.`);
       return baseResult("error", diagnostics, { trace, checks, ...timing, firstMismatch });
     }
+    if (!observedInTime) diagnostics.push("Acknowledgment was not observed on FP0.1 before the response deadline.");
     if (host.code === 3 && observedInTime) diagnostics.push("The acknowledgment went HIGH in the trace, but the host reported a timeout.");
     const tools = {
       ...compiled.tools,

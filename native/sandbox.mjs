@@ -66,3 +66,19 @@ export function sandboxInvocation(command,args,root,cwd=root, settings={}, execu
     '/usr/bin/prlimit','--as=2147483648','--cpu=60','--fsize=67108864','--nproc=128','--core=0','--',mapped,...args];
   return {command:'/usr/bin/bwrap',args:options,env:{}};
 }
+
+// No Arduino configuration, sketchbook, caches or board credentials from HOME.
+// Only the CLI, official platform, tool packages and public indexes are inputs.
+export function arduinoInvocation(cli, data, root, args) {
+  const invocation = sandboxInvocation('/work/arduino-cli', args, root);
+  const target = '/home/fluxbench/.arduino15';
+  const inputs = [
+    'packages/arduino/hardware/avr/1.8.6', 'packages/arduino/tools', 'packages/builtin/tools',
+    'package_index.json', 'package_index.json.sig', 'library_index.json', 'library_index.json.sig',
+  ];
+  invocation.args.splice(invocation.args.indexOf('--'), 0,
+    '--ro-bind', cli, '/work/arduino-cli',
+    ...inputs.flatMap(file => ['--ro-bind', path.join(data, file), path.join(target, file)]),
+    '--setenv', 'GOMAXPROCS', '2');
+  return invocation;
+}
