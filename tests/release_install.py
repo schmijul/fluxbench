@@ -69,8 +69,8 @@ assert Path(sys.prefix).resolve(strict=True) in runtime_root().resolve(strict=Tr
 assert fb.run_radio(dict(mode="nr-pusch", bandwidth=5, mcs=4, blocks=1, data="Test"))["measurement"]["valid"]
 assert fb.run_ofdm()["metrics"]["bits"] > 0
 assert callable(fb.run_5g_session) and callable(fb.align_independent)
-with subprocess.Popen([Path(sys.executable).parent / ("fluxbench-local.exe" if os.name == "nt" else "fluxbench-local"), "--port", "0"],
-                      stdout=subprocess.PIPE, text=True) as server:
+with subprocess.Popen([Path(sys.executable).parent / ("fluxbench-local.exe" if os.name == "nt" else "fluxbench-local"), "--port", "0", "--exit-on-stdin-end"],
+                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as server:
     try:
         server.stdout.readline()
         url = server.stdout.readline().strip()
@@ -95,7 +95,11 @@ with subprocess.Popen([Path(sys.executable).parent / ("fluxbench-local.exe" if o
         assert fb.capabilities(url=url)["engines"]["network"]["available"]
         assert fb.run_job("network", {}, url=url) == fb.run_network()
     finally:
-        server.terminate()
+        # On Windows the console launcher and Node have different PIDs.
+        # Wait for the process holding the pipes before removing the venv.
+        server.stdin.close()
+        server.stdout.read()
+        assert server.wait(timeout=10) == 0
 """
 
 

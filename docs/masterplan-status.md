@@ -21,7 +21,7 @@ or evidence. Run the commands on the branch tip.
 | F-05 | done | `0416dd3`, `b1af2d1` | `PYTHONPATH=python:tests/python python3 -m unittest -v test_world_foundation test_world_bandlimited_delay` |
 | F-06 | done | `828fad1` | `CI=true python3 tests/python/test_hdlstream.py -v` |
 | F-07 | done | `7018539`, `c6d1e12`, `06bd055` | `FLUXBENCH_RUN_SIL_INTEGRATION=1 node --test tests/sil/*.test.mjs` and `PYTHONPATH=python:tests/python python3 -m unittest -v test_foundation_clients test_world_pipe test_modem_verification test_world_report_provenance` |
-| F-08 | done | `915d023`, `b401add`, `06bd055`, `c6d1e12`, `cfd2dc9`, `d7b828a`, `4924eef`, `06fdc24` | `node --test tests/foundation/review.test.mjs` checks the [ledger](foundation-review.md). `bash scripts/check-foundation.sh /usr/bin/chromium` runs its evidence. |
+| F-08 | done | `915d023`, `b401add`, `06bd055`, `c6d1e12`, `cfd2dc9`, `d7b828a`, `4924eef`, `06fdc24`, `923e4e7` | `node --test tests/foundation/review.test.mjs` checks the [ledger](foundation-review.md). `bash scripts/check-foundation.sh /usr/bin/chromium` runs its evidence. |
 
 F-08 requires a disposition for every phase 0–2 item. Three items remain
 deferred and receive no pass credit. License and release approval (0.1) and
@@ -61,7 +61,9 @@ The runner sets `CI=true`, `FLUXBENCH_TEST_NATIVE=1` and
 `python3 -m unittest discover -s tests/python`. It rejects skips in those
 suites. It also runs the four pilot checks, electronics preflight, Chromium
 flows and a clean local bundle install with offline Firefox and Chromium runs.
-The bundle step requires a clean tracked tree. It publishes nothing.
+The install test closes the service through its stdin pipe using
+`--exit-on-stdin-end` so Windows launchers cannot leave Node holding the
+temporary working directory open. The bundle step requires a clean tracked tree. It publishes nothing.
 
 ## Evidence and limits
 

@@ -168,10 +168,10 @@ export async function startFpgaServer({
 
 async function main() {
   const { values } = parseArgs({
-    options: { 'uno-firmware': { type: 'boolean' }, port: { type: 'string' }, 'usrp-runtime': { type: 'string' }, help: { type: 'boolean', short: 'h' } },
+    options: { 'exit-on-stdin-end': { type: 'boolean' }, 'uno-firmware': { type: 'boolean' }, port: { type: 'string' }, 'usrp-runtime': { type: 'string' }, help: { type: 'boolean', short: 'h' } },
   });
   if (values.help) {
-    console.log('Usage: node scripts/serve-fpga.mjs [--port 4174] [--uno-firmware] [--usrp-runtime /path/to/virtual-only-runtime]');
+    console.log('Usage: node scripts/serve-fpga.mjs [--port 4174] [--exit-on-stdin-end] [--uno-firmware] [--usrp-runtime /path/to/virtual-only-runtime]');
     return;
   }
   const port = Number(values.port ?? 4174);
@@ -180,7 +180,14 @@ async function main() {
     port, unoFirmware: values['uno-firmware'] === true,
     usrpRuntime: values['usrp-runtime'] ? path.resolve(values['usrp-runtime']) : undefined,
   });
-  const close = () => void server.close();
+  const close = () => {
+    if (values['exit-on-stdin-end']) process.stdin.pause();
+    void server.close();
+  };
+  if (values['exit-on-stdin-end']) {
+    process.stdin.once('end', close);
+    process.stdin.resume();
+  }
   process.once('SIGINT', close);
   process.once('SIGTERM', close);
   console.log('Fluxbench FPGA workbench\n' + server.url);
