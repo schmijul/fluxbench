@@ -9,6 +9,8 @@
 - Circuit source format v2 separates DC bias and signed AC excitation. Legacy single-source Studio saves migrate their former excitation; multi-source saves require explicit selection. Browser LC time-domain analysis reports unsupported and requires local ngspice. Native reference checks remain unverified in this environment.
 - The bounded Uno sketch preview handles integer division and rejects unsupported overflow and invalid GPIO pins; open pull-ups and cross-controller wire limitations are explicit. Unsupported CLI options are rejected.
 
+- Experiment sweep report schema v3 freezes registered channel configurations, adds independent per-condition seeds, carrier/Doppler axes, bounded random start, packet-boundary early stopping, and reproducible point-parallel execution. Adaptive-stop Wilson intervals remain nominal, not sequential confidence guarantees.
+
 ## 0.9.0-dev.2 (development snapshot)
 
 - SDR/modem focus, offline capture manifest verification and bounded semiconductor models.
