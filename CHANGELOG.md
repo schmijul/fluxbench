@@ -11,6 +11,9 @@
 
 - Experiment sweep report schema v3 freezes registered channel configurations, adds independent per-condition seeds, carrier/Doppler axes, bounded random start, packet-boundary early stopping, and reproducible point-parallel execution. Adaptive-stop Wilson intervals remain nominal, not sequential confidence guarantees.
 
+- FPGA verification report schema v2 distinguishes unchecked and unsupported runs from passing numerical comparisons. Signed CSV/SC16 references must match nonzero expected sample counts, latency and LSB tolerance. Native HDL requires a verified isolation probe, explicit source-hash trust for non-default code, and confined artifacts; in environments without the required sandbox native execution is unavailable. Native Uno firmware compilation is disabled until sandboxed toolchain staging exists. Existing mandatory native CI must remain failing rather than silently treating these gates as passed.
+- Workspace persistence validates run settings before save, preserves independently valid sections, retains damaged originals and supplies recovery/export paths. HDL consent is tied to exact source content; BER assessment uses an upper confidence bound and cannot accept insufficient evidence. Unsupported cases and limitations remain explicit.
+
 ## 0.9.0-dev.2 (development snapshot)
 
 - SDR/modem focus, offline capture manifest verification and bounded semiconductor models.

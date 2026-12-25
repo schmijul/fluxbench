@@ -107,6 +107,10 @@ jobs:
       - name: Exercise independent AC source and unsupported LC transient
         run: |
           "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/circuit_ac_source.py --browser "${{ matrix.browser }}"
+      - name: Exercise workspace recovery, HDL consent and bounded sketch preview
+        run: |
+          "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/workspace_recovery.py --browser "${{ matrix.browser }}"
+          "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/combined_ce.py --browser "${{ matrix.browser }}"
       - name: Exercise the virtual bench
         run: |
           "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/virtual_bench.py --browser "${{ matrix.browser }}"
