@@ -105,7 +105,7 @@ The Workbench converts the selected samples to signed little-endian SC16 and rep
 
 ![RF Control showing the Arduino, USRP, amplifier, splitter and live signal monitor](screenshots/signal-monitor.png)
 
-The RF panel displays power calculated from cable loss, gain and splitter loss. The Arduino and ESP32 preview runs a subset of sketch code for GPIO, delays and conditional logic.
+The RF panel displays power calculated from cable loss, gain and splitter loss. The Arduino and ESP32 preview runs a subset of sketch code for GPIO, delays and conditional logic. The browser subset truncates integer division toward zero; Uno signed integer arithmetic is 16-bit (decimal long literals are 32-bit), and unsupported overflow stops execution with a line diagnostic. Floating-point calculations remain approximate, not a byte-accurate AVR emulation. Digital pins are checked against the controller preview. A floating digital input configured as `INPUT_PULLUP` reads HIGH, while an explicitly driven LOW stays LOW; this does not model a physical pull-up resistor. The ESP32 preview uses 32-bit signed integers and does not model its ADC. Cross-controller sketch input propagation is unsupported and generates a warning; the signal display may still show the source drive.
 
 ## Run the FPGA FIR demo
 

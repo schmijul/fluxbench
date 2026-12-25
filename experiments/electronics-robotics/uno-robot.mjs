@@ -52,12 +52,17 @@ export function simulateUnoRobot(image, { fault, steps = 150 } = {}) {
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  if (!process.argv[2]) {
-    console.error('Usage: node experiments/electronics-robotics/uno-robot.mjs <firmware.hex> [--trace]');
+  const args = process.argv.slice(3);
+  const unknown = args.find(arg => arg !== '--trace' && !/^--fault=(none|weak-battery|left-sensor-open)$/.test(arg));
+  if (unknown) {
+    console.error('Unsupported option: '+unknown);
+    process.exitCode = 2;
+  } else if (!process.argv[2]) {
+    console.error('Usage: node experiments/electronics-robotics/uno-robot.mjs <firmware.hex> [--trace] [--fault=none|weak-battery|left-sensor-open]');
     process.exitCode = 2;
   } else {
     const image = parseIntelHex(await readFile(process.argv[2], 'utf8'));
-    const fault = process.argv.find(arg => arg.startsWith('--fault='))?.slice(8);
+    const fault = args.find(arg => arg.startsWith('--fault='))?.slice(8);
     const result = simulateUnoRobot(image, { fault });
     const f = result.frames.at(-1);
     console.log(JSON.stringify(process.argv.includes('--trace') ? result : {
