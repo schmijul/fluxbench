@@ -16,6 +16,8 @@
 
 - Recording alignment diagnostics use explicit alignment schema v1 and report each enabled correction; diagnostic-only alignment has `passed: null`, not a CI pass. SigMF metadata and annotations round-trip rather than being silently lost. This is not hardware calibration.
 
+- Studio coherent-theory receiver is explicitly restricted to a static flat fade; it does not replace the ordinary receiver or claim a full fading model. Backoff CSV version 2 records the receiver choice. Keep time-unit case and signed constellation labels legible.
+
 ## 0.9.0-dev.2 (development snapshot)
 
 - SDR/modem focus, offline capture manifest verification and bounded semiconductor models.
