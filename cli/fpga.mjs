@@ -29,7 +29,7 @@ export async function runFpgaProject(project, { signal, simulate = simulateFpga,
     ...comparison.firstMismatch,
   }] : [];
   return {
-    version: 1, backend: 'fpga',
+    version: 2, backend: 'fpga',
     status: !comparison ? 'not checked' : comparison.passed ? 'passed' : 'failed',
     timeUnit: 'cycles', trace: run.cycles, checks, firstMismatch: comparison?.firstMismatch ? checks[0] : null,
     clockHz: run.clockHz,

@@ -75,3 +75,31 @@ test('unconfined firmware compilation fails closed before invoking a tool', asyn
   const {compileUno}=await import('../../native/sil/toolchain.mjs');
   await assert.rejects(compileUno({command:'/definitely/nonexistent'}),error=>error.code==='UNSUPPORTED_SANDBOX');
 });
+
+test('model artifact must be a regular, bounded executable under the real build directory', async t=>{
+  const {confinedModelArtifact}=await import('../../native/fpga/simulate.mjs');
+  const {symlink,unlink,chmod,truncate,rename}=await import('node:fs/promises');
+  const root=await mkdtemp(path.join(tmpdir(),'fluxbench-model-check-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const model=path.join(root,'obj_dir','fluxbench-sim');
+  const canary=path.join(root,'canary');
+  await mkdir(path.dirname(model));
+  await writeFile(canary,'dummy');
+  await symlink(canary,model);
+  await assert.rejects(confinedModelArtifact(root),/Unsupported/);
+  await unlink(model);
+  await mkdir(model);
+  await assert.rejects(confinedModelArtifact(root),/Unsupported/);
+  await rm(model,{recursive:true});
+  await writeFile(model,'dummy');
+  await chmod(model,0o700);
+  assert.equal(await confinedModelArtifact(root),model);
+  await truncate(model,64*1024*1024+1);
+  await assert.rejects(confinedModelArtifact(root),/Unsupported/);
+  const old=path.join(root,'obj_dir');
+  const moved=path.join(root,'moved');
+  await rename(old,moved);
+  await symlink(moved,old);
+  await assert.rejects(confinedModelArtifact(root),/Unsupported/);
+  assert.equal(await readFile(canary,'utf8'),'dummy');
+});

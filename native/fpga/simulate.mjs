@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { DEFAULT_HDL } from "../../dist/fpga/example.js";
 import { sandboxAvailable, sandboxInvocation } from "../sandbox.mjs";
 import { spawn } from "node:child_process";
-import { readFile, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { readFile, lstat, realpath, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -396,7 +396,7 @@ export async function fpgaStatus({ verilatorPath } = {}) {
       diagnostics: [version.message || "Verilator is unavailable."],
     };
   }
-  if (!sandboxAvailable()) return {backend: BACKEND, available:false, diagnostics:["Unsupported: native HDL requires a working Linux namespace sandbox (bubblewrap and prlimit)."]};
+  if (!sandboxAvailable()) return {backend: BACKEND, available:false, diagnostics:["Unsupported: native HDL requires a working Linux namespace sandbox (bubblewrap, prlimit and Python 3) with a passing confinement self-test."]};
   return {
     backend: BACKEND,
     available: true,
@@ -455,6 +455,23 @@ async function simulateCompiled(executable, runDirectory, privateDirectory, vali
   }
 }
 
+// The build runs inside a writable namespace. Never bind a path supplied
+// by it into another namespace until checked against our own build root.
+export async function confinedModelArtifact(privateDirectory) {
+  const root=await realpath(privateDirectory);
+  const build=path.join(root,"obj_dir");
+  const artifact=path.join(build,"fluxbench-sim");
+  const dir=await lstat(build);
+  if (!dir.isDirectory() || dir.isSymbolicLink() || await realpath(build)!==build)
+    throw new Error("Unsupported compiled FPGA model directory.");
+  const details=await lstat(artifact);
+  if (!details.isFile() || details.isSymbolicLink() || details.nlink!==1 ||
+      details.size<1 || details.size>64*1024*1024 || !(details.mode & 0o111) ||
+      await realpath(artifact)!==artifact)
+    throw new Error("Unsupported compiled FPGA model artifact.");
+  return artifact;
+}
+
 async function simulateValidated(validatedCases, { signal, verilatorPath } = {}) {
   const validated = validatedCases[0];
   const version = await queryVersion(verilatorPath, signal);
@@ -465,7 +482,7 @@ async function simulateValidated(validatedCases, { signal, verilatorPath } = {})
   if (version.kind === "cancelled") return errorResult("FPGA simulation was cancelled.");
   if (version.kind !== "ok") return errorResult(version.message || "Verilator is unavailable.");
 
-  if (!sandboxAvailable()) return unavailableResult("Unsupported: native HDL requires a working Linux namespace sandbox (bubblewrap and prlimit).");
+  if (!sandboxAvailable()) return unavailableResult("Unsupported: native HDL requires a working Linux namespace sandbox (bubblewrap, prlimit and Python 3) with a passing confinement self-test.");
   const sourceHash = createHash("sha256").update(validated.source, "utf8").digest("hex");
   if (!(validated.source === DEFAULT_HDL && validated.top === DEFAULT_TOP) && validated.trustedSourceSha256 !== sourceHash) {
     return errorResult("Untrusted HDL: explicitly approve the exact source SHA-256 before running.");
@@ -509,7 +526,7 @@ async function simulateValidated(validatedCases, { signal, verilatorPath } = {})
       return errorResult("Verilator compilation failed.", diagnostics);
     }
 
-    const executable = path.join(buildDirectory, "fluxbench-sim");
+    const executable = await confinedModelArtifact(privateDirectory);
     const compilerDiagnostics = stableDiagnostics(`${compile.stdout}\n${compile.stderr}`, privateDirectory)
       .filter((line) => line.startsWith("%Warning"));
     const results = [];

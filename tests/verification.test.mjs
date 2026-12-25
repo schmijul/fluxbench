@@ -77,6 +77,7 @@ test('a missing project records a suite error and writes case and suite evidence
   const result = await executeVerification({ workspace, relativePath, outDir });
   const readEvidence = filename => readFile(path.join(outDir, filename), 'utf8');
   assert.equal(result.status, 'error');
+  assert.equal(result.version, 2);
   assert.deepEqual(result.counts, { passed: 0, failed: 0, error: 1 });
   assert.deepEqual(result.manifest, {
     path: relativePath,

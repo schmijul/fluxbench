@@ -114,7 +114,7 @@ export async function executeVerification({ workspace, relativePath, outDir, sig
     cases.push({ ...entry, ...outcome });
   }
   const status = counts.error > 0 || signal?.aborted ? 'error' : counts.failed > 0 ? 'failed' : 'passed';
-  const report = { format: 'fluxbench-verification-report', version: 1, name: suite.name, manifest: suite.manifest, status, counts, cases };
+  const report = { format: 'fluxbench-verification-report', version: 2, name: suite.name, manifest: suite.manifest, status, counts, cases };
   const checks = cases.map(entry => ({ label: entry.name, passed: entry.status === 'passed', status: entry.status, message: entry.reason }));
   const diagnostics = signal?.aborted ? ['Verification cancelled.'] : [];
   await atomicFile(path.join(outDir, 'index.html'), verificationHtml(report));
