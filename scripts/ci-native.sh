@@ -14,6 +14,24 @@ sudo install "$work/files/usr/bin/"{verilator,verilator_bin} /usr/bin/
 sudo cp -R "$work/files/usr/share/verilator" /usr/share/
 verilator --version
 bwrap --version
+# Noble restricts unprivileged user namespaces with AppArmor. On disposable
+# hosted runners without a packaged bwrap profile, grant userns to the
+# system launcher only. Keep the host-wide restriction and every sandbox
+# assertion in place. Never replace a site profile.
+if [[ ${RUNNER_ENVIRONMENT:-} == github-hosted && ! -e /etc/apparmor.d/bwrap &&
+      $(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || true) == 1 ]]; then
+  sudo apparmor_parser --add <<'PROFILE'
+abi <abi/4.0>,
+include <tunables/global>
+profile fluxbench-ci-bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+}
+PROFILE
+fi
+# Retain the launcher diagnostic for this synthetic, fixed command only.
+bwrap --unshare-all --unshare-user --disable-userns --cap-drop ALL \
+  --clearenv --ro-bind /usr /usr --ro-bind /lib /lib --ro-bind /lib64 /lib64 \
+  --proc /proc --dev /dev -- /usr/bin/true
 node --input-type=module -e '
   import {fpgaStatus} from "./native/fpga/simulate.mjs";
   const result = await fpgaStatus();
