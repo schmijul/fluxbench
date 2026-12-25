@@ -502,8 +502,10 @@ def main():
         runtime = target.parent.resolve() / target.name
         if args.action == "prepare":
             prepare(runtime, args.package_cache)
-        require_platform()
+        # A stale runtime needs replacement on every host. Report it before
+        # checking platform support, still before launching any runtime code.
         verify_manifest(runtime)
+        require_platform()
         if args.action == "run-source":
             dest = capture_destination(args.capture_out.expanduser()) if capture else None
             rx_source = args.rx_input.expanduser() if args.rx_input is not None else None
