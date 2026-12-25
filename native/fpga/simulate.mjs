@@ -233,7 +233,7 @@ function maskStrings(source) {
   return result;
 }
 
-function rejectUnsupportedSource(source) {
+export function rejectUnsupportedSource(source) {
   const withoutComments = stripComments(source);
   const code = maskStrings(withoutComments);
   if (/`\s*include\b/.test(code)) {

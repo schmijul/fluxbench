@@ -2,7 +2,18 @@
 
 Use `HDLStream` to feed several blocks through the same circuit. Filter history, pipeline registers and the simulation clock persist between calls. Python controls when each block arrives. This is a cycle-level functional simulation with no real-time throughput guarantee.
 
-Use a POSIX host with Python, Verilator 5, GNU Make and a C++ compiler. Run from the repository root with `PYTHONPATH=python`. Set `FLUXBENCH_VERILATOR` if the executable is outside PATH. This adapter works without NumPy.
+Use Linux with working unprivileged user namespaces, bubblewrap, prlimit,
+Python 3, Node.js 22+, Verilator 5, GNU Make and a C++ compiler. Run from the
+repository root with `PYTHONPATH=python`. Install the compiler toolchain under
+the system paths visible to the sandbox. `FLUXBENCH_VERILATOR` may select
+a compiler under `/usr/bin` or `/bin`. This adapter works without NumPy.
+
+FluxBench runs the Studio sandbox self-test before building. Compilation and
+simulation use separate workspaces, cleared environments, and the same resource
+limits as Studio. Only the checked executable is mounted read-only into the
+simulation sandbox. If isolation is unavailable, the stream fails to start.
+Run `FLUXBENCH_TEST_NATIVE=1 python3 tests/python/test_hdlstream.py -v` to
+check isolation and compare the simulated FIR against integer convolution.
 
 ## Check a filter across two blocks
 
@@ -33,10 +44,10 @@ with HDLStream(clock_hz=20_000_000, cadence=2) as dut:
 - `idle(n)` clocks the model with input-valid low and collects pending outputs. Send valid zeros to advance the bundled FIR's delay line. `reset()` asserts reset again and advances simulated time. Neither operation restarts the process.
 - `clockHz` is the requested integer frequency, 1 kHz to 200 MHz. `periodPs` is the nearest integer picosecond period. The rising edge on cycle k is at `k * periodPs + periodPs // 2` picoseconds. `dut.sample_rate` reflects this rounding and cadence from 1 to 128. Simulated timestamps are relative to the model start and independent of receiver hardware timestamps.
 - Use finite complex samples. Each component is rounded to signed Q1.15, with integers from −32768 to 32767. Overflow raises an error. Each call accepts up to 8,192 samples and up to 65,536 cycles. Split longer sequences across calls. Input validation happens before advancing the model.
-- A build has a 90-second limit. Each model exchange has a 10-second limit and a 4 MiB response limit. A failed exchange closes the model because its clock may have advanced. Start a fresh context and replay the necessary input history.
+- A build has a 90-second wall-clock limit. Each sandboxed process has a 60-second cumulative CPU limit, including the persistent simulator across calls. Each model exchange has a 10-second limit and a 4 MiB response limit. A failed exchange closes the model because its clock may have advanced. Start a fresh context and replay the necessary input history.
 
 ## Custom HDL
 
-Use `HDLStream(trusted_hdl="my_filter.sv")` only with a reviewed, trusted source. Verilator builds and runs native code with the caller's privileges. Provide a single self-contained file of at most 256 KiB with the `fluxbench_top` ports shown in the [reference HDL](../dist/examples/fir.sv). Use rising-edge synchronous logic, active-high reset, signed 16-bit I/Q lanes and 8-bit GPIO. Avoid simulation output on stdout because it carries the stream protocol. The driver uses one clock, a 1 ps timescale and Verilator's `--no-timing` option. It does not model board propagation, analog effects or FPGA timing closure.
+Use `HDLStream(trusted_hdl="my_filter.sv")` only with a reviewed, trusted source. Verilator generates native code. Review [security guidance](../SECURITY.md) before running it. Provide a single self-contained file of at most 256 KiB with the `fluxbench_top` ports shown in the [reference HDL](../dist/examples/fir.sv). Use rising-edge synchronous logic, active-high reset, signed 16-bit I/Q lanes and 8-bit GPIO. Studio source restrictions apply. Include directives, DPI and system tasks such as `$display` and `$finish` are rejected. Use assertions to flag invalid simulation states. The driver uses one clock, a 1 ps timescale and Verilator's `--no-timing` option. It does not model board propagation, analog effects or FPGA timing closure.
 
 For recorded input, check channel order and sample rate in the [receiver streaming guide](streaming.md). For finite Studio project runs, see the [Python guide](studio-python.md).
