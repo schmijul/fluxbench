@@ -92,7 +92,7 @@ The array is sampled on the effective receiver clock in square-root milliwatts. 
 
 ## Limits of the model
 
-The engine simulates narrowband complex envelopes. It mixes in-band carrier offsets, rejects carriers outside the receiver Nyquist interval, and uses linear interpolation between sample clocks with zero extension outside scheduled bursts. Band-limit signals before decimation. Queue contiguous bursts ahead of reads when the clocks differ. Half-duplex radios mute their RF input during TX. Receiver noise and analog state still apply. The model omits USB and firmware timing. An accurately reproduced simulation establishes behavior **under the selected assumptions**. Predicting a specific radio's performance requires calibrated parameters and independent captures from that device.
+The engine simulates narrowband complex envelopes. It mixes in-band carrier offsets, rejects carriers outside the receiver Nyquist interval, and uses sample-clock conversion with zero extension outside scheduled bursts (see World v2 below). Band-limit signals before decimation. Queue contiguous bursts ahead of reads when the clocks differ. Half-duplex radios mute their RF input during TX. Receiver noise and analog state still apply. The model omits USB and firmware timing. An accurately reproduced simulation establishes behavior **under the selected assumptions**. Predicting a specific radio's performance requires calibrated parameters and independent captures from that device.
 
 ### Clock and noise behavior in World v2
 
