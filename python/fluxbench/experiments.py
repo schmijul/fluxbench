@@ -13,6 +13,8 @@ from numbers import Integral, Real
 from pathlib import Path
 from statistics import NormalDist
 
+from .report_provenance import ReportProvenance, capture_report_provenance
+
 
 def _bpsk(bits):
     return 0.5 - bits
@@ -152,6 +154,7 @@ class ExperimentResults:
     trials: tuple[TrialResult, ...]
     requested_trials: int | None = None
     stop_after_errors: int | None = None
+    provenance: ReportProvenance | None = None
 
     @property
     def failures(self):
@@ -161,7 +164,12 @@ class ExperimentResults:
     def to_dict(self):
         """Return a versioned, JSON-compatible result."""
         report = asdict(self)
-        report["schemaVersion"] = 3
+        report["schemaVersion"] = 4
+        report.pop("provenance")
+        if self.provenance is not None:
+            report.update(self.provenance.to_dict())
+        else:
+            report.update(tools=None, modemSourceSha256=None, modemSourceSha256Scope="unavailable")
         report["snrReference"] = "mean_signal_power"
         report["rows"] = list(report["rows"])
         report["trials"] = [
@@ -412,6 +420,7 @@ class Experiment:
         """Evaluate points deterministically; parallelism is between points."""
         from concurrent.futures import ProcessPoolExecutor
         import multiprocessing
+        provenance = capture_report_provenance(self.transmitter, self.receiver)
         workers = _positive_int("processes", processes)
         if workers > 32:
             raise ValueError("processes must be at most 32")
@@ -452,6 +461,7 @@ class Experiment:
         return ExperimentResults(
             self.seed, self.packet_bits, self.sample_rate, self.frequency, self.gain,
             self.confidence, tuple(rows), tuple(all_trials), self._trial_count, self._stop_after_errors,
+            provenance,
         )
 
 

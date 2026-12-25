@@ -59,7 +59,7 @@ class ExperimentTests(unittest.TestCase):
             json_path = Path(output) / "sweep.json"
             results.to_json(json_path)
             report = json.loads(json_path.read_text())
-            self.assertEqual(report["schemaVersion"], 3)
+            self.assertEqual(report["schemaVersion"], 4)
             self.assertTrue(report["trials"][0]["failed"])
             self.assertIsNone(report["rows"][0]["ber"])
             path = results.dashboard(Path(output) / "sweep.html")

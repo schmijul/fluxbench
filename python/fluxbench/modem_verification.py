@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import hashlib
-import inspect
 import json
 import math
 import re
@@ -10,7 +9,7 @@ import statistics
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from . import __version__
+from .report_provenance import capture_report_provenance
 from .experiments import Experiment
 
 _ALPHA = 0.05
@@ -115,19 +114,6 @@ def packet_mean_upper95(rates):
                math.sqrt(2*statistics.variance(rates)*log/n) + 7*log/(3*(n-1)))
 
 
-def _identity(experiment):
-    # Source text of selected callbacks, not a hash of transitive dependencies.
-    try:
-        sources = [inspect.getsource(cb).encode("utf-8") for cb in (experiment.transmitter, experiment.receiver)]
-        digest = hashlib.sha256()
-        for source in sources:
-            digest.update(len(source).to_bytes(8, "big"))
-            digest.update(source)
-        return digest.hexdigest()
-    except (OSError, TypeError):
-        return None
-
-
 def verify_modem_suite(doc, *, transmitter=None, receiver=None):
     """Run real FluxBench Experiment trials, never imports code from a manifest.
 
@@ -135,17 +121,19 @@ def verify_modem_suite(doc, *, transmitter=None, receiver=None):
     with stateless callbacks. A BER bound for arbitrary callbacks uses packet
     means, rather than incorrectly assuming every decoded bit independent.
     """
-    import numpy as np
     spec = parse_modem_suite(doc)
     if (transmitter is None) != (receiver is None):
         raise ValueError("Provide both trusted callbacks or neither")
     custom = transmitter is not None
+    callbacks = Experiment(transmitter=transmitter, receiver=receiver)
+    provenance = capture_report_provenance(callbacks.transmitter, callbacks.receiver).to_dict()
     cases = []
     for case in spec["cases"]:
         entry = {"id": case["id"], "config": case, "status": "not checked",
                  "reason": "", "trialCount": 0, "comparedBits": 0, "trialErrors": 0,
                  "bitErrors": None, "packetErrors": None, "observed": None,
-                 "upper95": None, "boundMethod": None, "modemSourceSha256": None}
+                 "upper95": None, "boundMethod": None, "modemSourceSha256": provenance["modemSourceSha256"],
+                 "modemSourceSha256Scope": provenance["modemSourceSha256Scope"]}
         cases.append(entry)
         if case["channel"] not in _CHANNELS:
             entry.update(status="unsupported", reason="Channel is not supported by this modem verifier")
@@ -159,7 +147,6 @@ def verify_modem_suite(doc, *, transmitter=None, receiver=None):
         try:
             experiment = Experiment(transmitter=transmitter, receiver=receiver,
                                     seed=case["seed"], packet_bits=case["packetBits"])
-            entry["modemSourceSha256"] = _identity(experiment)
             if entry["modemSourceSha256"] is None:
                 entry["reason"] = "Callback source text unavailable; provenance not checked"
                 continue
@@ -207,9 +194,9 @@ def verify_modem_suite(doc, *, transmitter=None, receiver=None):
     status = ("error" if any(c["status"] in ("unsupported","not checked") for c in cases)
               else "failed" if any(c["status"] == "failed" for c in cases) else "passed")
     return {
-        "format": "fluxbench-modem-verification-report", "version": 1, "name": spec["name"],
+        "format": "fluxbench-modem-verification-report", "version": 2, "name": spec["name"],
         "status": status, "confidence": 0.95, "confidenceScope": "per case, not simultaneous",
-        "snrReference": "mean_signal_power", "tools": {"fluxbench": __version__, "numpy": np.__version__},
+        "snrReference": "mean_signal_power", **provenance,
         "modem": "trusted-developer-callbacks" if custom else "coherent-bpsk",
         "manifestSha256": hashlib.sha256(json.dumps(doc, sort_keys=True, separators=(",",":"), allow_nan=False).encode()).hexdigest(),
         "cases": cases,

@@ -51,7 +51,7 @@ Raw EVM is the RMS sample error normalized by the fitted reference RMS after est
 
 Call `experiment.replay(trial)` with a trial record and the original experiment configuration and callbacks to repeat its generated payload and simulated RF conditions. Replay also depends on deterministic callbacks and equivalent model and NumPy versions.
 
-### Open sweep conditions (report schema 3)
+### Open sweep conditions (report schema 4)
 
 ```python
 import fluxbench as fb
@@ -89,9 +89,10 @@ clock reference drift). `doppler_hz=None` preserves the supplied channel's confi
 The optional random starting interval is quantized to receiver ticks and bounded to one
 million samples; the prelude is not counted in packet RX statistics. A separate seed
 controls the starting interval. A seed derived from canonical point parameters and trial
-number is independent of grid order. The v3 JSON records the chosen configuration, axes,
+number is independent of grid order. The v4 JSON records the chosen configuration, axes,
 requested budget, and early-stop threshold; v2 used positional seeds and is not
-byte-identical. Use the original callbacks and model version for replay. `processes=1`
+byte-identical. The v4 report adds tool versions and modem source provenance;
+v3 used the same condition seeds but did not include that metadata. Use the original callbacks and model version for replay. `processes=1`
 and `processes=4` produce identical reports with deterministic callbacks.
 Parallel execution is between independent points; Python callbacks must be picklable
 and defined at module scope. No fallback silently switches to serial if the requested
@@ -102,3 +103,15 @@ boundaries. It can overshoot the requested count by at most one packet. Failed c
 are separately counted in PER rather than fabricated into bit errors. Intervals after
 adaptive stopping are nominal fixed-sample Wilson intervals, not guaranteed
 sequential-confidence bounds. Do not treat this mode as a fixed-confidence CI gate.
+
+### Verify result identity
+
+The sweep captures FluxBench, Python and NumPy version strings and a SHA256
+of the retrievable transmitter/receiver **source text** when it runs. The hash
+uses length-prefixed UTF-8 bytes in transmitter-then-receiver order; it is not
+a hash of dependencies, closure values, runtime state, binary extensions, or
+an entire project. No source text or local file paths are included. A callable
+whose source cannot be inspected is represented by null and scope
+`unavailable`. Keep the same original callbacks and model/tool versions when
+replaying. Reports are identical between serial and parallel point execution
+with deterministic callbacks in the same environment.

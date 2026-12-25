@@ -34,8 +34,10 @@ a suite. The output is software simulation, not hardware validation.
   including an upper bound exceeding the target despite a smaller point estimate.
 
 Reports include actual error counts, compared bits, bounds, seeds, tool
-versions, manifest hash and hash of selected callback source text (not their
-transitive dependencies). JSON and JUnit evidence are written to a fresh output
+versions (FluxBench, Python and NumPy), manifest hash and SHA256 of selected
+callback source text (not closures, transitive dependencies or binaries).
+The report format is v2; the input manifest format remains v1. The source
+scope field is explicit, and unavailable callback source cannot pass CI. JSON and JUnit evidence are written to a fresh output
 directory; existing report files are never silently overwritten.
 
 For your own modem, call `verify_modem_suite(suite, transmitter=tx, receiver=rx)`
@@ -51,3 +53,30 @@ need correctly calibrated RF World models and receiver synchronization.
 a checkout is intentionally not installed as a live workflow. It uses read-only
 permissions and no secrets. A production integration should use the released
 wheel and pin all dependencies to reviewed versions.
+
+### When a script sits next to a checkout named fluxbench
+
+An uninstalled SDK can be misleading: the adjacent repository directory may
+be imported as a namespace package, with `fluxbench.__file__ is None` and
+`from fluxbench import World` failing. Verify that the exact Python interpreter
+running the script has the wheel installed. For a correctly installed regular
+wheel, the actual checkout directory has no top-level `__init__.py` and does
+not override the package. This was reproduced using an empty virtual
+environment and a real adjacent checkout, then checked using the installed
+wheel with and without isolated mode.
+
+Use a dedicated virtual environment and run the installed console command, or
+use the virtual environment's interpreter in isolated mode to ignore
+`PYTHONPATH` and script-directory imports:
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install '/path/to/fluxbench_local-0.9.0.dev2-py3-none-any.whl[world]'
+.venv/bin/python -I -c 'from fluxbench import World; print(World)'
+.venv/bin/fluxbench verify /path/to/suite.json --out evidence
+```
+
+If your own modem script imports adjacent helper modules, install those
+helpers as part of your reviewed Python project or use a correctly configured
+virtual environment without isolated mode. Do not rename the repository or
+edit its Python import paths merely to fix a missing installation.
