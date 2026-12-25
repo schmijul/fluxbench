@@ -162,3 +162,23 @@ test('CLI FPGA entry distinguishes unchecked, passing, mismatching and non-refer
   assert.equal(report.status, 'failed');
   assert.equal(report.firstMismatch.field, 'output.i');
 });
+
+test('all FPGA result paths use v2 and unchecked or unavailable never exit green', async () => {
+  const { runFpgaProject } = await import('../../cli/fpga.mjs');
+  const { exitCode } = await import('../../cli/reports.mjs');
+  const simulate = async ({samples,resetCycles,tailCycles}) => ({
+    status:'ok',cycles:referenceCycles(samples,resetCycles,tailCycles),diagnostics:[],
+    clockHz:1000000, toolVersion:'fixture',
+  });
+  const missing = createFirExample(DEFAULT_HDL);
+  delete missing.parts.find(p=>p.type==='fpga').reference;
+  const bad = createFirExample(DEFAULT_HDL);
+  bad.parts.find(p=>p.type==='fpga').reference='missing.csv';
+  const unavailable = await runFpgaProject(createFirExample(DEFAULT_HDL),{
+    simulate:async()=>({status:'unavailable',diagnostics:['Unsupported: fixture sandbox unavailable']}),
+  });
+  const reports = [await runFpgaProject(missing,{simulate}),await runFpgaProject(bad,{simulate}),unavailable];
+  assert.deepEqual(reports.map(r=>r.version),[2,2,2]);
+  assert.deepEqual(reports.map(r=>r.status),['not checked','not checked','unavailable']);
+  assert.deepEqual(reports.map(exitCode),[2,2,2]);
+});
