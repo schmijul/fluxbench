@@ -34,7 +34,7 @@ function appendBounded(current, chunk) {
   return current + chunk.toString("utf8", 0, remaining);
 }
 
-function runProcess(command, args, { cwd, timeoutMs, signal, sandboxRoot } = {}) {
+function runProcess(command, args, { cwd, timeoutMs, signal, sandboxRoot, sandboxExecutable } = {}) {
   return new Promise((resolve) => {
     let child;
     let stdout = "";
@@ -79,7 +79,7 @@ function runProcess(command, args, { cwd, timeoutMs, signal, sandboxRoot } = {})
     }
 
     try {
-      const invocation = sandboxRoot ? sandboxInvocation(command, args, sandboxRoot, cwd) : { command, args, env: { PATH: "/usr/bin:/bin", LANG: "C.UTF-8" } };
+      const invocation = sandboxRoot ? sandboxInvocation(command, args, sandboxRoot, cwd, {}, sandboxExecutable ?? null) : { command, args, env: { PATH: "/usr/bin:/bin", LANG: "C.UTF-8" } };
       child = spawn(invocation.command, invocation.args, {
         env: invocation.env,
         cwd,
@@ -427,9 +427,10 @@ async function simulateCompiled(executable, runDirectory, privateDirectory, vali
       encoding: "utf8",
       mode: 0o600,
     });
-    const simulation = await runProcess(executable, [], {
+    const simulation = await runProcess("/run/fluxbench-sim", [], {
       cwd: runDirectory,
-      sandboxRoot: privateDirectory,
+      sandboxRoot: runDirectory,
+      sandboxExecutable: executable,
       timeoutMs: SIMULATION_TIMEOUT_MS,
       signal,
     });
