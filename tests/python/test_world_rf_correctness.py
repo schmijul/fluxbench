@@ -24,6 +24,7 @@ class RFReferenceTest(unittest.TestCase):
             g = 10**(db/10)/2
             theory = .5*(1-np.sqrt(g/(1+g)))
             self.assertAlmostEqual(errors/bits_n, theory, delta=.1*theory)
+            print(f"Simulated Rayleigh QPSK {db} dB BER {errors/bits_n:.6f}, theory {theory:.6f}")
     def test_awgn_fixed_default_reference(self):
         for first in (np.full(1000, .1), np.r_[np.ones(100), np.zeros(900)]):
             world = World(seed=17, trace_samples=0)
@@ -96,6 +97,10 @@ class RFReferenceTest(unittest.TestCase):
         radius=z*sqrt(observed*(1-observed)/n+z*z/(4*n*n))/d
         self.assertLessEqual(center-radius,theory)
         self.assertGreaterEqual(center+radius,theory)
+        self.assertLessEqual(center-radius, .0233)
+        self.assertGreaterEqual(center+radius, .0233)
+        print(f"Simulated Rayleigh BPSK BER {observed:.6f}, 95% Wilson interval "
+              f"[{center-radius:.6f}, {center+radius:.6f}]")
 
     def test_legacy_and_fixed_reference_fork(self):
         import json

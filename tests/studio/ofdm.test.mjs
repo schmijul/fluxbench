@@ -264,5 +264,6 @@ test('Known flat channel coherent BPSK at 10 dB Es/N0 matches Rayleigh theory us
   const expected = 0.5 * (1 - Math.sqrt(10 / 11));
   console.log({ mean, expected, ci95: [mean - 1.96 * se, mean + 1.96 * se], independentFrames: count });
   assert.ok(expected >= mean - 1.96 * se && expected <= mean + 1.96 * se);
+  assert.ok(.0233 >= mean - 1.96 * se && .0233 <= mean + 1.96 * se);
   assert.throws(() => simulate({ channel: 'rayleigh', estimator: 'coherent', doppler: 1 }), /static/);
 });
