@@ -14,6 +14,8 @@
 - FPGA verification report schema v2 distinguishes unchecked and unsupported runs from passing numerical comparisons. Signed CSV/SC16 references must match nonzero expected sample counts, latency and LSB tolerance. Native HDL requires a verified isolation probe, explicit source-hash trust for non-default code, and confined artifacts; in environments without the required sandbox native execution is unavailable. Native Uno firmware compilation is disabled until sandboxed toolchain staging exists. Existing mandatory native CI must remain failing rather than silently treating these gates as passed.
 - Workspace persistence validates run settings before save, preserves independently valid sections, retains damaged originals and supplies recovery/export paths. HDL consent is tied to exact source content; BER assessment uses an upper confidence bound and cannot accept insufficient evidence. Unsupported cases and limitations remain explicit.
 
+- Recording alignment diagnostics use explicit alignment schema v1 and report each enabled correction; diagnostic-only alignment has `passed: null`, not a CI pass. SigMF metadata and annotations round-trip rather than being silently lost. This is not hardware calibration.
+
 ## 0.9.0-dev.2 (development snapshot)
 
 - SDR/modem focus, offline capture manifest verification and bounded semiconductor models.

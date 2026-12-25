@@ -111,6 +111,9 @@ jobs:
         run: |
           "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/workspace_recovery.py --browser "${{ matrix.browser }}"
           "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/combined_ce.py --browser "${{ matrix.browser }}"
+      - name: Exercise recording SigMF roundtrip
+        run: |
+          "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/recording_sigmf.py --browser "${{ matrix.browser }}"
       - name: Exercise the virtual bench
         run: |
           "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/virtual_bench.py --browser "${{ matrix.browser }}"
