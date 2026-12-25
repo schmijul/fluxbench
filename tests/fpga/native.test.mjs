@@ -177,3 +177,14 @@ test("FPGA batch validates shape, disallows per-case build inputs, caps total wo
   assert.equal(result.status, "error");
   assert.deepEqual(result.diagnostics, ["FPGA simulation was cancelled."]);
 });
+
+test("assertions and mismatched port widths fail instead of completing", {skip:!availability.available}, async ()=>{
+  const assertion = PASSTHROUGH_HDL.replace(/endmodule\s*$/, "initial assert (1'b0);\nendmodule");
+  const invalidWidth = PASSTHROUGH_HDL.replace("[15:0] in_i","[11:0] in_i");
+  assert.notEqual(assertion,PASSTHROUGH_HDL);
+  assert.notEqual(invalidWidth,PASSTHROUGH_HDL);
+  for (const source of [assertion,invalidWidth]) {
+    const report=await simulateFpga({source,trustedSourceSha256:approve(source),samples:[[1,2]]});
+    assert.equal(report.status,"error",report.diagnostics?.join("\n"));
+  }
+});
