@@ -9,11 +9,11 @@ import { ngspice } from '../../scripts/circuit-ngspice.mjs';
 const nativeOnly = { skip: !process.env.FLUXBENCH_NGSPICE };
 const close = (x, y, tol = 1e-10) => assert.ok(Math.abs(x - y) <= tol, x + ' differs from ' + y);
 const ladder = referenceLadder();
-const buffer = 'V1 in 0 1\nO1 out 0 in out 10k\nR1 out 0 1k';
-const regulator = 'V1 in 0 5\nU1 out 0 in 3.3\nR1 out 0 100';
+const buffer = 'V1 in 0 1 AC 1\nO1 out 0 in out 10k\nR1 out 0 1k';
+const regulator = 'V1 in 0 5 AC 5\nU1 out 0 in 3.3\nR1 out 0 100';
 const dropout = regulator.replace('in 0 5', 'in 0 3');
 const divider = {
-  parts: parseDeck('V1 in 0 5\nR1 in out 10k\nR2 out 0 10k'),
+  parts: parseDeck('V1 in 0 5 AC 5\nR1 in out 10k\nR2 out 0 10k'),
   probe: 'out',
   tune: 'R1',
   target: 2,
@@ -56,7 +56,7 @@ test('Local ngspice solves all sheets before and after a single change', nativeO
 });
 
 test('Named buses wire each distinct pin once. Diagnostics cover the entire schematic', () => {
-  const parts = parseDeck('V1 in 0 1\nR1 in 0 10\nR2 in 0 20');
+  const parts = parseDeck('V1 in 0 1 AC 1\nR1 in 0 10\nR2 in 0 20');
   const wired = wireBus(parts, 'R1, R2', 'a', 'Data[1:0]');
   assert.deepEqual(
     wired.map((p) => p.a),

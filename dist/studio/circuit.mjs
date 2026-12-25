@@ -2,19 +2,19 @@ import { runJob } from './jobs.mjs';
 import { inspect, maxParts, previewParts, referenceLadder, wireBus, modelOptions, modelSign } from './circuit-models.mjs';
 import { importXML, exportXML, billOfMaterials, maxXmlBytes } from './circuit-kicad.mjs';
 import { compareTraces } from './circuit-compare.mjs';
-import { kinds, parseValue, normalize, nets, modes, deck, parseDeck } from './circuit-solver.mjs';
+import { kinds, parseValue, normalize, nets, modes, deck, parseDeck, migrateCircuitSources, hasLC } from './circuit-solver.mjs';
 
 const examples = {
-  buffer: ['Op-amp follower', 'V1 in 0 1\nO1 out 0 in out 10k\nR1 out 0 1k', 'op'],
+  buffer: ['Op-amp follower', 'V1 in 0 1 AC 1\nO1 out 0 in out 10k\nR1 out 0 1k', 'op'],
   regulator: ['3.3 V regulator', 'V1 in 0 5\nU1 out 0 in 3.3\nR1 out 0 100', 'op'],
   ladder: ['1,001 parts · Local', null, 'op'],
   npn: ['NPN common emitter', 'V1 in 0 5\nR1 in out 1k\nV2 base 0 0.65', 'op'],
   mos: ['NMOS load', 'V1 in 0 5\nR1 in out 1k\nV2 gate 0 1.5', 'op'],
-  rc: ['RC low-pass', 'V1 in 0 1\nR1 in out 1k\nC1 out 0 100n', 'ac'],
-  hp: ['RC high-pass', 'V1 in 0 1\nC1 in out 100n\nR1 out 0 1k', 'ac'],
-  divider: ['Voltage divider', 'V1 in 0 5\nR1 in out 10k\nR2 out 0 10k', 'op'],
+  rc: ['RC low-pass', 'V1 in 0 1 AC 1\nR1 in out 1k\nC1 out 0 100n', 'ac'],
+  hp: ['RC high-pass', 'V1 in 0 1 AC 1\nC1 in out 100n\nR1 out 0 1k', 'ac'],
+  divider: ['Voltage divider', 'V1 in 0 5 AC 5\nR1 in out 10k\nR2 out 0 10k', 'op'],
   led: ['LED bias', 'V1 in 0 5\nR1 in out 330\nC1 out 0 1n', 'op'],
-  rlc: ['RLC low-pass', 'V1 in 0 1\nR1 in mid 12\nL1 mid out 1m\nC1 out 0 100n', 'ac'],
+  rlc: ['RLC low-pass', 'V1 in 0 1 AC 1\nR1 in mid 12\nL1 mid out 1m\nC1 out 0 100n', 'ac'],
 };
 function preset(name = 'rc') {
   const [, src, mode] = examples[name];
@@ -210,6 +210,7 @@ function drawing(parts, selected, from, probe) {
 }
 
 export const defaults = {
+  acSourceVersion: 2,
   start: 10,
   stop: 1e6,
   duration: 0.001,
@@ -267,6 +268,7 @@ export function mount(root, api) {
           <label class="field" data-modelrow>Model<select data-model aria-label="Semiconductor model"></select></label>
           <label class="field" data-kprow>KP (A/V²)<input data-kp autocomplete="off"></label>
           <label class="field"><span data-unit></span><input data-value autocomplete="off"></label>
+          <label class="field" data-acrow><span data-acunit></span><input data-ac autocomplete="off"></label>
           <div class="cc-pair"><label class="field">From<input data-a list="cc-nets" maxlength="14"></label><label class="field">To<input data-b list="cc-nets" maxlength="14"></label></div>
           <div class="cc-pair" data-controls><label class="field"><span data-ctitle></span><input data-c list="cc-nets" maxlength="14"></label><label class="field">Control −<input data-d list="cc-nets" maxlength="14"></label></div>
           <datalist id="cc-nets"></datalist>
@@ -445,6 +447,13 @@ export function mount(root, api) {
       catch(e) { error(e.message); $('kp').value = p.kp ?? 0.01; }
     };
     text($('unit'), p.model?.startsWith('fb-d-is-') ? 'Saturation current · A' : (modelLabels[p.model] || kinds[p.id[0]][0]) + ' · ' + kinds[p.id[0]][1]);
+    $('acrow').hidden = !'VI'.includes(p.id[0]);
+    text($('acunit'), 'Signed AC amplitude · ' + (p.id[0] === 'V' ? 'V' : 'A'));
+    $('ac').value = p.ac ?? 0;
+    $('ac').onchange = () => {
+      try { Object.assign(p, normalize([{ ...p, ac: $('ac').value }])[0]); save(); }
+      catch(e) { error(e.message); $('ac').value = p.ac ?? 0; }
+    };
     $('sheet').value = p.sheet || '';
     const kind = p.id[0];
     const notes = {
@@ -895,11 +904,12 @@ export function mount(root, api) {
     text($('diagnostics').querySelector('summary'), 'Connections · ' + findings.length + ' to review');
     text($('diagnostics').querySelector('p'), findings.join(' '));
     $('csv').disabled = true;
-    const local = state.parts.length > previewParts;
+    const lc = hasLC(state.parts) && ['step','transient'].includes(state.mode);
+    const local = lc || state.parts.length > previewParts;
     text(
       $('engine'),
       local
-        ? 'Local ngspice required. The schematic shows up to 32 parts per page. The solver uses all parts.'
+        ? (lc ? 'Unsupported browser LC transient: local ngspice required.' : 'Local ngspice required. The schematic shows up to 32 parts per page. The solver uses all parts.')
         : 'Browser preview · generic devices at 27 °C. Use 1k, 2meg or 100n. Net 0 is ground.',
     );
     if (errors.length) {
@@ -947,7 +957,7 @@ export function mount(root, api) {
   }
   try {
     const input = api.read();
-    if (input?.parts) state.parts = normalize(input.parts);
+    if (input?.parts) state.parts = input.acSourceVersion === 2 ? normalize(input.parts) : migrateCircuitSources(input.parts);
     if (Object.hasOwn(modes, input?.mode)) state.mode = input.mode;
     if (typeof input?.probe === 'string') state.probe = input.probe;
     if (typeof input?.tune === 'string') state.tune = input.tune;

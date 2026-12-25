@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { normalize, nets, deck, parseDeck } from '../dist/studio/circuit-solver.mjs';
+import { normalize, nets, deck, parseDeck, requireAC } from '../dist/studio/circuit-solver.mjs';
 import { readPlots } from './circuit-raw.mjs';
 
 const run = promisify(execFile);
@@ -52,6 +52,7 @@ function prepare({
       commands.push('.op');
       break;
     case 'point':
+      requireAC(parts);
       check(Number.isFinite(start) && start >= 1e-6 && start <= 1e15, 'Invalid AC frequency.');
       commands.push('.ac lin 1 ' + start + ' ' + start);
       break;
@@ -68,14 +69,15 @@ function prepare({
       const density = Math.min(4096, Math.ceil(180 / Math.log10(stop / start)));
       const range = ' dec ' + density + ' ' + start + ' ' + stop;
       if (mode === 'noise') {
-        const ref = parts.find((p) => 'VI'.includes(p.id[0]) && p.value !== 0);
-        check(ref, 'Noise analysis needs a nonzero independent source.');
+        const ref = parts.find((p) => 'VI'.includes(p.id[0]));
+        check(ref, 'Noise analysis needs an independent source.');
         commands.push('.noise ' + trace + ' ' + ref.id + range);
         note = 'Output noise including semiconductor models at 27 °C.';
         unit = 'V/√Hz';
       } else {
+        requireAC(parts);
         commands.push('.ac' + range);
-        note = 'AC response at DC bias, using signed source values.';
+        note = 'AC response at DC bias, using independent signed AC amplitudes.';
       }
       break;
     }

@@ -9,7 +9,7 @@ The browser uses modified nodal analysis and solves up to 32 idealized parts in 
 | Studio mode | Settings | Interpretation |
 |---|---|---|
 | `op` | Select **Operating point** | Compare net voltages. The browser table lists signed branch current, voltage and power. |
-| `ac` | `start`, `stop` in Hz | Small signal at DC bias. Every independent source uses its signed DC value as AC amplitude. CSV includes phase in degrees. |
+| `ac` | `start`, `stop` in Hz | Small signal at DC bias. Set independent signed AC amplitude for each V/I source (default 0); supply DC is not an excitation. No nonzero AC source means no AC analysis. CSV includes phase in degrees. |
 | `noise` | `start`, `stop` in Hz | Output density in V/√Hz at 27 °C. Browser includes resistor thermal noise. Native mode includes semiconductor model noise and integrated RMS where available. It needs a nonzero independent source. |
 | `step` | `duration` in seconds | Sources start from zero with empty storage. |
 | `transient` | `source`, `waveform`, `frequency`, `duration` | Select `sine` or `pulse`. Peak equals source value, other sources stay at DC. Sine has zero offset. Pulse has 50% duty with rise and fall times each 1/16 period. Capture 0.01–32 periods. |
@@ -20,7 +20,7 @@ The browser uses modified nodal analysis and solves up to 32 idealized parts in 
 | `size` | `hz`, `tune`, `target` in V | Sample 0.01× to 100× nominal on a log grid. Refine the closest bracket and verify the AC magnitude within 1 ppm of the target. Narrow peaks can fall between samples. |
 | `gpio` | See below | Browser only. Sampled analog and sketch interaction. |
 
-The browser takes 512 backward Euler steps in time-domain modes. Native transients use adaptive steps resampled at the same interval. A small difference is expected. Reduce the time span to check convergence and resolve fast edges. A fixed grid can miss glitches. Native comparisons display the maximum absolute difference in the plotted value over overlapping samples. The browser trace is interpolated on the plotted axis, logarithmic for frequency. Phase is available separately in the CSV. **Show browser result** restores the first trace.
+The browser takes 512 backward Euler steps in time-domain modes. Mixed inductor/capacitor time-domain analysis is unsupported in the browser because this fixed grid can severely damp ringing; use local ngspice instead. Native transients use adaptive steps resampled at the same interval. A small difference is expected. Reduce the time span to check convergence and resolve fast edges. A fixed grid can miss glitches. Native comparisons display the maximum absolute difference in the plotted value over overlapping samples. The browser trace is interpolated on the plotted axis, logarithmic for frequency. Phase is available separately in the CSV. **Show browser result** restores the first trace.
 
 Try **Voltage divider**, select **Size a component**, choose R1 and enter 2 V as the target. With a 5 V source and 10 kΩ lower resistor the suggested upper resistor is 15 kΩ. Choose **Apply value to R1** to change the design and view the new response. Before ordering parts, check available values, tolerance and power ratings.
 
@@ -99,7 +99,7 @@ Try importing this small hierarchical deck. Probe `out` and select **AC response
 R1 a b {r}
 C1 b 0 {c}
 .ends filter
-V1 in 0 1
+V1 in 0 1 AC 1
 X1 in out filter r=2k
 .end
 ```
@@ -139,3 +139,6 @@ M1 out gate 0 0 sample W=1u L=1u
 ```
 
 PMOS uses negative VTO on its imported SPICE card but a positive threshold magnitude in the editor. The body must be tied to the source, aspect ratio fixed at 1, and the only allowed MOS model parameters are LEVEL=1, KP and VTO. Diodes accept numerical IS and N=1 or 2; BJTs accept the fixed IS=1e-14, BR=1 and positive BF. Unsupported model parameters, arbitrary behavioral source code, directives such as `.include` and `.control`, duplicate names and malformed values are rejected rather than ignored. Native comparisons regenerate normalized decks; no raw imported model code executes. These models omit body diode, capacitance, channel-length modulation and package parasitics. The original named vendor part is not retained by normalizing a numeric model; this is not calibrated manufacturer fidelity.
+
+### AC source format v2
+Independent voltage/current sources now have a separate signed numeric `ac` field (0 by default). SPICE cards support `DC <value> AC <magnitude> [0|180]`; other phases are unsupported. Saved legacy Studio projects with exactly one source and no AC fields retain its former signed excitation when opened; multi-source legacy projects require explicitly choosing excitation. Imported plain SPICE or KiCad sources without explicit AC fields remain zero. DC, transient drive and noise analysis do not use AC as bias.

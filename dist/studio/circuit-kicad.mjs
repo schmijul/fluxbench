@@ -20,7 +20,7 @@ export function connections(components, networks) {
   const devices = new Map(),
     pinMaps = new Map(),
     issues = [];
-  for (const { ref, value, model, order, sheet, kp } of components) {
+  for (const { ref, value, model, order, sheet, kp, ac } of components) {
     try {
       const k = ref[0]?.toUpperCase();
       if (!/^[RCLVIDEQMOU][a-z0-9_]{0,15}$/i.test(ref) || devices.has(ref))
@@ -40,6 +40,7 @@ export function connections(components, networks) {
         model,
         sheet,
         kp,
+        ac,
         value: generic ? componentValue(k, value) : parseValue(value),
       });
     } catch (error) {
@@ -98,6 +99,7 @@ export function importXML(xml) {
       order: field('Pins'),
       sheet: field('Sheet'),
       kp: field('KP'),
+      ac: field('AC'),
     };
   });
   const nets = Array.from(doc.querySelectorAll('export > nets > net'), (el) => ({
@@ -135,6 +137,7 @@ export function exportXML(input) {
       '</field>' +
       (sheet ? '<field name="Fluxbench.Sheet">' + sheet + '</field>' : '') +
       (p.kp !== undefined ? '<field name="Fluxbench.KP">' + p.kp + '</field>' : '') +
+      (p.ac !== undefined ? '<field name="Fluxbench.AC">' + p.ac + '</field>' : '') +
       '</fields>';
     return '    <comp ref="' + id + '"><value>' + value + '</value>' + fields + '</comp>';
   });

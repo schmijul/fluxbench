@@ -32,7 +32,7 @@ const netName = (s) => (s.toLowerCase() === 'gnd' ? '0' : s.toLowerCase());
 export function normalize(parts) {
   if (!Array.isArray(parts) || parts.length > maxParts) throw Error('Use up to ' + maxParts + ' components.');
   const names = new Set();
-  return parts.map(({ id, a, b, c, d, value, x, y, vertical, model, sheet, kp }) => {
+  return parts.map(({ id, a, b, c, d, value, x, y, vertical, model, sheet, kp, ac }) => {
     if (typeof id !== 'string' || !/^[RVILCDEQMOU][a-z0-9_]{0,15}$/i.test(id) || names.has(id.toUpperCase()))
       throw Error('Use unique R, C, L, V, I, D, Q, M, O, U or E names.');
     id = id.toUpperCase();
@@ -46,6 +46,10 @@ export function normalize(parts) {
       throw Error('Use a net name with 1–14 letters, numbers or underscores. Ground is 0.');
     const k = id[0];
     model ??= modelId(k);
+    if ('VI'.includes(k)) {
+      ac = parseValue(ac ?? 0);
+      if (Math.abs(ac) > 1e6) throw Error('Use an AC source amplitude between −1meg and 1meg.');
+    } else if (ac !== undefined) throw Error('AC amplitude is only supported on independent sources.');
     if (kp !== undefined) {
       if (k !== 'M') throw Error('KP is only supported for MOSFET models.');
       kp = parseValue(kp);
@@ -69,6 +73,7 @@ export function normalize(parts) {
       ...extra,
       ...(sheet ? { sheet: sheet.toUpperCase() } : {}),
       model,
+      ...('VI'.includes(k) ? { ac } : {}),
       ...(kp !== undefined && kp !== 0.01 ? { kp } : {}),
       id,
       a: netName(a),
@@ -79,6 +84,21 @@ export function normalize(parts) {
       vertical: typeof vertical === 'boolean' ? vertical : 'VICDEQMOU'.includes(k),
     };
   });
+}
+export function migrateCircuitSources(parts) {
+  const sources = parts.filter(p => /^[VI]/i.test(p.id));
+  const legacy = sources.length > 0 && sources.every(p => p.ac === undefined);
+  const items = legacy && sources.length === 1
+    ? parts.map(p => p === sources[0] ? { ...p, ac: p.value } : p)
+    : parts;
+  return normalize(items);
+}
+export function requireAC(parts) {
+  if (!parts.some(p => 'VI'.includes(p.id[0]) && p.ac !== 0))
+    throw Error('Select an AC source and set a nonzero signed AC amplitude.');
+}
+export function hasLC(parts) {
+  return parts.some(p => p.id[0] === 'L') && parts.some(p => p.id[0] === 'C');
 }
 export function position(id, i) {
   return [80 + 160 * (i % 4), 120 + 180 * Math.floor((i % previewParts) / 4)];
@@ -92,7 +112,7 @@ export function deck(parts) {
   parts = normalize(parts);
   const lines = [
     'FluxBench circuit',
-    '* DC operating point. Each source also has AC amplitude equal to its DC value.',
+    '* DC bias and independent signed AC source amplitudes (AC source format v2).',
   ];
   for (const p of parts) {
     const k = p.id[0];
@@ -100,7 +120,7 @@ export function deck(parts) {
       k === 'D'
         ? (p.model === 'fb-d-1' ? 'led_' : 'diode_') + p.id
         : 'VI'.includes(k)
-          ? 'DC ' + p.value + ' AC ' + Math.abs(p.value) + ' ' + (p.value < 0 ? 180 : 0)
+          ? 'DC ' + p.value + ' AC ' + Math.abs(p.ac) + ' ' + (p.ac < 0 ? 180 : 0)
           : p.value;
     if ('OU'.includes(k)) lines.push(modelBlock(p));
     else if (k === 'Q') {
@@ -171,14 +191,15 @@ export function parseDeck(text) {
     const [id, a, b, ...fields] = line.split(/\s+/);
     if (parts.length >= maxParts) throw Error('Use up to ' + maxParts + ' parts.');
     if (/^[VI]/i.test(id) && /^DC$/i.test(fields[0])) fields.shift();
-    if (
-      fields.length === 4 &&
-      /^[VI]/i.test(id) &&
-      /^AC$/i.test(fields[1]) &&
-      +fields[2] === Math.abs(parseValue(fields[0])) &&
-      +fields[3] === (parseValue(fields[0]) < 0 ? 180 : 0)
-    )
-      fields.length = 1;
+    if (/^[VI]/i.test(id)) {
+      if (/^AC$/i.test(fields[0])) fields.unshift('0');
+      if ([3,4].includes(fields.length) && /^AC$/i.test(fields[1])) {
+        const magnitude = parseValue(fields[2]), phase = fields.length === 4 ? parseValue(fields[3]) : 0;
+        if (magnitude < 0 || ![0,180].includes(phase)) throw Error('Unsupported AC source phase or magnitude; use nonnegative magnitude and 0 or 180 degrees.');
+        parts.push({ id, a, b, value: fields[0], ac: phase === 180 ? -magnitude : magnitude });
+        continue;
+      }
+    }
     if (/^U/i.test(id) && fields.length === 2) {
       parts.push({ id, a, b, c: fields[0], value: fields[1] });
       continue;
@@ -255,6 +276,8 @@ export function solve(input, { frequency = 0, dt = 0, previous, noiseAt, bias } 
     throw Error('Connect a signal net and reference net 0.');
   const ac = frequency > 0,
     omega = 2 * Math.PI * frequency;
+  if (ac && !noiseAt) requireAC(parts);
+  if (dt && hasLC(parts)) throw Error('Unsupported browser LC transient analysis; use local ngspice.');
   const diodes = parts.filter((p) => 'DQMOU'.includes(p.id[0]));
   if (ac && diodes.length && !bias) bias = solve(parts);
   let n = nodes.length;
@@ -317,7 +340,7 @@ export function solve(input, { frequency = 0, dt = 0, previous, noiseAt, bias } 
             add(p.gate, r, -1);
             add(p.v, r, 1);
           }
-        } else if (k === 'V') rhs(r, x);
+        } else if (k === 'V') rhs(r, ac ? p.ac : x);
         else if (dt) {
           add(r, r, -x / dt);
           rhs(r, (-x / dt) * (previous?.currents[id] || 0));
@@ -378,7 +401,7 @@ export function solve(input, { frequency = 0, dt = 0, previous, noiseAt, bias } 
         h = 0,
         j = 0;
       if (k === 'R') g = 1 / x;
-      if (k === 'I') j = x;
+      if (k === 'I') j = ac ? p.ac : x;
       if (k === 'C') {
         if (ac) h = omega * x;
         else if (dt) {
@@ -518,7 +541,7 @@ export function analyze({
     if (mode === 'noise') {
       unit = 'V/√Hz';
       note = 'Resistor thermal noise at 27 °C, uncorrelated. Other parts noiseless.';
-    } else note = 'Small signal at DC bias. Each source uses its signed DC value as AC amplitude.';
+    } else note = 'Small signal at DC bias. DC bias and independent signed AC source amplitudes.';
   } else if (mode === 'gpio') {
     const board = lab?.parts?.find((p) => p.type === 'arduino');
     if (sketch === undefined && board) sketch = lab.scripts?.[board.id] ?? (lab.code || DEFAULT_SKETCH);
