@@ -36,7 +36,11 @@ a suite. The output is software simulation, not hardware validation.
 Reports include actual error counts, compared bits, bounds, seeds, tool
 versions (FluxBench, Python and NumPy), manifest hash and SHA256 of selected
 callback source text (not closures, transitive dependencies or binaries).
-The report format is v2; the input manifest format remains v1. The source
+The input manifest remains v1. Report v3 records `filterLatencySamples` per case.
+For a completed case this gives the common interpolation delay removed before
+decoding, in receiver samples. This is 64 for the named TDL profiles and zero
+for AWGN. Physical path delays remain in the signal. Incomplete cases have a
+null latency. Earlier reports may include unaligned TDL results. The source
 scope field is explicit, and unavailable callback source cannot pass CI. JSON and JUnit evidence are written to a fresh output
 directory; existing report files are never silently overwritten.
 

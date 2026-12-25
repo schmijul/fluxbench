@@ -130,7 +130,8 @@ def verify_modem_suite(doc, *, transmitter=None, receiver=None):
     cases = []
     for case in spec["cases"]:
         entry = {"id": case["id"], "config": case, "status": "not checked",
-                 "reason": "", "trialCount": 0, "comparedBits": 0, "trialErrors": 0,
+                 "reason": "", "filterLatencySamples": None,
+                 "trialCount": 0, "comparedBits": 0, "trialErrors": 0,
                  "bitErrors": None, "packetErrors": None, "observed": None,
                  "upper95": None, "boundMethod": None, "modemSourceSha256": provenance["modemSourceSha256"],
                  "modemSourceSha256Scope": provenance["modemSourceSha256Scope"]}
@@ -167,6 +168,7 @@ def verify_modem_suite(doc, *, transmitter=None, receiver=None):
         if row.trial_errors or row.trials != case["trials"] or row.trials < case["minTrials"] or len(result.trials) != row.trials:
             entry["reason"] = "Incomplete or invalid RF World trials; cannot verify"
             continue
+        entry["filterLatencySamples"] = result.trials[0].filter_latency_samples
         if row.compared_bits != row.trials*case["packetBits"] or row.compared_bits < case["minComparedBits"]:
             entry["reason"] = "Insufficient valid decoded bits"
             continue
@@ -194,7 +196,7 @@ def verify_modem_suite(doc, *, transmitter=None, receiver=None):
     status = ("error" if any(c["status"] in ("unsupported","not checked") for c in cases)
               else "failed" if any(c["status"] == "failed" for c in cases) else "passed")
     return {
-        "format": "fluxbench-modem-verification-report", "version": 2, "name": spec["name"],
+        "format": "fluxbench-modem-verification-report", "version": 3, "name": spec["name"],
         "status": status, "confidence": 0.95, "confidenceScope": "per case, not simultaneous",
         "snrReference": "mean_signal_power", **provenance,
         "modem": "trusted-developer-callbacks" if custom else "coherent-bpsk",

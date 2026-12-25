@@ -435,10 +435,13 @@ class World:
                 config = dict(type="MovingLink", **model.to_dict())
             elif type(model).__module__ == channels.__name__ and hasattr(model, "to_dict"):
                 config = model.to_dict()
+                if isinstance(model, channels.TappedDelayLine):
+                    # Make the old linear default explicit on migration.
+                    config["interpolation"] = model.interpolation
             else:
                 raise ValueError("Only built-in propagation models can be saved")
             links.append(dict(tx=link.tx.name, rx=link.rx.name, channel=config))
-        scenario = dict(format="fluxbench.world.v2", seed=self.seed, resampling=self.resampling,
+        scenario = dict(format="fluxbench.world.v3", seed=self.seed, resampling=self.resampling,
                         radios={r.name: r._device.to_dict() for r in self._radios.values()},
                         links=links)
         path = Path(path)
@@ -449,7 +452,7 @@ class World:
     def load(cls, path, **options):
         """Construct a fresh world using only registered data-only model types."""
         scenario = json.loads(Path(path).read_text(encoding="utf-8"))
-        if scenario.get("format") not in ("fluxbench.world.v1", "fluxbench.world.v2"):
+        if scenario.get("format") not in ("fluxbench.world.v1", "fluxbench.world.v2", "fluxbench.world.v3"):
             raise ValueError("Unsupported RF World format")
         legacy = scenario["format"] == "fluxbench.world.v1"
         options.setdefault("resampling", scenario.get("resampling", "linear" if legacy else "sinc"))
@@ -473,6 +476,6 @@ class World:
                                 for child in row:
                                     legacy_noise(child)
                     legacy_noise(payload)
-                model = channels.from_dict(payload)
+                model = channels.from_dict(payload, legacy_defaults=scenario["format"] != "fluxbench.world.v3")
             world.connect(world[link["tx"]], world[link["rx"]], model)
         return world

@@ -501,18 +501,19 @@ _MODEL_TYPES = {model.__name__: model for model in (
 )}
 
 
-def from_dict(config):
-    """Construct a fresh propagation model from its serialized parameters."""
+def from_dict(config, *, legacy_defaults=True):
+    """Load unversioned/v1/v2 parameters, or use modern defaults for v3 worlds."""
     params = dict(config)
     kind = params.pop("type", None)
     if kind not in _MODEL_TYPES:
         raise ValueError(f"unknown propagation model: {kind!r}")
-    if kind in ("TappedDelayLine", "Rayleigh", "Rician", "FreeSpace", "TDLProfile"):
+    if legacy_defaults and kind in ("TappedDelayLine", "Rayleigh", "Rician", "FreeSpace", "TDLProfile"):
         params.setdefault("interpolation", "linear")
-    if kind == "AWGN":
+    if legacy_defaults and kind == "AWGN":
         params.setdefault("snr_mode", "average")
     if kind == "MIMO":
-        params["matrix"] = [[from_dict(link) for link in row] for row in params["matrix"]]
+        params["matrix"] = [[from_dict(link, legacy_defaults=legacy_defaults) for link in row]
+                            for row in params["matrix"]]
     if kind in ("TappedDelayLine", "MeasuredImpulse"):
         field = "gains" if kind == "TappedDelayLine" else "impulse_response"
         params[field] = [complex(*pair) for pair in params[field]]

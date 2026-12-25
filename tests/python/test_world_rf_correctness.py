@@ -33,7 +33,7 @@ class RFReferenceTest(unittest.TestCase):
             rx.receive(len(first))
             tx.send(np.ones(50000, dtype=complex))
             noise = rx.receive(50000) - 1
-            self.assertAlmostEqual(-10*np.log10(np.mean(abs(noise)**2)), 10, delta=.15)
+            self.assertAlmostEqual(-10*np.log10(np.mean(abs(noise)**2)), 10, delta=.1)
 
     def test_awgn_burst_window_and_partition(self):
         def simulate(parts, seed):
@@ -108,7 +108,7 @@ class RFReferenceTest(unittest.TestCase):
             w.connect(tx,rx,channels.Rician(snr_db=10))
             w.save(config)
             saved=json.loads(config.read_text())
-            self.assertEqual(saved["format"],"fluxbench.world.v2")
+            self.assertEqual(saved["format"],"fluxbench.world.v3")
             saved["format"]="fluxbench.world.v1"
             saved.pop("resampling")
             for cfg in saved["radios"].values():

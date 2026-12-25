@@ -112,6 +112,7 @@ class TrialResult:
     evm: float | None = None
     rx_samples: int = 0
     rx_clipped: int = 0
+    filter_latency_samples: int | None = None
 
     @property
     def saturation_fraction(self):
@@ -164,7 +165,7 @@ class ExperimentResults:
     def to_dict(self):
         """Return a versioned, JSON-compatible result."""
         report = asdict(self)
-        report["schemaVersion"] = 4
+        report["schemaVersion"] = 5
         report.pop("provenance")
         if self.provenance is not None:
             report.update(self.provenance.to_dict())
@@ -246,6 +247,7 @@ class _NoisyPropagation:
     def __init__(self, model, snr, mean_gain):
         from .channels import AWGN
         self.model, self.noise = model, AWGN(snr, snr_mode="average")
+        self.latency_samples = getattr(model, "latency_samples", 0)
         self.mean_gain = mean_gain
         self.reference_power = None
 
@@ -372,14 +374,18 @@ class Experiment:
             linked = world._links[-1].channel
             if isinstance(linked, _NoisyPropagation):
                 linked.reference_power = tx._reference_power or 0
-            if ticks:
-                rx.receive(ticks)
+            # Align the RX window with the packet after the causal filter.
+            # Physical tap delays and sampling offsets remain observable.
+            latency = getattr(linked, "latency_samples", 0)
+            if ticks + latency:
+                rx.receive(ticks + latency)
             before = rx.stats
             samples = rx.receive(iq.size)
         except Exception as exc:
             return TrialResult(point, trial, seed, None, 0, f"Simulation: {type(exc).__name__}: {exc}")
 
         measurements = dict(
+            filter_latency_samples=latency,
             evm=_evm(iq, samples),
             rx_samples=rx.stats["rx_samples"] - before["rx_samples"],
             rx_clipped=rx.stats["rx_clipped"] - before["rx_clipped"],

@@ -51,7 +51,7 @@ Raw EVM is the RMS sample error normalized by the fitted reference RMS after est
 
 Call `experiment.replay(trial)` with a trial record and the original experiment configuration and callbacks to repeat its generated payload and simulated RF conditions. Replay also depends on deterministic callbacks and equivalent model and NumPy versions.
 
-### Open sweep conditions (report schema 4)
+### Open sweep conditions (report schema 5)
 
 ```python
 import fluxbench as fb
@@ -89,10 +89,16 @@ clock reference drift). `doppler_hz=None` preserves the supplied channel's confi
 The optional random starting interval is quantized to receiver ticks and bounded to one
 million samples; the prelude is not counted in packet RX statistics. A separate seed
 controls the starting interval. A seed derived from canonical point parameters and trial
-number is independent of grid order. The v4 JSON records the chosen configuration, axes,
-requested budget, and early-stop threshold; v2 used positional seeds and is not
-byte-identical. The v4 report adds tool versions and modem source provenance;
-v3 used the same condition seeds but did not include that metadata. Use the original callbacks and model version for replay. `processes=1`
+number is independent of grid order. Schema v5 records the chosen configuration, axes, requested budget, early-stop threshold,
+tool versions and modem source provenance. Every trial includes `filter_latency_samples` (null when sampling failed).
+Sweeps advance the simulated receiver by the common causal filter latency before
+capturing the packet. This excludes 64 startup samples for bandlimited channels,
+and zero for linear or flat channels. Physical excess delay, Doppler, clock offsets
+and receiver impairments still affect decoding and EVM. The raw World API always
+includes the filter startup. Older reports through v4 used an unaligned receive
+window, so a short packet could contain only the filter startup. Version 4 added
+tool versions and callback provenance. Version 3 introduced condition-based seeds,
+replacing the positional seeds of v2. Use the original callbacks and model version for replay. `processes=1`
 and `processes=4` produce identical reports with deterministic callbacks.
 Parallel execution is between independent points; Python callbacks must be picklable
 and defined at module scope. No fallback silently switches to serial if the requested

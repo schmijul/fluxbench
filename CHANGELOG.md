@@ -5,7 +5,7 @@
 - Synchronize the Workbench footer and Python package versions from the canonical `package.json` version, and check committed mirrors in CI.
 - Prepare distribution verification, cross-platform installation checks and literal offline browser checks. These are checks, not certification of every platform or hardware configuration.
 
-- Python RF World v2 uses fixed expected received-power noise references for AWGN/Rayleigh/Rician, preserving v1 instantaneous behavior when loading legacy worlds. Common reference ppm now shifts sample clocks and carriers unless explicitly overridden. Queued-clock conversion uses windowed sinc. Legacy tap delay remains the default; an explicit causal-sinc option and bounded coherent Studio receiver are described below. Full cross-engine parity remains unverified.
+- Python RF World v2 uses fixed expected received-power noise references for AWGN/Rayleigh/Rician, preserving v1 instantaneous behavior when loading legacy worlds. Common reference ppm now shifts sample clocks and carriers unless explicitly overridden. Queued-clock conversion uses windowed sinc. Version 2 kept linear tap delay as the default. Full cross-engine parity remains unverified.
 - Circuit source format v2 separates DC bias and signed AC excitation. Legacy single-source Studio saves migrate their former excitation; multi-source saves require explicit selection. Browser LC time-domain analysis reports unsupported and requires local ngspice. Native reference checks remain unverified in this environment.
 - The bounded Uno sketch preview handles integer division and rejects unsupported overflow and invalid GPIO pins; open pull-ups and cross-controller wire limitations are explicit. Unsupported CLI options are rejected.
 
@@ -21,13 +21,15 @@
 - RF World fixed-point HDL stimulus/reference vectors include hashes, signed IQ mapping and an explicit manifest comparison status of not checked. A cocotb example is provided, but actual native AXI ready/backpressure execution remains unverified.
 
 - Modem CI suite v1 and verification report v1 (superseded by v2 below) run real seeded RF World software simulations, compare one-sided conservative confidence bounds against fixed trial budgets, and return nonzero for failed/unsupported/not checked/insufficient evidence. Confidence is per case, not simultaneous across a suite, and generic BER uses independent packet means rather than assuming independent bits. Reviewed caller-owned callbacks and installed CLI alias are supported; no untrusted manifest code is loaded.
-- Causal bandlimited tap delay is an explicit opt-in 129-tap Kaiser-sinc mode with 64 samples of common latency, explicit tail drain, and no automatic latency compensation. Legacy linear mode remains default for existing projects and ordinary sweeps; native RF hardware fidelity remains unverified.
+- RF World v3 saves the resolved tap interpolation and noise reference modes. AWGN defaults to unit reference power, independent of the first burst. New nonzero tap delays use a 129-tap Kaiser-sinc filter with 64 samples of common latency. Direct World reads include this delay. Loading and resaving v1/v2 worlds preserves their original defaults and explicit choices. See [RF channels](docs/world-channels.md) for tail handling.
 
 - Experimental FBW1 C++ client connects local stdio streams to RF World with bounded buffers, explicit flush/error handling and simulated-clock operation. Software fixture tests include million-pair round trips, nonideal propagation and backpressure; native CMake, Windows/macOS, SoapySDR and physical radios are not verified.
 
 - Studio BER sweep CSV v2 includes Es/N0 and Eb/N0 (per uncoded modulation bit), observed BER, explicitly labelled zero-error 95% independent-bit upper limits, applicable uncoded AWGN theory, and normal-receiver estimated penalty where meaningful. Logarithmic BER plotting handles subnormal values without zero or nonfinite axis labels. Unsupported theory conditions report unsupported; no calibrated hardware or general fading curve is claimed.
 
 - Python Experiment report schema v4 and modem verification report schema v2 (input suite remains v1) record FluxBench, Python and NumPy versions and a deterministic SHA-256 of retrievable selected callback source text. Unavailable source is explicitly null; the digest does not cover closures, transitive dependencies or binaries. Installation guidance describes isolated environments and the source-directory import trap.
+
+- Experiment report schema v5 records `filter_latency_samples` per trial. Packet sweeps compensate the common filter delay so the receiver sees the whole simulated packet. Physical delays remain in the signal. Modem verification report v3 records this alignment as `filterLatencySamples`. No hardware accuracy is implied.
 
 ## 0.9.0-dev.2 (development snapshot)
 
