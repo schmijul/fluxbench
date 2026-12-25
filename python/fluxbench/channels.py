@@ -116,6 +116,25 @@ class _DelayHistory:
         previous = np.where(indices > 0, samples[np.maximum(indices - 1, 0)], 0)
         return (1 - fraction) * newer + fraction * previous
 
+    @staticmethod
+    def read_bandlimited(samples, indices, delay, radius):
+        """Read a causal finite sinc with a common delay of radius samples."""
+        from .streaming import _fractional_weights
+        whole = int(delay)
+        fraction = delay - whole
+        if not fraction:
+            return _DelayHistory.read(samples, indices, whole + radius)
+        taps = np.arange(-radius, radius+1)
+        weights = _fractional_weights(np, [-fraction], radius)[0]
+        result = np.empty(len(indices), dtype=np.complex128)
+        # Bound temporary matrix size independent of input block size.
+        for begin in range(0,len(indices),2048):
+            end = min(begin+2048,len(indices))
+            points = indices[begin:end,None] - whole - radius + taps
+            values = np.where(points >= 0, samples[np.maximum(points,0)], 0)
+            result[begin:end] = np.einsum("ij,j->i",values,weights)
+        return result
+
 
 class _DiffuseFading:
     """Gaussian fading approximating the classical Doppler spectrum."""
@@ -138,7 +157,7 @@ class _DiffuseFading:
 class TappedDelayLine(_Channel):
     """Sum complex weighted, optionally Rayleigh-faded, delayed paths."""
 
-    def __init__(self, delays, gains, *, path_loss_db=0.0, doppler_hz=None):
+    def __init__(self, delays, gains, *, path_loss_db=0.0, doppler_hz=None, interpolation="linear"):
         self.delays = np.asarray(delays, dtype=np.float64).copy()
         self.gains = np.asarray(gains, dtype=np.complex128).copy()
         if self.delays.ndim != 1 or not self.delays.size or self.gains.shape != self.delays.shape:
@@ -149,6 +168,9 @@ class TappedDelayLine(_Channel):
             raise ValueError("gains must be finite")
         self.path_loss_db = _finite(path_loss_db, "path_loss_db")
         self.doppler_hz = None if doppler_hz is None else _finite(doppler_hz, "doppler_hz", 0)
+        if interpolation not in ("linear", "bandlimited"):
+            raise ValueError("interpolation must be linear or bandlimited")
+        self.interpolation = interpolation
         self._history = _DelayHistory()
         self._fading = _DiffuseFading()
         self._config = {
@@ -157,6 +179,18 @@ class TappedDelayLine(_Channel):
             "path_loss_db": self.path_loss_db,
             "doppler_hz": self.doppler_hz,
         }
+        if interpolation != "linear":
+            self._config["interpolation"] = interpolation
+
+    @property
+    def latency_samples(self):
+        """Added deterministic algorithmic delay; all paths share it."""
+        return 64 if self.interpolation == "bandlimited" else 0
+
+    def tail_samples(self, sample_rate):
+        """Feed this many consecutive zero samples after the final input to drain all taps."""
+        sample_rate = _positive(sample_rate, "sample_rate")
+        return ceil(float(self.delays.max()) * sample_rate) + 2*self.latency_samples
 
     def _coefficients(self, times, rng):
         gains = self.gains[:, None]
@@ -169,24 +203,26 @@ class TappedDelayLine(_Channel):
         if not iq.size:
             return iq.copy()
         delays = self.delays * sample_rate
-        samples, indices = self._history.prepare(iq, sample_rate, time, ceil(delays.max()))
+        samples, indices = self._history.prepare(iq, sample_rate, time, self.tail_samples(sample_rate))
         times = time + np.arange(len(iq)) / sample_rate
         coefficients = self._coefficients(times, rng)
         output = np.zeros_like(iq)
         for delay, coefficient in zip(delays, coefficients):
-            output += coefficient * self._history.read(samples, indices, delay)
+            delayed = (self._history.read_bandlimited(samples, indices, delay, self.latency_samples)
+                       if self.latency_samples else self._history.read(samples, indices, delay))
+            output += coefficient * delayed
         return output * 10.0 ** (-self.path_loss_db / 20)
 
 
 class Rayleigh(TappedDelayLine):
     """Unit mean-power diffuse fading with an optional two-path power profile."""
 
-    def __init__(self, *, doppler_hz=0.0, delay_spread=0.0, path_loss_db=0.0, snr_db=None, signal_power=None, snr_mode="average"):
+    def __init__(self, *, doppler_hz=0.0, delay_spread=0.0, path_loss_db=0.0, snr_db=None, signal_power=None, snr_mode="average", interpolation="linear"):
         self.delay_spread = _finite(delay_spread, "delay_spread", 0)
         delays = [0.0, 2 * self.delay_spread] if self.delay_spread else [0.0]
         gains = [1 / np.sqrt(len(delays))] * len(delays)
         super().__init__(delays, gains, doppler_hz=_finite(doppler_hz, "doppler_hz", 0),
-                         path_loss_db=path_loss_db)
+                         path_loss_db=path_loss_db, interpolation=interpolation)
         self._noise = None if snr_db is None else AWGN(snr_db, signal_power=signal_power, snr_mode=snr_mode)
         self._config = {
             "doppler_hz": self.doppler_hz,
@@ -196,6 +232,8 @@ class Rayleigh(TappedDelayLine):
             "signal_power": signal_power,
             "snr_mode": snr_mode,
         }
+        if interpolation != "linear":
+            self._config["interpolation"] = interpolation
 
     def set_reference_power(self, power):
         if self._noise is not None and power is not None:
@@ -214,9 +252,9 @@ class Rician(Rayleigh):
     """Diffuse Gaussian fading plus a specular path at zero delay."""
 
     def __init__(self, k_factor_db=6.0, *, doppler_hz=0.0, delay_spread=0.0,
-                 path_loss_db=0.0, snr_db=None, signal_power=None, snr_mode="average"):
+                 path_loss_db=0.0, snr_db=None, signal_power=None, snr_mode="average", interpolation="linear"):
         super().__init__(doppler_hz=doppler_hz, delay_spread=delay_spread,
-                         path_loss_db=path_loss_db, snr_db=snr_db, signal_power=signal_power, snr_mode=snr_mode)
+                         path_loss_db=path_loss_db, snr_db=snr_db, signal_power=signal_power, snr_mode=snr_mode, interpolation=interpolation)
         self.k_factor_db = _finite(k_factor_db, "k_factor_db")
         # Logistic split, computed without exponentiating a positive value.
         ratio = 10.0 ** (-abs(self.k_factor_db) / 10)
@@ -289,7 +327,7 @@ class MeasuredImpulse(_Channel):
 class FreeSpace(TappedDelayLine):
     """Fixed-distance free-space path using the Friis amplitude and carrier phase."""
 
-    def __init__(self, distance_m, carrier_hz, *, tx_gain_db=0.0, rx_gain_db=0.0):
+    def __init__(self, distance_m, carrier_hz, *, tx_gain_db=0.0, rx_gain_db=0.0, interpolation="linear"):
         self.distance_m = _positive(distance_m, "distance_m")
         self.carrier_hz = _positive(carrier_hz, "carrier_hz")
         tx_gain_db = _finite(tx_gain_db, "tx_gain_db")
@@ -298,9 +336,11 @@ class FreeSpace(TappedDelayLine):
         wavelength = _LIGHT_SPEED / self.carrier_hz
         path_loss_db = 20 * np.log10(4 * np.pi * self.distance_m / wavelength)
         phase = np.exp(-2j * np.pi * (delay * self.carrier_hz % 1))
-        super().__init__([delay], [phase], path_loss_db=path_loss_db - tx_gain_db - rx_gain_db)
+        super().__init__([delay], [phase], path_loss_db=path_loss_db - tx_gain_db - rx_gain_db, interpolation=interpolation)
         self._config = {"distance_m": self.distance_m, "carrier_hz": self.carrier_hz,
                         "tx_gain_db": tx_gain_db, "rx_gain_db": rx_gain_db}
+        if interpolation != "linear":
+            self._config["interpolation"] = interpolation
 
     @classmethod
     def from_positions(cls, tx_position, rx_position, carrier_hz, **kwargs):
@@ -355,7 +395,7 @@ _TDL_PROFILES = {
 class TDLProfile(TappedDelayLine):
     """Apply a 3GPP TR 38.901 TDL-A through TDL-E power-delay profile."""
 
-    def __init__(self, profile="TDL-A", *, delay_spread=100e-9, doppler_hz=0.0, path_loss_db=0.0):
+    def __init__(self, profile="TDL-A", *, delay_spread=100e-9, doppler_hz=0.0, path_loss_db=0.0, interpolation="linear"):
         profile = profile.upper()
         if profile in ("A", "B", "C", "D", "E"):
             profile = "TDL-" + profile
@@ -366,9 +406,11 @@ class TDLProfile(TappedDelayLine):
         delays, power_db = _TDL_PROFILES[profile]
         powers = np.power(10.0, np.asarray(power_db) / 10)
         super().__init__(np.asarray(delays) * self.delay_spread, np.sqrt(powers / powers.sum()),
-                         doppler_hz=_finite(doppler_hz, "doppler_hz", 0), path_loss_db=path_loss_db)
+                         doppler_hz=_finite(doppler_hz, "doppler_hz", 0), path_loss_db=path_loss_db, interpolation=interpolation)
         self._config = {"profile": profile, "delay_spread": self.delay_spread,
                         "doppler_hz": self.doppler_hz, "path_loss_db": self.path_loss_db}
+        if interpolation != "linear":
+            self._config["interpolation"] = interpolation
         self._specular = profile in ("TDL-D", "TDL-E")
 
     def _coefficients(self, times, rng):
