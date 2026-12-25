@@ -53,10 +53,14 @@ This verifier does not dynamically import a file or run arbitrary native code;
 run only your own reviewed CI program. Other modulation/propagation settings
 need correctly calibrated RF World models and receiver synchronization.
 
-[12-line GitHub workflow example](../examples/verification/modem-ci.yml) for
-a checkout is intentionally not installed as a live workflow. It uses read-only
-permissions and no secrets. A production integration should use the released
-wheel and pin all dependencies to reviewed versions.
+The [13-line checkout workflow](../examples/verification/modem-ci.yml) runs
+the [local composite action](../.github/actions/verify-modem/action.yml).
+Its `python` input names an interpreter with the package and NumPy installed.
+The action uses isolated Python, propagates the verification exit code and
+writes JSON and JUnit results to `output` (default `evidence`). Keep checkout
+permissions read-only, disable persisted credentials and avoid secrets in
+pull-request jobs. See the [pilot tests](foundation-clients.md) for the
+simulated 1 dB negative control.
 
 ### When a script sits next to a checkout named fluxbench
 

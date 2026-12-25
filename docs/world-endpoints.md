@@ -80,8 +80,9 @@ start of each block.
 
 A trusted C++17 modem can use a synchronous, binary stdio connection to the
 actual RF World scheduler without compiling source through the old UHD
-source runner. The native fixture has been verified on Linux with G++ only;
-CMake execution, Windows and macOS have not been checked here. Windows callers
+source runner. Linux execution was checked using G++ and a
+[separate CMake-built modem](foundation-clients.md). Windows and macOS
+remain unverified. Windows callers
 would need explicitly binary-mode standard streams to prevent text translation;
 that setup is not tested or claimed supported. No network listener, discovery, real radio, or process
 execution is built into the bridge. The caller opens the two pipes, starts

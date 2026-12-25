@@ -18,12 +18,12 @@
 
 - Studio coherent-theory receiver is explicitly restricted to a static flat fade; it does not replace the ordinary receiver or claim a full fading model. Backoff CSV version 2 records the receiver choice. Keep time-unit case and signed constellation labels legible.
 
-- RF World fixed-point HDL stimulus/reference vectors include hashes, signed IQ mapping and an explicit manifest comparison status of not checked. A cocotb example is provided, but actual native AXI ready/backpressure execution remains unverified.
+- RF World fixed-point HDL stimulus/reference vectors include hashes, signed IQ mapping and an explicit manifest comparison status of not checked. The cocotb fixture verified 1,000 samples in Icarus and detected a stuck-ready fault under backpressure.
 
 - Modem CI suite v1 and verification report v1 (superseded by v2 below) run real seeded RF World software simulations, compare one-sided conservative confidence bounds against fixed trial budgets, and return nonzero for failed/unsupported/not checked/insufficient evidence. Confidence is per case, not simultaneous across a suite, and generic BER uses independent packet means rather than assuming independent bits. Reviewed caller-owned callbacks and installed CLI alias are supported; no untrusted manifest code is loaded.
 - RF World v3 saves the resolved tap interpolation and noise reference modes. AWGN defaults to unit reference power, independent of the first burst. New nonzero tap delays use a 129-tap Kaiser-sinc filter with 64 samples of common latency. Direct World reads include this delay. Loading and resaving v1/v2 worlds preserves their original defaults and explicit choices. See [RF channels](docs/world-channels.md) for tail handling.
 
-- Experimental FBW1 C++ client connects local stdio streams to RF World with bounded buffers, explicit flush/error handling and simulated-clock operation. Software fixture tests include million-pair round trips, nonideal propagation and backpressure; native CMake, Windows/macOS, SoapySDR and physical radios are not verified.
+- Experimental FBW1 C++ client connects local stdio streams to RF World with bounded buffers, explicit flush/error handling and simulated-clock operation. Software fixture tests include million-pair round trips, nonideal propagation and backpressure; a separate CMake client passed on Linux. Windows/macOS, SoapySDR and physical radios remain unverified.
 
 - Studio BER sweep CSV v2 includes Es/N0 and Eb/N0 (per uncoded modulation bit), observed BER, explicitly labelled zero-error 95% independent-bit upper limits, applicable uncoded AWGN theory, and normal-receiver estimated penalty where meaningful. Logarithmic BER plotting handles subnormal values without zero or nonfinite axis labels. Unsupported theory conditions report unsupported; no calibrated hardware or general fading curve is claimed.
 

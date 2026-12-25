@@ -64,6 +64,5 @@ See the [standalone cocotb example](../examples/cocotb/rf_world_iq/README.md).
 Its trusted one-stage I/Q arithmetic-shift RTL has ready/valid flow control;
 the test compares against these vectors, tracks handshakes and seed-controlled
 backpressure, and reports incorrect, duplicate or missing samples. The
-cocotb/simulator and deliberate handshake-error acceptance were not run in
-the development environment. Generation/replay is verified, HDL execution is
-not checked.
+[pilot test](foundation-clients.md) verifies the control and a deliberate
+ready-line fault with Icarus Verilog 12 and cocotb 2.0.1.

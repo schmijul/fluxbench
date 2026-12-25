@@ -27,7 +27,9 @@ extra/missing/wrong outputs or timeout. The seed and first mismatch identify a
 reproducible failure. This does not replace the project's HDL runner or its
 reference gate. No compiler is launched by vector generation or replay.
 
-**Verification status:** vector generation, integer arithmetic and exact byte
-replay were executed in the development environment. The cocotb test was
-syntax-checked only: cocotb and both simulators were unavailable. HDL and
-deliberate handshake failure tests are **not checked**, not passed.
+**Verification status**
+The [pilot regression](../../../tests/pilot/acceptance.py) ran the trusted
+fixture with Icarus 12 and cocotb 2.0.1, then repeated the test with input
+ready stuck high. The mutant failed at cycle 4 with seed 109 in the XML.
+For this cocotb version, the alternative Verilator command requires 5.036
+or later. FluxBench pins 5.032 for its separate Studio simulator.

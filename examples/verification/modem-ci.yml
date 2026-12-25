@@ -9,4 +9,5 @@ jobs:
         with: {persist-credentials: false}
       - run: python3 -m venv .venv
       - run: .venv/bin/pip install './python[world]'
-      - run: .venv/bin/fluxbench verify examples/verification/bpsk-modem-suite.json --out evidence
+      - uses: ./.github/actions/verify-modem
+        with: {python: .venv/bin/python, suite: examples/verification/bpsk-modem-suite.json}
