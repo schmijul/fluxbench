@@ -34,6 +34,7 @@ jobs:
           cd "$RUNNER_TEMP"
           "$RUNNER_TEMP/fluxbench-world/bin/python" -c 'import numpy as np; from fluxbench import World; w = World(seed=1); tx = w.add_radio("ideal"); rx = w.add_radio("ideal"); w.connect(tx, rx); tx.send(np.ones(4)); np.testing.assert_array_equal(rx.receive(4), np.ones(4))'
           "$RUNNER_TEMP/fluxbench-world/bin/python" "$GITHUB_WORKSPACE/examples/python/rf_world.py"
+          "$RUNNER_TEMP/fluxbench-world/bin/fluxbench" verify "$GITHUB_WORKSPACE/examples/verification/bpsk-modem-suite.json" --out "$RUNNER_TEMP/modem-evidence"
 
   verilator:
     name: Verilator and Node tests

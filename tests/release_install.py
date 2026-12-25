@@ -48,6 +48,7 @@ def verify(directory, revision):
         run(executable, "-I", "-m", "pip", "install", "--no-deps", "--no-index", directory / wheel)
         run(executable, "-I", "-c", SMOKE, manifest["version"])
         assert "metrics" in json.loads(run(executable.parent / ("fluxbench-studio.exe" if os.name == "nt" else "fluxbench-studio"), "ofdm"))
+        assert "suite" in run(executable.parent / ("fluxbench.exe" if os.name == "nt" else "fluxbench"), "verify", "--help")
     print("Passed manifest, source ZIP, clean SDK, CLI and loopback service", revision)
 
 

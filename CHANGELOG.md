@@ -20,6 +20,9 @@
 
 - RF World fixed-point HDL stimulus/reference vectors include hashes, signed IQ mapping and an explicit manifest comparison status of not checked. A cocotb example is provided, but actual native AXI ready/backpressure execution remains unverified.
 
+- Modem CI suite and verification report v1 run real seeded RF World software simulations, compare one-sided conservative confidence bounds against fixed trial budgets, and return nonzero for failed/unsupported/not checked/insufficient evidence. Confidence is per case, not simultaneous across a suite, and generic BER uses independent packet means rather than assuming independent bits. Reviewed caller-owned callbacks and installed CLI alias are supported; no untrusted manifest code is loaded.
+- Causal bandlimited tap delay is an explicit opt-in 129-tap Kaiser-sinc mode with 64 samples of common latency, explicit tail drain, and no automatic latency compensation. Legacy linear mode remains default for existing projects and ordinary sweeps; native RF hardware fidelity remains unverified.
+
 ## 0.9.0-dev.2 (development snapshot)
 
 - SDR/modem focus, offline capture manifest verification and bounded semiconductor models.
