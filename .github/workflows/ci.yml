@@ -104,6 +104,9 @@ jobs:
         run: |
           "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/robotics_webgl.py
           "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/shared_suite.py
+      - name: Exercise independent AC source and unsupported LC transient
+        run: |
+          "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/circuit_ac_source.py --browser "${{ matrix.browser }}"
       - name: Exercise the virtual bench
         run: |
           "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/virtual_bench.py --browser "${{ matrix.browser }}"
