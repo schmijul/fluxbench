@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -33,6 +34,7 @@ module fluxbench_top (
 endmodule
 `;
 
+const approve = source => createHash("sha256").update(source).digest("hex");
 const availability = await fpgaStatus();
 
 test("fpgaStatus reports an actual Verilator installation", { skip: !availability.available }, () => {
@@ -44,6 +46,7 @@ test("fpgaStatus reports an actual Verilator installation", { skip: !availabilit
 test("simulateFpga captures reset, signed I/Q, tail, and GPIO cycles", { skip: !availability.available }, async () => {
   const result = await simulateFpga({
     source: PASSTHROUGH_HDL,
+    trustedSourceSha256: approve(PASSTHROUGH_HDL),
     top: "fluxbench_top",
     clockHz: 2_000_000,
     resetCycles: 2,
@@ -80,6 +83,7 @@ test("simulateFpga captures reset, signed I/Q, tail, and GPIO cycles", { skip: !
 test("simulateFpga returns stable real compiler diagnostics", { skip: !availability.available }, async () => {
   const result = await simulateFpga({
     source: "module fluxbench_top (this is not valid SystemVerilog); endmodule",
+    trustedSourceSha256: approve("module fluxbench_top (this is not valid SystemVerilog); endmodule"),
     samples: [],
   });
   assert.equal(result.status, "error");
@@ -130,7 +134,7 @@ test("an aborted signal cancels the run cleanly", async () => {
 test("FPGA batch resets each independent run and preserves ordered I/Q and GPIO", {
   skip: !availability.available,
 }, async () => {
-  const built = { source: PASSTHROUGH_HDL, clockHz: 2_000_000 };
+  const built = { source: PASSTHROUGH_HDL, trustedSourceSha256: approve(PASSTHROUGH_HDL), clockHz: 2_000_000 };
   const stimuli = [
     { resetCycles: 1, tailCycles: 2, gpioMask: 0x3c, samples: [[-32768, 32767], [123, -456]] },
     { resetCycles: 2, tailCycles: 0, gpioMask: 0x00, samples: [[10, -20]] },

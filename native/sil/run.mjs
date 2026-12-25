@@ -238,6 +238,8 @@ export async function runSil(project, ctx) {
       firmwareSource = config.firmware.sketch;
     }
 
+    // Do not compile project firmware or execute host code without an isolated staging sandbox.
+    return baseResult("unavailable", ["Unsupported: SIL firmware and host execution require sandboxed input staging."]);
     // Check the private optional dependency before spending time compiling.
     loadAvr8js();
     const compiled = await compileUno({

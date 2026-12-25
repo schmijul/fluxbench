@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -96,6 +97,7 @@ test("reference HDL runs in the native simulator", async (t) => {
   ];
   const result = await native.simulateFpga({
     source,
+    trustedSourceSha256: createHash("sha256").update(source).digest("hex"),
     top: "fluxbench_top",
     clockHz: 1_000_000,
     resetCycles: 2,
@@ -142,7 +144,7 @@ test('CLI FPGA entry distinguishes unchecked, passing, mismatching and non-refer
     assert.match(report.checks[0].message, /not checked: no input samples/);
     assert.equal(report.firstMismatch, null);
     delete project.parts.find(p => p.type === 'fpga').reference;
-    assert.equal((await runFpgaProject(project, {simulate})).status, 'completed');
+    assert.equal((await runFpgaProject(project, {simulate})).status, 'not checked');
   }
   for (const count of [1, 256]) {
     const project = make();

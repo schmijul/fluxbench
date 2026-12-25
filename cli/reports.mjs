@@ -3,7 +3,7 @@ import { mkdir, writeFile, rename, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 
 export function exitCode(report) {
-  if (['passed', 'completed'].includes(report.status)) return 0;
+  if (report.status === 'passed' || (report.status === 'completed' && report.backend === 'lab')) return 0;
   return report.status === 'failed' ? 1 : 2;
 }
 
@@ -32,7 +32,7 @@ export function junit(report) {
   if (report.status === 'failed' && !failures) {
     failures++;
     cases.push('<testcase name="Run"><failure message="' + xml(report.diagnostics?.join('; ') || 'Assertion failed') + '"/></testcase>');
-  } else if (!errors && !['passed','failed','completed'].includes(report.status)) {
+  } else if (!errors && !(['passed','failed'].includes(report.status) || (report.status === 'completed' && report.backend === 'lab'))) {
     errors++;
     cases.push('<testcase name="Run"><error type="' + xml(report.status) + '" message="' + xml(report.diagnostics?.join('; ')) + '"/></testcase>');
   }

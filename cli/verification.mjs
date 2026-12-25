@@ -62,7 +62,7 @@ export function evaluateCase(expected, report) {
   if (report.status !== expected.status) {
     return { status: 'failed', reason: `Expected ${expected.status}. Backend reported ${report.status}.` };
   }
-  if (expected.status === 'completed') return { status: 'passed', reason: 'HDL compiled and simulated.' };
+  if (expected.status === 'completed') return { status: 'error', reason: 'HDL reference not checked; compilation alone cannot pass verification.' };
   const target = [expected.checkId, expected.signal].filter(Boolean).join(' on ');
   if (expected.status === 'failed') {
     return matches(report.firstMismatch, expected)
@@ -88,7 +88,7 @@ async function loadSuite(workspace, relativePath) {
   };
 }
 
-export async function executeVerification({ workspace, relativePath, outDir, signal }) {
+export async function executeVerification({ workspace, relativePath, outDir, signal, trustedSourceSha256 }) {
   const suite = await loadSuite(workspace, relativePath);
   await mkdir(outDir, { recursive: true });
   const cases = [];
@@ -101,7 +101,7 @@ export async function executeVerification({ workspace, relativePath, outDir, sig
     } else {
       try {
         const report = await executeProject({
-          workspace, relativePath: project, backend, outDir: path.join(outDir, 'cases', id), signal,
+          workspace, relativePath: project, backend, outDir: path.join(outDir, 'cases', id), signal, trustedSourceSha256,
         });
         entry.reportPath = `cases/${id}/report.json`;
         entry.observed = { status: report.status, firstMismatch: report.firstMismatch, provenance: report.provenance };

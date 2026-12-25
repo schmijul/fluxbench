@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { DEFAULT_HDL } from "../../dist/fpga/example.js";
+import { sandboxAvailable, sandboxInvocation } from "../sandbox.mjs";
 import { spawn } from "node:child_process";
 import { readFile, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -31,7 +34,7 @@ function appendBounded(current, chunk) {
   return current + chunk.toString("utf8", 0, remaining);
 }
 
-function runProcess(command, args, { cwd, timeoutMs, signal } = {}) {
+function runProcess(command, args, { cwd, timeoutMs, signal, sandboxRoot } = {}) {
   return new Promise((resolve) => {
     let child;
     let stdout = "";
@@ -76,7 +79,9 @@ function runProcess(command, args, { cwd, timeoutMs, signal } = {}) {
     }
 
     try {
-      child = spawn(command, args, {
+      const invocation = sandboxRoot ? sandboxInvocation(command, args, sandboxRoot, cwd) : { command, args, env: { PATH: "/usr/bin:/bin", LANG: "C.UTF-8" } };
+      child = spawn(invocation.command, invocation.args, {
+        env: invocation.env,
         cwd,
         detached: process.platform !== "win32",
         shell: false,
@@ -237,7 +242,7 @@ function rejectUnsupportedSource(source) {
   if (/\b(?:import|export)\s*"DPI(?:-C)?"/i.test(withoutComments)) {
     throw new Error("HDL DPI imports and exports are not supported.");
   }
-  const unsafeTask = code.match(/\$(?:system|fopen|fclose|fflush|fread|fwrite|fscanf|readmemh|readmemb|writememh|writememb|display|write|monitor|strobe|finish|stop|fatal|error|warning|info|dumpfile|dumpvars|dumpon|dumpoff|dumpall|dumplimit)\b/i);
+  const unsafeTask = code.match(/\$(?:c|system|fopen|fclose|fflush|fread|fwrite|fscanf|readmemh|readmemb|writememh|writememb|display|write|monitor|strobe|finish|stop|fatal|error|warning|info|dumpfile|dumpvars|dumpon|dumpoff|dumpall|dumplimit)\b/i);
   if (unsafeTask) {
     throw new Error(`HDL system task ${unsafeTask[0]} is not supported.`);
   }
@@ -280,6 +285,7 @@ function validateRequest(request) {
   });
   return {
     source: request.source,
+    trustedSourceSha256: request.trustedSourceSha256,
     top,
     clockHz,
     resetCycles,
@@ -316,6 +322,7 @@ function stableDiagnostics(output, privateDirectory) {
   const privatePath = new RegExp(escaped, "g");
   const lines = String(output)
     .replace(privatePath, "<temporary-fpga-run>")
+    .replace(/\/work\//g, "<temporary-fpga-run>/")
     .split(/\r?\n/)
     .map((line) => line.trimEnd())
     .filter((line) => line && !/^make: (?:Entering|Leaving) directory/.test(line));
@@ -389,6 +396,7 @@ export async function fpgaStatus({ verilatorPath } = {}) {
       diagnostics: [version.message || "Verilator is unavailable."],
     };
   }
+  if (!sandboxAvailable()) return {backend: BACKEND, available:false, diagnostics:["Unsupported: native HDL requires a working Linux namespace sandbox (bubblewrap and prlimit)."]};
   return {
     backend: BACKEND,
     available: true,
@@ -399,7 +407,7 @@ export async function fpgaStatus({ verilatorPath } = {}) {
 
 const MAX_BATCH_CASES = 32;
 const MAX_BATCH_CYCLES = 65_536;
-const BUILD_FIELDS = new Set(["source", "top", "clockHz"]);
+const BUILD_FIELDS = new Set(["source", "top", "clockHz", "trustedSourceSha256"]);
 const STIMULUS_FIELDS = new Set(["resetCycles", "tailCycles", "gpioMask", "samples"]);
 
 function ensureFields(value, allowed, label) {
@@ -421,6 +429,7 @@ async function simulateCompiled(executable, runDirectory, privateDirectory, vali
     });
     const simulation = await runProcess(executable, [], {
       cwd: runDirectory,
+      sandboxRoot: privateDirectory,
       timeoutMs: SIMULATION_TIMEOUT_MS,
       signal,
     });
@@ -455,6 +464,11 @@ async function simulateValidated(validatedCases, { signal, verilatorPath } = {})
   if (version.kind === "cancelled") return errorResult("FPGA simulation was cancelled.");
   if (version.kind !== "ok") return errorResult(version.message || "Verilator is unavailable.");
 
+  if (!sandboxAvailable()) return unavailableResult("Unsupported: native HDL requires a working Linux namespace sandbox (bubblewrap and prlimit).");
+  const sourceHash = createHash("sha256").update(validated.source, "utf8").digest("hex");
+  if (!(validated.source === DEFAULT_HDL && validated.top === DEFAULT_TOP) && validated.trustedSourceSha256 !== sourceHash) {
+    return errorResult("Untrusted HDL: explicitly approve the exact source SHA-256 before running.");
+  }
   let privateDirectory;
   try {
     privateDirectory = await mkdtemp(path.join(tmpdir(), "fluxbench-fpga-"));
@@ -468,6 +482,8 @@ async function simulateValidated(validatedCases, { signal, verilatorPath } = {})
     const compile = await runProcess(version.executable, [
       "--binary",
       "--timing",
+      "--assert",
+      "-Werror-WIDTH",
       "--language", "1800-2017",
       "--Wall",
       "--Wno-fatal",
@@ -481,6 +497,7 @@ async function simulateValidated(validatedCases, { signal, verilatorPath } = {})
       "testbench.sv",
     ], {
       cwd: privateDirectory,
+      sandboxRoot: privateDirectory,
       timeoutMs: COMPILE_TIMEOUT_MS,
       signal,
     });
@@ -532,14 +549,14 @@ export async function simulateFpgaBatch(build, stimuli, options) {
     if (!Array.isArray(stimuli) || stimuli.length < 1 || stimuli.length > MAX_BATCH_CASES) {
       throw new Error(`FPGA batch must contain 1 to ${MAX_BATCH_CASES} stimulus cases.`);
     }
-    const { source, top, clockHz } = validateRequest(build);
+    const { source, top, clockHz, trustedSourceSha256 } = validateRequest(build);
     let totalCycles = 0;
     validatedCases = Array.from(stimuli, (stimulus, index) => {
       const label = `FPGA batch case ${index + 1}`;
       ensureFields(stimulus, STIMULUS_FIELDS, label);
       let validated;
       try {
-        validated = validateRequest({ source, top, clockHz, ...stimulus });
+        validated = validateRequest({ source, top, clockHz, trustedSourceSha256, ...stimulus });
       } catch (error) {
         throw new Error(`${label}: ${error.message}`);
       }

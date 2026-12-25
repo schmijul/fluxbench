@@ -7,7 +7,7 @@ import { executeProject } from './runner.mjs';
 import { exitCode } from './reports.mjs';
 
 const usage = `Usage:
-  node cli/fluxbench.mjs run <project.fluxbench.json> [--backend fpga|sil|lab] [--workspace DIR] [--out DIR] [--lab-config FILE]
+  node cli/fluxbench.mjs run <project.fluxbench.json> [--backend fpga|sil|lab] [--workspace DIR] [--out DIR] [--lab-config FILE] [--trust-hdl-sha256 HASH]
   node cli/fluxbench.mjs verify <suite.fluxbench-suite.json> [--workspace DIR] [--out DIR]`;
 
 async function main(args) {
@@ -18,6 +18,7 @@ async function main(args) {
       workspace: { type: 'string' },
       out: { type: 'string' },
       'lab-config': { type: 'string' },
+      'trust-hdl-sha256': { type: 'string' },
     },
   });
   if (values.help || !positionals.length) {
@@ -45,7 +46,7 @@ async function main(args) {
   process.once('SIGTERM', cancel);
   try {
     if ((await readdir(outDir)).some(name => name !== path.basename(lock))) throw new Error('Choose an empty output directory.');
-    const context = { workspace, relativePath: path.relative(workspace, path.resolve(file)), outDir, signal: controller.signal };
+    const context = { workspace, relativePath: path.relative(workspace, path.resolve(file)), outDir, signal: controller.signal, trustedSourceSha256: values['trust-hdl-sha256'] };
     if (command === 'verify') {
       const { executeVerification } = await import('./verification.mjs');
       const summary = await executeVerification(context);
