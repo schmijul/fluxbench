@@ -23,6 +23,8 @@
 - Modem CI suite and verification report v1 run real seeded RF World software simulations, compare one-sided conservative confidence bounds against fixed trial budgets, and return nonzero for failed/unsupported/not checked/insufficient evidence. Confidence is per case, not simultaneous across a suite, and generic BER uses independent packet means rather than assuming independent bits. Reviewed caller-owned callbacks and installed CLI alias are supported; no untrusted manifest code is loaded.
 - Causal bandlimited tap delay is an explicit opt-in 129-tap Kaiser-sinc mode with 64 samples of common latency, explicit tail drain, and no automatic latency compensation. Legacy linear mode remains default for existing projects and ordinary sweeps; native RF hardware fidelity remains unverified.
 
+- Experimental FBW1 C++ client connects local stdio streams to RF World with bounded buffers, explicit flush/error handling and simulated-clock operation. Software fixture tests include million-pair round trips, nonideal propagation and backpressure; native CMake, Windows/macOS, SoapySDR and physical radios are not verified.
+
 ## 0.9.0-dev.2 (development snapshot)
 
 - SDR/modem focus, offline capture manifest verification and bounded semiconductor models.
