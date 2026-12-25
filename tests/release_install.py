@@ -39,7 +39,7 @@ def verify(directory, revision):
         assert "fluxbench/_runtime/dist/robotics/vendor/three-robotics.mjs" in archive.namelist()
     with tempfile.TemporaryDirectory() as work:
         venv.create(work, with_pip=True)
-        executable = Path(work) / "bin" / "python"
+        executable = Path(work) / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         env = dict(os.environ)
         for key in ("PYTHONPATH", "NODE_PATH", "PYTHONHOME"):
             env.pop(key, None)
@@ -47,12 +47,14 @@ def verify(directory, revision):
             return subprocess.check_output(command, cwd=work, text=True, timeout=100, env=env)
         run(executable, "-I", "-m", "pip", "install", "--no-deps", "--no-index", directory / wheel)
         run(executable, "-I", "-c", SMOKE, manifest["version"])
-        assert "metrics" in json.loads(run(executable.parent / "fluxbench-studio", "ofdm"))
+        assert "metrics" in json.loads(run(executable.parent / ("fluxbench-studio.exe" if os.name == "nt" else "fluxbench-studio"), "ofdm"))
     print("Passed manifest, source ZIP, clean SDK, CLI and loopback service", revision)
 
 
 SMOKE = """
 from http.client import HTTPConnection
+from importlib.metadata import metadata
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -60,11 +62,12 @@ from urllib.parse import urlsplit
 import fluxbench as fb
 from fluxbench.runtime import runtime_root
 assert fb.__version__ == sys.argv[1]
+assert metadata("fluxbench-local")["Version"] == sys.argv[1]
 assert Path(sys.prefix) in runtime_root().parents
 assert fb.run_radio(dict(mode="nr-pusch", bandwidth=5, mcs=4, blocks=1, data="Test"))["measurement"]["valid"]
 assert fb.run_ofdm()["metrics"]["bits"] > 0
 assert callable(fb.run_5g_session) and callable(fb.align_independent)
-with subprocess.Popen([Path(sys.executable).parent / "fluxbench-local", "--port", "0"],
+with subprocess.Popen([Path(sys.executable).parent / ("fluxbench-local.exe" if os.name == "nt" else "fluxbench-local"), "--port", "0"],
                       stdout=subprocess.PIPE, text=True) as server:
     try:
         server.stdout.readline()
