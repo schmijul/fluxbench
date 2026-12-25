@@ -338,10 +338,14 @@ def _pilot_lag(np, a, b, search, kernel, minimum):
     return float(i - search + fraction), float(quality)
 
 
-def _delay_kernel(np, phases, radius):
-    distances = np.linspace(-1, 1, phases + 1)[:, None] - np.arange(-radius, radius + 1)
+def _fractional_weights(np, fractions, radius):
+    distances = np.asarray(fractions)[:, None] - np.arange(-radius, radius + 1)
     h = np.sinc(distances) * np.kaiser(2 * radius + 1, 8)
     return h / h.sum(axis=1, keepdims=True)
+
+
+def _delay_kernel(np, phases, radius):
+    return _fractional_weights(np, np.linspace(-1, 1, phases + 1), radius)
 
 
 def _resample(np, data, indices, kernel):

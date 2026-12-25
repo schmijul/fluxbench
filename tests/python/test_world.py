@@ -56,6 +56,7 @@ class WorldTests(unittest.TestCase):
         np.testing.assert_allclose(self.w.run()["rx"], [1, 1j, -1, -1j], atol=1e-14)
 
     def test_rate_conversion_across_bursts(self):
+        self.w.resampling = "linear"  # legacy exact ramp interpolation
         self.rx.configure(sample_rate=2e6)
         self.w.connect(self.tx, self.rx)
         self.tx.send([0, 1])
@@ -64,7 +65,8 @@ class WorldTests(unittest.TestCase):
         np.testing.assert_allclose(iq, [0, .5, 1, 1.5, 2, 2.5, 3, 1.5])
 
     def test_clock_error(self):
-        self.rx.configure(clock_ppm=100)
+        self.w.resampling = "linear"  # legacy exact ramp interpolation
+        self.rx.configure(clock_ppm=100, carrier_ppm=0)
         self.w.connect(self.tx, self.rx)
         self.tx.send(np.arange(10001))
         self.assertAlmostEqual(self.rx.receive(10002)[-1].real, 10000, places=6)

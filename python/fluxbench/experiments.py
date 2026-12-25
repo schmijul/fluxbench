@@ -152,7 +152,8 @@ class ExperimentResults:
     def to_dict(self):
         """Return a versioned, JSON-compatible result."""
         report = asdict(self)
-        report["schemaVersion"] = 1
+        report["schemaVersion"] = 2
+        report["snrReference"] = "mean_signal_power"
         report["rows"] = list(report["rows"])
         report["trials"] = [
             {**record, "failed": trial.failed, "saturation_fraction": trial.saturation_fraction}

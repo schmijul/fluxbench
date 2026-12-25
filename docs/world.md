@@ -93,3 +93,7 @@ The array is sampled on the effective receiver clock in square-root milliwatts. 
 ## Limits of the model
 
 The engine simulates narrowband complex envelopes. It mixes in-band carrier offsets, rejects carriers outside the receiver Nyquist interval, and uses linear interpolation between sample clocks with zero extension outside scheduled bursts. Band-limit signals before decimation. Queue contiguous bursts ahead of reads when the clocks differ. Half-duplex radios mute their RF input during TX. Receiver noise and analog state still apply. The model omits USB and firmware timing. An accurately reproduced simulation establishes behavior **under the selected assumptions**. Predicting a specific radio's performance requires calibrated parameters and independent captures from that device.
+
+### Clock and noise behavior in World v2
+
+Unequal-rate conversion uses a normalized Kaiser-windowed sinc with 129 taps, based on the already queued TX samples. Bursts must be queued before receiving a window influenced by them; unqueued samples are zero. The converter retains past support across reads. This is not a general anti-aliasing filter for arbitrary ratios or an exact reconstruction of non-bandlimited transients at burst edges. Set `World(resampling="linear")` for the older converter. Saved v1 worlds are loaded with linear resampling, rate-only clock error and instantaneous noise references; saving writes the explicit v2 settings.

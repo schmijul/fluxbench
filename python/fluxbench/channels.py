@@ -54,16 +54,31 @@ class Ideal(_Channel):
 class AWGN(_Channel):
     """Add circular complex Gaussian noise with the requested power SNR."""
 
-    def __init__(self, snr_db=30.0, *, signal_power=None):
+    def __init__(self, snr_db=30.0, *, signal_power=None, snr_mode="average"):
         self.snr_db = _finite(snr_db, "snr_db")
         self.signal_power = None if signal_power is None else _finite(signal_power, "signal_power", 0)
-        self._config = {"snr_db": self.snr_db, "signal_power": self.signal_power}
+        if snr_mode not in ("average", "instantaneous"):
+            raise ValueError("snr_mode must be average or instantaneous")
+        self.snr_mode = snr_mode
+        self._reference_power = None
+        self._config = {"snr_db": self.snr_db, "signal_power": self.signal_power, "snr_mode": snr_mode}
+
+    def set_reference_power(self, power):
+        """Freeze the average signal-reference power once for a link."""
+        if self._reference_power is None and power is not None and power > 0:
+            self._reference_power = _finite(power, "reference power", 0)
 
     def process(self, iq, *, sample_rate, time, rng):
         iq, _, _ = _input(iq, sample_rate, time)
         if not iq.size:
             return iq.copy()
-        power = self.signal_power if self.signal_power is not None else np.mean(np.abs(iq) ** 2)
+        power = self.signal_power
+        if power is None:
+            power = self._reference_power if self.snr_mode == "average" else None
+        if power is None:
+            power = np.mean(np.abs(iq) ** 2)
+            if self.snr_mode == "average":
+                self.set_reference_power(power)
         return iq + np.sqrt(power) * 10.0 ** (-self.snr_db / 20) * _complex_normal(rng, iq.shape)
 
 
@@ -166,23 +181,31 @@ class TappedDelayLine(_Channel):
 class Rayleigh(TappedDelayLine):
     """Unit mean-power diffuse fading with an optional two-path power profile."""
 
-    def __init__(self, *, doppler_hz=0.0, delay_spread=0.0, path_loss_db=0.0, snr_db=None):
+    def __init__(self, *, doppler_hz=0.0, delay_spread=0.0, path_loss_db=0.0, snr_db=None, signal_power=None, snr_mode="average"):
         self.delay_spread = _finite(delay_spread, "delay_spread", 0)
         delays = [0.0, 2 * self.delay_spread] if self.delay_spread else [0.0]
         gains = [1 / np.sqrt(len(delays))] * len(delays)
         super().__init__(delays, gains, doppler_hz=_finite(doppler_hz, "doppler_hz", 0),
                          path_loss_db=path_loss_db)
-        self._noise = None if snr_db is None else AWGN(snr_db)
+        self._noise = None if snr_db is None else AWGN(snr_db, signal_power=signal_power, snr_mode=snr_mode)
         self._config = {
             "doppler_hz": self.doppler_hz,
             "delay_spread": self.delay_spread,
             "path_loss_db": self.path_loss_db,
             "snr_db": None if self._noise is None else self._noise.snr_db,
+            "signal_power": signal_power,
+            "snr_mode": snr_mode,
         }
+
+    def set_reference_power(self, power):
+        if self._noise is not None and power is not None:
+            self._noise.set_reference_power(power * 10.0 ** (-self.path_loss_db / 10))
 
     def process(self, iq, *, sample_rate, time, rng):
         output = super().process(iq, sample_rate=sample_rate, time=time, rng=rng)
         if self._noise is not None:
+            if self._noise.snr_mode == "average" and np.size(iq):
+                self.set_reference_power(np.mean(np.abs(iq) ** 2))
             output = self._noise.process(output, sample_rate=sample_rate, time=time, rng=rng)
         return output
 
@@ -191,9 +214,9 @@ class Rician(Rayleigh):
     """Diffuse Gaussian fading plus a specular path at zero delay."""
 
     def __init__(self, k_factor_db=6.0, *, doppler_hz=0.0, delay_spread=0.0,
-                 path_loss_db=0.0, snr_db=None):
+                 path_loss_db=0.0, snr_db=None, signal_power=None, snr_mode="average"):
         super().__init__(doppler_hz=doppler_hz, delay_spread=delay_spread,
-                         path_loss_db=path_loss_db, snr_db=snr_db)
+                         path_loss_db=path_loss_db, snr_db=snr_db, signal_power=signal_power, snr_mode=snr_mode)
         self.k_factor_db = _finite(k_factor_db, "k_factor_db")
         # Logistic split, computed without exponentiating a positive value.
         ratio = 10.0 ** (-abs(self.k_factor_db) / 10)

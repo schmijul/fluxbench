@@ -75,6 +75,7 @@ class VirtualRadio:
         self._rx_rng = np.random.default_rng([self.world.seed, 1, self._index])
         self._bursts = deque()
         self._tx_end = self._cursor = 0
+        self._reference_power = None
 
     @property
     def profile(self):
@@ -130,6 +131,8 @@ class VirtualRadio:
         t = start / self.rate
         output = self._device.transmit(data, time=t, rng=self._tx_rng)
         self._bursts.append((start, output))
+        if self._reference_power is None and np.any(output):
+            self._reference_power = float(np.mean(np.abs(output) ** 2))
         self._tx_end = start + len(data)
         self.world._started = True
         self.world._trace(f"{self.name} · TX input", t, self.rate, data, "FS")
@@ -143,7 +146,42 @@ class VirtualRadio:
                          self.gain, "virtual:" + self.model)
 
     def _sample(self, receiver, count):
-        """Interpolate this TX onto the receiving clock; gaps are zero."""
+        """Interpolate queued TX onto RX; unqueued samples are zero."""
+        if self.rate != receiver.rate and self.world.resampling == "sinc":
+            return self._sample_sinc(receiver, count)
+        return self._sample_linear(receiver, count)
+
+    def _sample_sinc(self, receiver, count):
+        from .streaming import _fractional_weights
+        radius = 64
+        result = np.zeros(count, dtype=complex)
+        offset = self.frequency - receiver.frequency
+        if abs(offset) >= receiver.rate / 2:
+            return result
+        ratio = self.rate / receiver.rate
+        taps = np.arange(-radius, radius + 1)
+        for begin in range(0, count, 2048):
+            stop = min(count, begin + 2048)
+            clocks = np.arange(receiver._cursor + begin, receiver._cursor + stop)
+            positions = clocks * ratio
+            base = np.rint(positions).astype(np.int64)
+            weights = _fractional_weights(np, positions-base, radius)
+            indices = base[:, None] + taps
+            samples = np.zeros(indices.shape, dtype=complex)
+            for start, data in self._bursts:
+                if start > indices[-1, -1]:
+                    break
+                if start + len(data) <= indices[0, 0]:
+                    continue
+                valid = (indices >= start) & (indices < start + len(data))
+                samples[valid] = data[indices[valid] - start]
+            result[begin:stop] = np.einsum("ij,ij->i", samples, weights)
+            if offset:
+                result[begin:stop] *= np.exp(2j*np.pi*(offset/receiver.rate)*clocks)
+        return result
+
+    def _sample_linear(self, receiver, count):
+        """Legacy v1 linear interpolation and zero-extended gaps."""
         result = np.zeros(count, dtype=complex)
         offset = self.frequency - receiver.frequency
         if abs(offset) >= receiver.rate / 2:
@@ -187,6 +225,8 @@ class VirtualRadio:
             if link.rx is not self:
                 continue
             source = link.tx._sample(self, count)
+            if isinstance(link.channel, (channels.AWGN, channels.Rayleigh)):
+                link.channel.set_reference_power(link.tx._reference_power)
             iq = np.asarray(link.channel.process(source, sample_rate=self.rate, time=start,
                                                  rng=link.rng), dtype=complex)
             if iq.shape != total.shape or not np.isfinite(iq).all():
@@ -211,10 +251,13 @@ class VirtualRadio:
 class World:
     """Virtual radios, directional links and independent deterministic clocks."""
 
-    def __init__(self, seed=0, *, trace_samples=16384, realtime=False):
+    def __init__(self, seed=0, *, trace_samples=16384, realtime=False, resampling="sinc"):
         self.seed = _integer(seed, "seed")
         self.trace_samples = _integer(trace_samples, "trace_samples")
         self.realtime = realtime
+        if resampling not in ("sinc", "linear"):
+            raise ValueError("resampling must be sinc or linear")
+        self.resampling = resampling
         self._radios = {}
         self._links = []
         self.reset()
@@ -308,7 +351,10 @@ class World:
                 limit = min(limit, tx.time)
             while tx._bursts:
                 start, data = tx._bursts[0]
-                if start + len(data) > limit * tx.rate:
+                # Retain finite interpolation support behind each receiver.
+                history = 64 if self.resampling == "sinc" and any(
+                    link.tx is tx and link.rx.rate != tx.rate for link in self._links) else 0
+                if start + len(data) + history > limit * tx.rate:
                     break
                 tx._bursts.popleft()
 
@@ -392,7 +438,7 @@ class World:
             else:
                 raise ValueError("Only built-in propagation models can be saved")
             links.append(dict(tx=link.tx.name, rx=link.rx.name, channel=config))
-        scenario = dict(format="fluxbench.world.v1", seed=self.seed,
+        scenario = dict(format="fluxbench.world.v2", seed=self.seed, resampling=self.resampling,
                         radios={r.name: r._device.to_dict() for r in self._radios.values()},
                         links=links)
         path = Path(path)
@@ -403,10 +449,14 @@ class World:
     def load(cls, path, **options):
         """Construct a fresh world using only registered data-only model types."""
         scenario = json.loads(Path(path).read_text(encoding="utf-8"))
-        if scenario.get("format") != "fluxbench.world.v1":
+        if scenario.get("format") not in ("fluxbench.world.v1", "fluxbench.world.v2"):
             raise ValueError("Unsupported RF World format")
+        legacy = scenario["format"] == "fluxbench.world.v1"
+        options.setdefault("resampling", scenario.get("resampling", "linear" if legacy else "sinc"))
         world = cls(seed=scenario["seed"], **options)
         for name, config in scenario["radios"].items():
+            if legacy:
+                config.setdefault("carrier_ppm", 0)
             world.add_radio(name=name, **config)
         for link in scenario["links"]:
             payload = link["channel"]
@@ -414,6 +464,15 @@ class World:
                 payload.pop("type")
                 model = MovingLink.from_dict(payload)
             else:
+                if legacy:
+                    def legacy_noise(p):
+                        if p["type"] in ("AWGN", "Rayleigh", "Rician"):
+                            p.setdefault("snr_mode", "instantaneous")
+                        if p["type"] == "MIMO":
+                            for row in p["matrix"]:
+                                for child in row:
+                                    legacy_noise(child)
+                    legacy_noise(payload)
                 model = channels.from_dict(payload)
             world.connect(world[link["tx"]], world[link["rx"]], model)
         return world

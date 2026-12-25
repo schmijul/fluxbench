@@ -64,6 +64,7 @@ class Impairments:
     rx_full_scale_dbm: float
     noise_figure_db: Optional[float]
     clock_ppm: float
+    carrier_ppm: Optional[float] = None
     lo_offset_hz: float = 0.0
     phase_noise_std_rad: float = 0.0
     iq_gain_db: float = 0.0
@@ -146,7 +147,7 @@ class Device:
         for name, value in impairments.items():
             if name not in _OPTIONS:
                 raise TypeError(f"unknown device setting {name!r}")
-            if value is None and name in ("adc_bits", "dac_bits", "noise_figure_db", "bandwidth_hz", "agc_target_dbfs"):
+            if value is None and name in ("adc_bits", "dac_bits", "noise_figure_db", "bandwidth_hz", "agc_target_dbfs", "carrier_ppm"):
                 settings[name] = None
                 continue
             value = _number(name, value)
@@ -162,8 +163,8 @@ class Device:
                 raise ValueError("agc_max_gain_db must be within [0, 200] dB")
             elif name in ("phase_noise_std_rad", "tx_compression") and value < 0:
                 raise ValueError(f"{name} must be nonnegative")
-            elif name == "clock_ppm" and value <= -1e6:
-                raise ValueError("clock_ppm must exceed -1000000")
+            elif name in ("clock_ppm", "carrier_ppm") and value <= -1e6:
+                raise ValueError(f"{name} must exceed -1000000")
             elif name in ("tx_full_scale_dbm", "rx_full_scale_dbm", "iq_gain_db", "noise_figure_db") and abs(value) > 400:
                 raise ValueError(f"{name} must be within [-400, 400] dB")
             settings[name] = value
@@ -234,7 +235,10 @@ class Device:
     def _oscillator(self, data, time, direction, phase_steps):
         import numpy as np
 
-        offset = self._options.lo_offset_hz
+        carrier_ppm = self._options.carrier_ppm
+        if carrier_ppm is None:
+            carrier_ppm = self.clock_ppm
+        offset = self._options.lo_offset_hz + self.frequency * carrier_ppm * 1e-6
         if not offset and phase_steps is None:
             return data
         actual_rate = self.sample_rate * (1 + self.clock_ppm * 1e-6)

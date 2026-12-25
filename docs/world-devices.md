@@ -75,7 +75,8 @@ An average squared magnitude of 1 in the RF stream corresponds to 1 mW or 0 dBm.
 | `adc_bits`, `dac_bits` | Signed component-wise saturation and rounding. `None` bypasses the relevant converter. Positive full scale is one converter step below 1. |
 | `tx_full_scale_dbm`, `rx_full_scale_dbm` | Reference power for a unit-magnitude complex sample at zero gain. |
 | `noise_figure_db` | Adds complex white RX noise using −174 dBm/Hz and the configured sample rate as the noise bandwidth. `None` disables the generator. |
-| `clock_ppm` | Sampling clock error. The effective rate is `sample_rate * (1 + clock_ppm * 1e-6)`. The world uses this rate when mapping device samples to its time grid. |
+| `clock_ppm` | Common reference error in ppm. The effective sample rate is `sample_rate * (1 + clock_ppm * 1e-6)`. The world uses this rate when mapping device samples to its time grid. Unless explicitly overridden, the same fractional error shifts the carrier. |
+| `carrier_ppm` | `None` (default) couples carrier drift to `clock_ppm`. Set an independent value, including 0 for sample-rate-only drift. Positive drift adds carrier frequency on TX and subtracts it on RX; `lo_offset_hz` is additional. |
 | `lo_offset_hz` | Multiplies TX by a positive frequency rotation and RX by its inverse. Each block's `time` is the RF time in seconds of its first sample. |
 | `phase_noise_std_rad` | Standard deviation of per-sample random-walk phase increments, with independent TX and RX state. Supply a seeded NumPy generator for repeatable runs. |
 | `iq_gain_db`, `iq_phase_deg` | Scale the Q component and rotate its axis, introducing I/Q imbalance. |
