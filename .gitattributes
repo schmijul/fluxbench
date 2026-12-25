@@ -1,2 +1,5 @@
 /examples/lab/synthetic-b206mini-i.img binary
 /examples/lab/synthetic-capture.iq binary
+# The distribution checks the pinned upstream license and notice bytes.
+/dist/robotics/vendor/THREE-LICENSE.txt text eol=lf
+/dist/THIRD_PARTY_NOTICES.txt text eol=lf

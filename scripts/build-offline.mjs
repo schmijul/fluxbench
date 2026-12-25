@@ -30,7 +30,9 @@ function offlineText(built) {
 const workerURLs = new Map();
 for (const filename of (await fs.readdir(path.join(dist, 'studio'))).sort()) {
   if (!filename.endsWith('-worker.mjs')) continue;
-  const built = await build({ ...settings, entryPoints: ['studio/' + filename] });
+  // Chromium cannot load a module worker from a file-origin blob URL.
+  // Compile the complete dependency graph into a classic worker instead.
+  const built = await build({ ...settings, format: 'iife', entryPoints: ['studio/' + filename] });
   workerURLs.set(filename, offlineText(built));
 }
 
@@ -50,6 +52,10 @@ const plugin = {
         );
         contents = contents.replace("location.href = 'index.html'", "location.hash = 'lab'");
       }
+      contents = contents.replace(
+        /new Worker\((new URL\(\s*['"][^'"]+-worker\.mjs['"]\s*,\s*import\.meta\.url\s*\)),\s*\{\s*type:\s*['"]module['"],?\s*\}\)/g,
+        'new Worker($1)',
+      );
       const assets = /new URL\(\s*['"]([^'"]+)['"]\s*,\s*import\.meta\.url\s*\)/g;
       for (const [text, asset] of contents.matchAll(assets)) {
         const worker = workerURLs.get(path.basename(asset));
