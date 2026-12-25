@@ -14,7 +14,7 @@ class BandlimitedDelayTests(unittest.TestCase):
             for f in (.2,.3,.4):
                 signal=np.exp(2j*np.pi*f*np.arange(n))
                 delay=3+frac
-                line=channels.TappedDelayLine([delay/rate],[1],interpolation="bandlimited")
+                line=channels.TappedDelayLine([delay/rate],[1])
                 self.assertEqual(line.latency_samples,64)
                 rng=np.random.default_rng(42)
                 full=line.process(signal,sample_rate=rate,time=0,rng=rng)
@@ -38,6 +38,8 @@ class BandlimitedDelayTests(unittest.TestCase):
         self.assertTrue(np.all(line.process(np.zeros(10),sample_rate=rate,time=130,rng=rng)==0))
     def test_default_and_roundtrip_modes(self):
         base=channels.TappedDelayLine([.5],[1])
+        self.assertEqual(base.latency_samples,64)
+        base=channels.TappedDelayLine([.5],[1],interpolation="linear")
         self.assertEqual(base.latency_samples,0)
         np.testing.assert_array_equal(base.process([1,0,0],sample_rate=1,time=0,rng=np.random.default_rng(0)),[.5,.5,0])
         self.assertEqual(channels.from_dict(base.to_dict()).latency_samples,0)

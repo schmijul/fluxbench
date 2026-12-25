@@ -47,6 +47,8 @@ test('real Uno ADC observes the circuit change in a portable Workbench project',
 test('compiled Uno closes the 3D tabletop sensor, motor and pose loop', {skip}, async t => {
   const image = await compile(t, path.join(fixture, 'UnoLineFollower'));
   const normal = simulateUnoRobot(image);
+  const loaded = simulateUnoRobot(image, {payload:"heavy"});
+  assert.ok(loaded.frames[20].x < normal.frames[20].x);
   const weak = simulateUnoRobot(image, {fault:'weak-battery'});
   const open = simulateUnoRobot(image, {fault:'left-sensor-open'});
   const last = r => r.frames.at(-1);

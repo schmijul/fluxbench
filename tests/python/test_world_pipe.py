@@ -145,7 +145,7 @@ class WorldPipeTests(unittest.TestCase):
         w=World(seed=2026,trace_samples=0)
         tx=w.add_radio(name="tx",sample_rate=1e6)
         rx=w.add_radio(name="rx",sample_rate=1e6)
-        w.connect(tx,rx,TappedDelayLine([2e-6],[.5]))
+        w.connect(tx,rx,TappedDelayLine([2e-6],[.5],interpolation="linear"))
         source=np.array([.5+.25j,-.25j,.125-.25j,0,0],dtype="<c8")
         commands=(request(1,3,source[:3].tobytes())+request(2,2)
                   +request(1,2,source[3:].tobytes())+request(2,3)+request(3))

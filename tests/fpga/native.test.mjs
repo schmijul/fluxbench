@@ -36,6 +36,7 @@ endmodule
 
 const approve = source => createHash("sha256").update(source).digest("hex");
 const availability = await fpgaStatus();
+if (process.env.CI) assert.ok(availability.available, availability.diagnostics?.join(" "));
 
 test("fpgaStatus reports an actual Verilator installation", { skip: !availability.available }, () => {
   assert.equal(availability.backend, "verilator");

@@ -155,8 +155,8 @@ def portable_round_trip(page, browser, url):
 def detects_bad_coefficient(page):
     editor = page.get_by_role("textbox", name="FPGA HDL source")
     source = editor.input_value()
-    fixed = "out_i <= sum_i >>> 4;"
-    changed = "out_i <= sum_i >>> 3;"
+    fixed = "out_i <= sum_i[19:4];"
+    changed = "out_i <= sum_i[18:3];"
     assert source.count(fixed) == 1, "The FIR fixture changed. Update the intentional defect."
     editor.fill(source.replace(fixed, changed))
     exact_button(page, "Run HDL").click()

@@ -32,7 +32,7 @@ const netName = (s) => (s.toLowerCase() === 'gnd' ? '0' : s.toLowerCase());
 export function normalize(parts) {
   if (!Array.isArray(parts) || parts.length > maxParts) throw Error('Use up to ' + maxParts + ' components.');
   const names = new Set();
-  return parts.map(({ id, a, b, c, d, value, x, y, vertical, model, sheet, kp, ac }) => {
+  return parts.map(({ id, a, b, c, d, value, x, y, vertical, model, sheet, kp, ac, emission, rs }) => {
     if (typeof id !== 'string' || !/^[RVILCDEQMOU][a-z0-9_]{0,15}$/i.test(id) || names.has(id.toUpperCase()))
       throw Error('Use unique R, C, L, V, I, D, Q, M, O, U or E names.');
     id = id.toUpperCase();
@@ -50,12 +50,18 @@ export function normalize(parts) {
       ac = parseValue(ac ?? 0);
       if (Math.abs(ac) > 1e6) throw Error('Use an AC source amplitude between −1meg and 1meg.');
     } else if (ac !== undefined) throw Error('AC amplitude is only supported on independent sources.');
+    if (model === 'fb-d-is-custom-1') {
+      extra.emission = parseValue(emission ?? 1);
+      extra.rs = parseValue(rs ?? 0);
+      if (extra.emission < 1 || extra.emission > 4 || extra.rs < 0 || extra.rs > 1e6)
+        throw Error('Use diode N from 1 to 4 and RS from 0 to 1 megohm.');
+    }
     if (kp !== undefined) {
       if (k !== 'M') throw Error('KP is only supported for MOSFET models.');
       kp = parseValue(kp);
       if (kp < 1e-9 || kp > 10) throw Error('Use a MOSFET KP between 1n and 10 A/V².');
     }
-    for (const key of Object.keys(extra)) extra[key] = netName(extra[key]);
+    for (const key of Object.keys(extra)) if (typeof extra[key] === "string") extra[key] = netName(extra[key]);
     value = parseValue(value);
     if ('EQMO'.includes(k) && (value <= 0 || value > 1e9))
       throw Error('Use a positive gain or threshold up to 1e9.');
@@ -135,7 +141,7 @@ export function deck(parts) {
       );
     } else if (k === 'E') lines.push([p.id, p.a, p.b, p.c, p.d, v].join(' '));
     else lines.push([p.id, p.a, p.b, v].join(' '));
-    if (k === 'D') lines.push('.model ' + (p.model === 'fb-d-1' ? 'led_' : 'diode_') + p.id + ' D(IS=' + (p.model === 'fb-d-1' ? sat(p.value) : p.value) + ' N=' + (p.model === 'fb-d-is-n1-1' ? 1 : 2) + ')');
+    if (k === 'D') lines.push('.model ' + (p.model === 'fb-d-1' ? 'led_' : 'diode_') + p.id + ' D(IS=' + (p.model === 'fb-d-1' ? sat(p.value) : p.value) + ' N=' + (p.emission ?? (p.model === 'fb-d-is-n1-1' ? 1 : 2)) + (p.rs ? ' RS=' + p.rs : '') + ')');
   }
   return [...lines, '.op', '.end', ''].join('\n');
 }
@@ -177,10 +183,13 @@ export function parseDeck(text) {
       }
       const exact = (...keys) => params.size === keys.length && keys.every(k => params.has(k));
       const v = k => params.get(k);
-      if (type === 'D' && exact('IS', 'N') && v('IS') > 0 && [1,2].includes(v('N'))) {
-        const legacy = key.startsWith('led_') && v('N') === 2;
+      if (type === 'D' && !params.has('N')) params.set('N', 1);
+      if (type === 'D' && (exact('IS', 'N') || exact('IS', 'N', 'RS')) && v('IS') > 0) {
+        const custom = ![1,2].includes(v('N')) || !!v('RS');
+        const legacy = !custom && key.startsWith('led_') && v('N') === 2;
         if (!legacy && (v('IS') < 1e-30 || v('IS') > 0.001)) throw Error('Use diode IS between 1e-30 and 1m A.');
-        models.set(key, { kind: 'D', model: legacy ? 'fb-d-1' : 'fb-d-is-n' + v('N') + '-1', value: legacy ? thermal * Math.log1p(0.01 / v('IS')) : v('IS') });
+        if (custom) models.set(key, { kind: 'D', model: 'fb-d-is-custom-1', emission: v('N'), rs: v('RS') ?? 0, value: v('IS') });
+        else models.set(key, { kind: 'D', model: legacy ? 'fb-d-1' : 'fb-d-is-n' + v('N') + '-1', value: legacy ? thermal * Math.log1p(0.01 / v('IS')) : v('IS') });
       } else if (['NPN','PNP'].includes(type) && exact('IS','BF','BR') && v('IS') === 1e-14 && v('BR') === 1 && v('BF') > 0 && v('BF') <= 1e9) {
         models.set(key, { kind: 'Q', model: type === 'PNP' ? 'fb-q-pnp-1' : 'fb-q-1', value: v('BF') });
       } else if (['NMOS','PMOS'].includes(type) && exact('LEVEL','KP','VTO') && v('LEVEL') === 1 && v('KP') >= 1e-9 && v('KP') <= 10 && Math.abs(v('VTO')) <= 1e9 && (type === 'PMOS' ? v('VTO') < 0 : v('VTO') > 0)) {
@@ -410,10 +419,20 @@ export function solve(input, { frequency = 0, dt = 0, previous, noiseAt, bias } 
         }
       }
       if (k === 'D') {
-        const nvt = p.model === 'fb-d-is-n1-1' ? thermal / 2 : thermal;
+        const nvt = thermal / 2 * (p.emission ?? (p.model === 'fb-d-is-n1-1' ? 1 : 2));
         const is = p.model === 'fb-d-1' ? sat(x) : x;
-        const current = is * Math.exp(p.vd / nvt);
-        g = current / nvt;
+        // Solve Vj + RS * I(Vj) = Vterminal on its monotone branch.
+        let junction = p.vd;
+        if (p.rs) {
+          let lo = Math.min(0, p.vd), hi = Math.max(0, p.vd);
+          for (let i = 0; i < 56; i++) {
+            junction = (lo + hi) / 2;
+            if (junction + p.rs * is * Math.expm1(junction / nvt) > p.vd) hi = junction;
+            else lo = junction;
+          }
+        }
+        const current = is * Math.exp(junction / nvt);
+        g = current / (nvt + (p.rs ?? 0) * current);
         if (!ac) j = current - is - g * p.vd;
       }
       p.g = g;

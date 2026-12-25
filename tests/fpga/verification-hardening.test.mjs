@@ -41,7 +41,7 @@ test('1000 independent signed I/Q expectations compare exactly, wrong coefficien
   assert.equal(compareFpgaReference([],[],2,{pairs:[],latency:0,tolerance:0}).passed,false);
 });
 
-test('namespace sandbox cannot see dummy ambient environment or sibling file', {skip:!sandboxAvailable()}, async t=>{
+test('namespace sandbox cannot see dummy ambient environment or sibling file', {skip:!process.env.CI && !sandboxAvailable()}, async t=>{
   const root=await mkdtemp(path.join(tmpdir(),'fluxbench-sandbox-test-'));
   t.after(()=>rm(root,{recursive:true,force:true}));
   const work=path.join(root,'work'), sibling=path.join(root,'canary');

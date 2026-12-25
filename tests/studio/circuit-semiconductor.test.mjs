@@ -82,3 +82,14 @@ test('Independent ngspice agrees at each PNP, PMOS and diode operating point', {
     close(result.voltages.out,solve(parts).voltages.out,.025);
   }
 });
+
+test('1N4148 numeric DC model retains fractional emission and series resistance', () => {
+  const src = 'V1 in 0 5\nR1 in out 100\nD1 out 0 1N4148\n.model 1N4148 D(IS=2.52n N=1.752 RS=0.568)';
+  const parts = parseDeck(src);
+  assert.deepEqual(parseDeck(deck(parts)), parts);
+  const {currents, voltages} = solve(parts);
+  const i = currents.R1;
+  close(voltages.out, 1.752 * 8.617333262e-5 * 300.15 * Math.log1p(i / 2.52e-9) + .568*i);
+  for (const invalid of ['RS=-1', 'RS=0.5 CJO=2p', 'RS=1 N=2'])
+    assert.throws(() => parseDeck(src.replace('RS=0.568', invalid)));
+});

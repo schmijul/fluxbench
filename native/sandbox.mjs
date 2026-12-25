@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 
 const base = () => [
-  '--unshare-all', '--disable-userns', '--die-with-parent', '--new-session',
+  '--unshare-all', '--unshare-user', '--disable-userns', '--die-with-parent', '--new-session',
   '--cap-drop', 'ALL', '--clearenv',
   ...['/usr', '/bin', '/lib', '/lib64'].filter(existsSync).flatMap(dir=>['--ro-bind',dir,dir]),
   ...['/etc/ld.so.cache'].filter(existsSync).flatMap(file=>['--ro-bind',file,file]),

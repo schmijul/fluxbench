@@ -81,6 +81,7 @@ The selected component displays its model ID. Version 1 is the default for older
 | R, C, L | `fb-r-1`, `fb-c-1`, `fb-l-1` | From, to | Ω, F or H. Ideal storage and resistance |
 | V, I | `fb-v-1`, `fb-i-1` | From, to | Signed V or A |
 | D | `fb-d-1` | Anode, cathode | Voltage at 10 mA. Emission coefficient 2 |
+| D | `fb-d-is-custom-1` | Anode, cathode | IS in A, emission coefficient N and series resistance RS in Ω |
 | D | `fb-d-is-n1-1`, `fb-d-is-n2-1` | Anode, cathode | Saturation current IS in A; N=1 or 2, no series resistance or reverse breakdown |
 | Q | `fb-q-pnp-1` | Collector, emitter, base | PNP forward gain, same ideal Ebers–Moll assumptions as NPN |
 | M | `fb-m-pmos-1` | Drain, source, gate | PMOS threshold magnitude in V, KP default 0.01 A/V²; browser assumes Vds ≤ 0, no body diode |
@@ -138,7 +139,7 @@ M1 out gate 0 0 sample W=1u L=1u
 .op
 ```
 
-PMOS uses negative VTO on its imported SPICE card but a positive threshold magnitude in the editor. The body must be tied to the source, aspect ratio fixed at 1, and the only allowed MOS model parameters are LEVEL=1, KP and VTO. Diodes accept numerical IS and N=1 or 2; BJTs accept the fixed IS=1e-14, BR=1 and positive BF. Unsupported model parameters, arbitrary behavioral source code, directives such as `.include` and `.control`, duplicate names and malformed values are rejected rather than ignored. Native comparisons regenerate normalized decks; no raw imported model code executes. These models omit body diode, capacitance, channel-length modulation and package parasitics. The original named vendor part is not retained by normalizing a numeric model; this is not calibrated manufacturer fidelity.
+PMOS uses negative VTO on its imported SPICE card but a positive threshold magnitude in the editor. The body must be tied to the source, aspect ratio fixed at 1, and the only allowed MOS model parameters are LEVEL=1, KP and VTO. Diodes accept numerical IS, N from 1 to 4 (default 1), and RS from 0 to 1 MΩ (default 0). For example, `.model 1N4148 D(IS=2.52n N=1.752 RS=0.568)` describes a simplified DC model. Capacitance, breakdown and transit-time parameters remain unsupported. BJTs accept the fixed IS=1e-14, BR=1 and positive BF. Unsupported model parameters, arbitrary behavioral source code, directives such as `.include` and `.control`, duplicate names and malformed values are rejected rather than ignored. Native comparisons regenerate normalized decks; no raw imported model code executes. These models omit body diode, capacitance, channel-length modulation and package parasitics. The original named vendor part is not retained by normalizing a numeric model; this is not calibrated manufacturer fidelity.
 
 ### AC source format v2
 Independent voltage/current sources now have a separate signed numeric `ac` field (0 by default). SPICE cards support `DC <value> AC <magnitude> [0|180]`; other phases are unsupported. Saved legacy Studio projects with exactly one source and no AC fields retain its former signed excitation when opened; multi-source legacy projects require explicitly choosing excitation. Imported plain SPICE or KiCad sources without explicit AC fields remain zero. DC, transient drive and noise analysis do not use AC as bias.

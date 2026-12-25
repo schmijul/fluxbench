@@ -24,6 +24,17 @@ class RFReferenceTest(unittest.TestCase):
             g = 10**(db/10)/2
             theory = .5*(1-np.sqrt(g/(1+g)))
             self.assertAlmostEqual(errors/bits_n, theory, delta=.1*theory)
+    def test_awgn_fixed_default_reference(self):
+        for first in (np.full(1000, .1), np.r_[np.ones(100), np.zeros(900)]):
+            world = World(seed=17, trace_samples=0)
+            tx, rx = world.add_radio(), world.add_radio()
+            world.connect(tx, rx, channels.AWGN(10))
+            tx.send(first.astype(complex))
+            rx.receive(len(first))
+            tx.send(np.ones(50000, dtype=complex))
+            noise = rx.receive(50000) - 1
+            self.assertAlmostEqual(-10*np.log10(np.mean(abs(noise)**2)), 10, delta=.15)
+
     def test_awgn_burst_window_and_partition(self):
         def simulate(parts, seed):
             world=World(seed=seed,trace_samples=0)

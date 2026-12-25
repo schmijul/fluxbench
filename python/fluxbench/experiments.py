@@ -234,6 +234,8 @@ def _sweep_channel(model, snr, doppler):
         original = {k:v for k,v in default[kind]().to_dict().items() if k not in ("snr_db", "doppler_hz")}
     else:
         original = {k:v for k,v in channels.TDLProfile(config["profile"]).to_dict().items() if k not in ("snr_db","doppler_hz")}
+    if kind == "AWGN":
+        original["snr_mode"] = "average"
     if identity != original:
         label += ":"+hashlib.sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest()[:10]
     return label, config
@@ -243,7 +245,7 @@ class _NoisyPropagation:
     """Normalized propagation followed by a fixed reference AWGN stage."""
     def __init__(self, model, snr, mean_gain):
         from .channels import AWGN
-        self.model, self.noise = model, AWGN(snr)
+        self.model, self.noise = model, AWGN(snr, snr_mode="average")
         self.mean_gain = mean_gain
         self.reference_power = None
 

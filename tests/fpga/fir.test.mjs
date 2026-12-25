@@ -77,11 +77,13 @@ test("reference HDL runs in the native simulator", async (t) => {
   try {
     native = await import("../../native/fpga/simulate.mjs");
   } catch (error) {
+    if (process.env.CI) throw error;
     t.skip(`native FPGA runner is not present yet: ${error.message}`);
     return;
   }
   const status = await native.fpgaStatus({});
   if (!status.available) {
+    if (process.env.CI) assert.fail(status.diagnostics?.join(" "));
     t.skip(status.diagnostics?.join(" ") || "Verilator is unavailable");
     return;
   }

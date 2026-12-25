@@ -20,7 +20,7 @@ export const modelId = (kind) => 'fb-' + kind.toLowerCase() + '-1';
 export const modelOptions = (kind) => ({
   Q: ['fb-q-1', 'fb-q-pnp-1'],
   M: ['fb-m-1', 'fb-m-pmos-1'],
-  D: ['fb-d-1', 'fb-d-is-n1-1', 'fb-d-is-n2-1'],
+  D: ['fb-d-1', 'fb-d-is-n1-1', 'fb-d-is-n2-1', 'fb-d-is-custom-1'],
 }[kind] ?? [modelId(kind)]);
 export const modelSign = (model) => ['fb-q-pnp-1', 'fb-m-pmos-1'].includes(model) ? -1 : 1;
 export const terminals = (kind) =>

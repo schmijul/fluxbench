@@ -59,7 +59,7 @@ const symbols = {
   I: 'M-50 0H-20A20 20 0 1 0 20 0A20 20 0 1 0 -20 0M20 0H50M-10 0H10L3 -6M10 0L3 6',
   D: 'M-50 0H-11V-14L11 0L-11 14V0M11 -14V14M11 0H50',
 };
-const modelLabels = { 'fb-q-1': 'NPN', 'fb-q-pnp-1': 'PNP', 'fb-m-1': 'NMOS', 'fb-m-pmos-1': 'PMOS', 'fb-d-1': 'Legacy diode / LED (Vf)', 'fb-d-is-n1-1': 'Shockley diode (IS, N=1)', 'fb-d-is-n2-1': 'Shockley diode (IS, N=2)' };
+const modelLabels = { 'fb-d-is-custom-1': 'Shockley diode (IS, N, RS)', 'fb-q-1': 'NPN', 'fb-q-pnp-1': 'PNP', 'fb-m-1': 'NMOS', 'fb-m-pmos-1': 'PMOS', 'fb-d-1': 'Legacy diode / LED (Vf)', 'fb-d-is-n1-1': 'Shockley diode (IS, N=1)', 'fb-d-is-n2-1': 'Shockley diode (IS, N=2)' };
 const text = (el, v) => {
   el.textContent = v;
   return el;
@@ -266,6 +266,8 @@ export function mount(root, api) {
         <div class="row"><h3>Component</h3><span class="cc-spacer"></span><select data-current aria-label="Selected component"></select></div>
         <div data-edit class="stack">
           <label class="field" data-modelrow>Model<select data-model aria-label="Semiconductor model"></select></label>
+          <label class="field" data-emissionrow>Emission coefficient N<input data-emission autocomplete="off"></label>
+          <label class="field" data-rsrow>Series resistance (Ω)<input data-rs autocomplete="off"></label>
           <label class="field" data-kprow>KP (A/V²)<input data-kp autocomplete="off"></label>
           <label class="field"><span data-unit></span><input data-value autocomplete="off"></label>
           <label class="field" data-acrow><span data-acunit></span><input data-ac autocomplete="off"></label>
@@ -436,10 +438,21 @@ export function mount(root, api) {
       try {
         const newModel = $('model').value;
         const value = p.id[0] === 'D' ? (newModel === 'fb-d-1' ? 2 : 1e-14) : p.value;
-        Object.assign(p, normalize([{ ...p, model: newModel, value }])[0]);
+        const updated = normalize([{ ...p, model: newModel, value }])[0];
+        delete p.emission;
+        delete p.rs;
+        Object.assign(p, updated);
         save();
       } catch (e) { error(e.message); $('model').value = p.model; }
     };
+    for (const field of ['emission', 'rs']) {
+      $(field + 'row').hidden = p.model !== 'fb-d-is-custom-1';
+      $(field).value = p[field] ?? '';
+      $(field).onchange = () => {
+        try { Object.assign(p, normalize([{ ...p, [field]: $(field).value }])[0]); save(); }
+        catch (e) { error(e.message); $(field).value = p[field]; }
+      };
+    }
     $('kprow').hidden = p.id[0] !== 'M';
     $('kp').value = p.kp ?? 0.01;
     $('kp').onchange = () => {
@@ -459,7 +472,7 @@ export function mount(root, api) {
     const notes = {
       O: 'From output to common. Control + and − are high impedance inputs. Soft ±10 V limit, ideal bandwidth. Supply current omitted.',
       U: 'From output to common. Input supplies the load current. Ideal regulation with 0.3 V dropout. No quiescent load or current limit.',
-      D: p.model === 'fb-d-1' ? 'From anode to cathode. Enter forward voltage at 10 mA, N = 2.' : 'Shockley model. Enter saturation current IS in A. No series resistance or breakdown.',
+      D: p.model === 'fb-d-1' ? 'From anode to cathode. Enter forward voltage at 10 mA, N = 2.' : 'Shockley model. Enter saturation current IS in A. Use the custom model for series resistance. Breakdown is unsupported.',
       Q: 'Collector → emitter. Ebers–Moll, saturation current 10 fA, reverse gain 1. No parasitics.',
       M: 'Drain → source. Square law; positive threshold magnitude, channel-oriented voltage only, no body diode.',
       E: 'Ideal voltage-controlled voltage source. Output = gain × differential input. No supply or bandwidth limits.',

@@ -34,7 +34,7 @@ class ChannelTests(unittest.TestCase):
         self.assertAlmostEqual(abs(np.mean(noise)), 0, delta=0.001)
 
     def test_fractional_delay_and_gap(self):
-        model = channels.TappedDelayLine([0.15], [2j])
+        model = channels.TappedDelayLine([0.15], [2j], interpolation="linear")
         np.testing.assert_array_equal(
             model.process([1, 0], sample_rate=10, time=0, rng=None), [0, 1j]
         )
@@ -79,7 +79,7 @@ class ChannelTests(unittest.TestCase):
     def test_free_space_friis_and_delay(self):
         distance = 299_792_458 / 1000
         frequency = 1_000_250
-        model = channels.FreeSpace(distance, frequency, tx_gain_db=6, rx_gain_db=4)
+        model = channels.FreeSpace(distance, frequency, tx_gain_db=6, rx_gain_db=4, interpolation="linear")
         output = model.process([1, 0, 0], sample_rate=1000, time=0, rng=None)
         expected = 10 ** 0.5 * (299_792_458 / frequency) / (4 * np.pi * distance)
         np.testing.assert_allclose(output, [0, -1j * expected, 0], atol=1e-16)

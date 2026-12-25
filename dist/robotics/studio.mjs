@@ -187,7 +187,7 @@ function showRun(candidate, replay) {
   $('seek').max = run.frames.length - 1;
   $('resetReplay').hidden = !replay;
   for (const id of ['fault','surface','payload']) $(id).disabled = replay;
-  $('replayStatus').textContent = replay ? 'Compiled Uno replay · '+run.fault : '';
+  $('replayStatus').textContent = replay ? 'Compiled Uno replay · '+run.fault+' · '+(run.payload ?? 'light')+' payload · '+(run.surface ?? 'smooth') : '';
   render(0);
 }
 function reset() { $('replay').value = ''; showRun(runScenario(settings()), false); }

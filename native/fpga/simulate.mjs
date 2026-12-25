@@ -510,7 +510,7 @@ async function simulateValidated(validatedCases, { signal, verilatorPath } = {})
       "--Mdir", "obj_dir",
       "-o", "fluxbench-sim",
       `-DFLUXBENCH_DUT=${validated.top}`,
-      `-GCLOCK_PERIOD_PS=${clockPeriodPs}`,
+      `-GCLOCK_PERIOD_PS=64'sd${clockPeriodPs}`,
       "source.sv",
       "testbench.sv",
     ], {

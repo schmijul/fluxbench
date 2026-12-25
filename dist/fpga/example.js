@@ -54,8 +54,8 @@ export const DEFAULT_HDL = `module fluxbench_top (
       q_z3 <= q_z2;
       q_z4 <= q_z3;
       out_valid <= 1'b1;
-      out_i <= sum_i >>> 4;
-      out_q <= sum_q >>> 4;
+      out_i <= sum_i[19:4];
+      out_q <= sum_q[19:4];
     end else begin
       out_valid <= 1'b0;
       out_i <= 16'sd0;
