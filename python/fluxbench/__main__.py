@@ -77,7 +77,16 @@ def main():
             cmd.add_argument("--grid",type=Path,help="JSON grid, defaults to the saved SNR sweep")
         if name == "circuit":
             cmd.add_argument("--ngspice",action="store_true",help="Run local ngspice DC operating point")
+    verify = sub.add_parser("verify", help="Run declarative RF World modem verification")
+    verify.add_argument("suite",type=Path)
+    verify.add_argument("--out",type=Path,required=True)
     args = parser.parse_args()
+    if args.action == "verify":
+        from .modem_verification import run_cli
+        try:
+            return run_cli(args.suite,args.out)
+        except (OSError, ValueError, TypeError, ImportError) as exc:
+            parser.error(str(exc))
     opts = dict(repo_root=args.repo_root)
     if args.action in ("ofdm", "sweep"):
         if args.probe and args.path:
@@ -110,4 +119,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

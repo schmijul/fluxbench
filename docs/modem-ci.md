@@ -1,0 +1,53 @@
+# Verify a modem in CI
+
+Install the FluxBench wheel with the `world` extra, then run:
+
+```sh
+fluxbench verify examples/verification/bpsk-modem-suite.json --out evidence
+```
+
+The example is coherent BPSK at 6 dB mean signal SNR over the ideal virtual-radio
+AWGN channel, gated on a one-sided 95% upper BER bound of 0.004. It uses
+real seeded RF World experiments, not saved measurements or simulated reports.
+The SNR definition is signal power divided by complex noise power. For this
+one-symbol/one-bit BPSK case only, Es/N0 = Eb/N0 = the configured SNR.
+
+The manifest selects channel (AWGN, Rayleigh, Rician, Nakagami, TDL-A–E),
+SNR, metric (BER or PER), threshold, exact trial budget, minimum trials, packet
+bits, seed, and optionally minimum BER compared bits. One named case per
+channel or SNR point. No project paths, module names, or code are executed from
+the manifest. Invalid or unsupported configurations cannot pass.
+
+A verification succeeds only when the one-sided **upper** confidence bound
+meets the target and all requested observations are valid. For coherent
+built-in BPSK over AWGN, the bound is conservative binomial Chernoff (exact
+at zero errors). For PER the independent observations are packet outcomes.
+For other BER cases, including developer callbacks, a conservative empirical
+Bernstein bound uses independent packet means, not an independence assumption
+about decoded bits within a packet. Callbacks must be deterministic and
+stateless between trials. Confidence is per case, not simultaneous across
+a suite. The output is software simulation, not hardware validation.
+
+- Exit 0: every check passed.
+- Exit 1: a measured error rate violates a requirement (no unverified cases).
+- Exit 2: unsupported, malformed, not checked, or insufficient evidence,
+  including an upper bound exceeding the target despite a smaller point estimate.
+
+Reports include actual error counts, compared bits, bounds, seeds, tool
+versions, manifest hash and hash of selected callback source text (not their
+transitive dependencies). JSON and JUnit evidence are written to a fresh output
+directory; existing report files are never silently overwritten.
+
+For your own modem, call `verify_modem_suite(suite, transmitter=tx, receiver=rx)`
+from a **reviewed developer-owned Python script**. The callbacks accept binary
+NumPy bits and complex IQ respectively, and the receiver returns exactly one
+binary value per transmitted bit. See [the concrete example](../examples/verification/verify_own_modem.py).
+The script, not a received manifest, explicitly supplies trusted callbacks.
+This verifier does not dynamically import a file or run arbitrary native code;
+run only your own reviewed CI program. Other modulation/propagation settings
+need correctly calibrated RF World models and receiver synchronization.
+
+[12-line GitHub workflow example](../examples/verification/modem-ci.yml) for
+a checkout is intentionally not installed as a live workflow. It uses read-only
+permissions and no secrets. A production integration should use the released
+wheel and pin all dependencies to reviewed versions.

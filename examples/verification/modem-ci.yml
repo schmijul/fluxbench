@@ -1,0 +1,12 @@
+name: Modem verification
+on: [push, pull_request]
+permissions: {contents: read}
+jobs:
+  modem:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with: {persist-credentials: false}
+      - run: python3 -m venv .venv
+      - run: .venv/bin/pip install './python[world]'
+      - run: .venv/bin/fluxbench verify examples/verification/bpsk-modem-suite.json --out evidence

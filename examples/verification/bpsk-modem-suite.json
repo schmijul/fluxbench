@@ -1,0 +1,18 @@
+{
+  "format": "fluxbench-modem-verification",
+  "version": 1,
+  "name": "Coherent BPSK AWGN regression",
+  "cases": [
+    {
+      "id": "awgn-6db-ber",
+      "channel": "awgn",
+      "snrDb": 6,
+      "metric": "ber",
+      "threshold": 0.004,
+      "trials": 16,
+      "minTrials": 16,
+      "packetBits": 8192,
+      "seed": 1
+    }
+  ]
+}

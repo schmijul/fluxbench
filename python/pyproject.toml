@@ -16,6 +16,7 @@ arrays = ["numpy>=1.23"]
 world = ["numpy>=1.23"]
 
 [project.scripts]
+fluxbench = "fluxbench.__main__:main"
 fluxbench-studio = "fluxbench.__main__:main"
 fluxbench-local = "fluxbench.runtime:main"
 
