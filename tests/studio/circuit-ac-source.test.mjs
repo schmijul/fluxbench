@@ -51,3 +51,30 @@ test('Independent ngspice gain is 20, not the browser result reused', {skip:!pro
   assert.equal(result.ok,true,result.error);
   for(const [,v] of result.points) close(v,20);
 });
+
+test('hand-authored ngspice deck isolates the 12 V DC rail from the AC signal',
+  {skip: !process.env.FLUXBENCH_NGSPICE}, async t => {
+    const {mkdtemp, writeFile, rm} = await import('node:fs/promises');
+    const {tmpdir} = await import('node:os');
+    const {join} = await import('node:path');
+    const folder = await mkdtemp(join(tmpdir(), 'independent-ac-'));
+    t.after(() => rm(folder, {recursive:true, force:true}));
+    const {spawnSync} = await import('node:child_process');
+    await writeFile(join(folder, 'reference.cir'), `Independent simulated AC reference
+Vbias vcc 0 DC 12
+Vsig in 0 DC 0 AC 1
+Egain node 0 in 0 20
+Rload node vcc 1000
+.ac lin 1 1k 1k
+.print ac vm(node)
+.end
+`);
+    const result = spawnSync(process.env.FLUXBENCH_NGSPICE, ['-n', '-b', 'reference.cir'], {
+      cwd:folder, encoding:'utf8', timeout:10000,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const row = result.stdout.match(/^0\s+1\.0+e\+0*3\s+([0-9.e+-]+)/mi);
+    assert.ok(row, result.stdout);
+    close(Number(row[1]), 20);
+    close(solve(amp, {frequency:1000}).voltages.out, Number(row[1]));
+  });
