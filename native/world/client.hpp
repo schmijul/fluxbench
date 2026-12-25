@@ -46,8 +46,10 @@ public:
         for (auto v : samples) { write_float(v.real()); write_float(v.imag()); }
         flush();
         auto r = reply();
-        if (r.tick != tick_ || (r.status == 0 ? r.count != samples.size() : r.count != 0))
+        if (r.tick != tick_ || r.count > capacity_ - pending_
+            || (r.status == 0 ? r.count != samples.size() : r.count != 0))
             throw std::runtime_error("Unexpected RF World TX acknowledgement");
+        pending_ += r.count;
         return r.count;
     }
 
@@ -58,7 +60,7 @@ public:
         request(2,count);
         flush();
         auto r = reply();
-        if (r.count > count || (r.status == 0 ? r.count == 0 : r.count != 0)
+        if (r.count > count || r.count > pending_ || (r.status == 0 ? r.count == 0 : r.count != 0)
             || r.tick < tick_ || r.tick-tick_ != r.count)
             throw std::runtime_error("Unexpected RF World RX acknowledgement");
         std::vector<IQ> result;
@@ -69,6 +71,7 @@ public:
                 throw std::runtime_error("Nonfinite RF World RX IQ");
             result.emplace_back(re, im);
         }
+        pending_ -= r.count;
         tick_=r.tick;
         return result;
     }
@@ -79,7 +82,7 @@ public:
         request(3,0);
         flush();
         auto r=reply();
-        if (r.count || r.tick != tick_)
+        if (r.count || r.tick != tick_ || (r.status == 0) != (pending_ == 0))
             throw std::runtime_error("Invalid RF World stop acknowledgement");
         closed_=r.status == 0;
         return closed_;
@@ -90,7 +93,7 @@ private:
                   "RF World pipe requires IEC 559 float32");
     std::istream& input_;
     std::ostream& output_;
-    std::uint32_t capacity_=0;
+    std::uint32_t capacity_=0, pending_=0;
     std::uint64_t tick_=0;
     bool closed_=false;
 
