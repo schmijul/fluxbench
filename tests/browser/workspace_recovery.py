@@ -48,10 +48,44 @@ def corrupt(page, base):
     with page.expect_download() as downloaded:
         page.get_by_role('button', name='Emergency export').click()
     assert json.loads(Path(downloaded.value.path()).read_text())['lab']['parts'] == []
+    with page.expect_download() as downloaded:
+        page.get_by_role('button', name='Download damaged backup').click()
+    assert Path(downloaded.value.path()).read_text() == '{broken'
     page.get_by_role('button', name='Start fresh, keep backup').click()
     assert page.evaluate("(key) => localStorage.getItem(key + '.recovery')", KEY) == '{broken'
     assert read(page)['lab']['parts'] == []
     expect(page.locator('#workspaceChanges')).to_be_hidden()
+
+def sectional(page, base):
+    # Exercise the actual shared workspace module with a deliberately malformed
+    # local FPGA field (not produced by the now-validated editor).
+    page.route(base + 'section-fixture.html', lambda route: route.fulfill(content_type='text/html', body='<!doctype html><body></body>'))
+    page.goto(base + 'section-fixture.html')
+    outcome = page.evaluate('''async (base) => {
+        const { create, persist, restore, key } = await import(base + 'studio/project.mjs');
+        const { sharedWorkspace } = await import(base + 'studio/sharing.mjs');
+        const initial = create();
+        initial.modules.circuit = { mode: 'op' };
+        persist(localStorage, initial);
+        const local = structuredClone(restore(localStorage));
+        const workspace = sharedWorkspace({ initial: restore(localStorage), read: () => local,
+            active: () => 'lab', replace: () => {}, report: () => {} });
+        local.lab.parts.push({type:'fpga', id:'bad-clock', x:0, y:0, props:{clockHz:500}});
+        local.modules.circuit.mode = 'ac';
+        const ok = workspace.save();
+        return {ok, saved:restore(localStorage), unsaved: local};
+    }''', base)
+    assert not outcome['ok']
+    assert outcome['saved']['modules']['circuit']['mode'] == 'ac'
+    assert outcome['saved']['lab']['parts'] == []
+    assert outcome['unsaved']['lab']['parts'][0]['props']['clockHz'] == 500
+    expect(page.locator('#workspaceChanges')).to_contain_text('Not saved')
+    expect(page.locator('#workspaceChanges')).to_contain_text('lab:')
+    expect(page.locator('#workspaceChanges')).to_contain_text('clockHz')
+    with page.expect_download() as downloaded:
+        page.get_by_role('button', name='Emergency export').click()
+    raw = json.loads(Path(downloaded.value.path()).read_text())
+    assert raw['lab']['parts'][0]['props']['clockHz'] == 500
 
 def trust(page, base):
     # Mock only the local API; no HDL executes. Verify actual outgoing request.
@@ -86,7 +120,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--browser', choices=['chromium','firefox'], default='chromium')
     parser.add_argument('--executable')
-    parser.add_argument('--case', choices=['fir','corrupt','trust','all'], default='all')
+    parser.add_argument('--case', choices=['fir','corrupt','sectional','trust','all'], default='all')
     args = parser.parse_args()
     with static_server() as base, sync_playwright() as pw:
         for route in ('', 'index.html', 'robotics/', 'robotics/index.html', 'robotics/?studio=electronics', 'studio.html#signal', 'studio.html#circuit', 'studio.html#tools', '#rf', '#lab'):
@@ -94,7 +128,7 @@ if __name__ == '__main__':
                 assert response.status == 200 and 'text/html' in response.headers['Content-Type'], route
         browser = getattr(pw,args.browser).launch(executable_path=args.executable)
         for width in (1440,390):
-            for case in (fir,corrupt,trust):
+            for case in (fir,corrupt,sectional,trust):
                 if args.case not in ('all',case.__name__): continue
                 with browser.new_context(viewport={'width': width, 'height': 920}, accept_downloads=True) as context:
                     case(context.new_page(),base)

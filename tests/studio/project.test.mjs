@@ -74,3 +74,37 @@ test('Cross-tab merging preserves independent tools and resolves overlapping edi
   assert.equal(history.canUndo, false);
   assert.equal(history.undo(), remote);
 });
+
+test('empty primary and legacy workspace strings are corruption, not absence', () => {
+  for (const name of [key, 'fluxbench.workspace.1', 'fluxbench.studio.1']) {
+    const values = new Map([[name, '']]);
+    const storage = { getItem: k => values.get(k) ?? null, setItem: (k,v) => values.set(k,v) };
+    assert.throws(() => restore(storage));
+    assert.equal(values.get(name), '');
+  }
+});
+
+test('section-aware persistence saves independent tools and retains last valid FPGA lab', () => {
+  const values = new Map(), storage = { getItem: k => values.get(k) ?? null, setItem: (k,v) => values.set(k,v) };
+  const last = create();
+  last.modules.circuit = { mode: 'op' };
+  persist(storage, last);
+  last.lab = restore(storage).lab;
+  const local = structuredClone(last);
+  local.lab.parts.push({ type: 'fpga', id: 'bad-clock', x: 0, y: 0, props: { clockHz: 500 } });
+  local.modules.circuit.mode = 'ac';
+  const failed = persist(storage, local, last);
+  assert.match(failed[0].error, /clockHz/);
+  assert.equal(failed[0].section, 'lab');
+  assert.equal(restore(storage).modules.circuit.mode, 'ac');
+  assert.deepEqual(restore(storage).lab, last.lab);
+  assert.equal(local.lab.parts[0].props.clockHz, 500);
+  // A malformed independent module cannot prevent the valid Lab edit.
+  const next = structuredClone(last);
+  next.modules.signal = { snr: NaN };
+  next.lab.name = 'Saved independently';
+  const errors = persist(storage, next, restore(storage));
+  assert.equal(errors[0].section, 'signal');
+  assert.equal(restore(storage).lab.name, 'Saved independently');
+  assert.equal(restore(storage).modules.signal, undefined);
+});

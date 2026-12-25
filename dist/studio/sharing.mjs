@@ -48,8 +48,11 @@ export function sharedWorkspace({ initial, read, active, replace, report }) {
   const reset = document.createElement('button');
   reset.type = 'button';
   reset.textContent = 'Start fresh, keep backup';
-  bar.append(exportButton, reset);
-  exportButton.hidden = reset.hidden = true;
+  const backupButton = document.createElement('button');
+  backupButton.type = 'button';
+  backupButton.textContent = 'Download damaged backup';
+  bar.append(exportButton, backupButton, reset);
+  exportButton.hidden = backupButton.hidden = reset.hidden = true;
   let damaged = null;
   function savedRaw() {
     for (const name of [key, v1Key, legacyKey]) {
@@ -69,7 +72,9 @@ export function sharedWorkspace({ initial, read, active, replace, report }) {
     // Even when validation fails, preserve the unmodified in-memory document.
     const project = read();
     try { download('workspace-emergency.fluxbench-studio.json', encode(project)); }
-    catch { download('workspace-emergency-raw.json', JSON.stringify(project, null, 2)); }
+    catch { download('workspace-emergency-raw.json', JSON.stringify(project, (_, value) => typeof value === 'number' && !Number.isFinite(value) ? String(value) : value, 2)); }
+  };
+  backupButton.onclick = () => {
     if (damaged) download('workspace-damaged-raw.json', damaged.raw);
   };
   reset.onclick = () => {
@@ -98,7 +103,7 @@ export function sharedWorkspace({ initial, read, active, replace, report }) {
     paused = true;
     accept.hidden = keep.hidden = true;
     exportButton.hidden = false;
-    reset.hidden = !damaged;
+    backupButton.hidden = reset.hidden = !damaged;
     bar.hidden = false;
     message.textContent = 'Not saved. ' + (damaged ? 'Saved workspace is damaged. ' : '') + error.message;
     report(message.textContent);
@@ -113,7 +118,7 @@ export function sharedWorkspace({ initial, read, active, replace, report }) {
       }
       damaged = null;
       accept.hidden = keep.hidden = false;
-      exportButton.hidden = reset.hidden = true;
+      exportButton.hidden = backupButton.hidden = reset.hidden = true;
       const local = read();
       const changed = !same(base, latest);
       const { merged, conflicts } = reconcile(base, local, latest, active(), choice);
@@ -125,12 +130,24 @@ export function sharedWorkspace({ initial, read, active, replace, report }) {
         report('Autosave paused');
         return false;
       }
-      if (write && (localStorage.getItem(key) === null || !same(merged, latest)))
-        persist(localStorage, merged);
+      let failed = [];
+      if (write && (localStorage.getItem(key) === null || !same(merged, latest))) {
+        failed = persist(localStorage, merged, latest);
+      } else {
+        // A storage event must not clear an existing unsaved warning just
+        // because another tab saved a valid, unrelated section.
+        try { encode(merged); } catch (error) {
+          failed = [{ section: active(), error: error.message }];
+        }
+      }
       base = write ? restore(localStorage) : latest;
+      if (changed) replace(merged, choice === 'saved' && conflicts.length > 0);
+      if (failed.length) {
+        recoverNotice(new Error(failed.map(f => f.section + ': ' + f.error).join('; ')), null);
+        return false;
+      }
       bar.hidden = true;
       paused = false;
-      if (changed) replace(merged, choice === 'saved' && conflicts.length > 0);
       report('');
       return true;
     } catch (e) {

@@ -65,21 +65,63 @@ export function decode(text) {
   return { ...project, modules: doc.modules };
 }
 export function encode(project) {
+  check(project.modules);
+  check(project.experiment);
   const text = JSON.stringify({ ...project, lab: JSON.parse(serializeProject(project.lab)) }, null, 2);
   decode(text + '\n');
   return text + '\n';
 }
 export function restore(storage) {
   const raw = storage.getItem(key) ?? storage.getItem(v1Key);
-  if (raw) return decode(raw);
+  if (raw !== null && raw !== undefined) return decode(raw);
   const old = storage.getItem(legacyKey);
-  return old ? create(JSON.parse(serializeProject(JSON.parse(old)))) : create();
+  return old !== null && old !== undefined ? create(JSON.parse(serializeProject(JSON.parse(old)))) : create();
 }
-export function persist(storage, project) {
+function storageText(project) {
+  check(project.modules);
+  check(project.experiment);
   const raw = JSON.stringify({ ...project, lab: JSON.parse(serializeProject(project.lab)) });
   if (new TextEncoder().encode(raw).length > maxBytes) throw Error('Studio projects must fit in 12 MB.');
   decode(raw);
+  return raw;
+}
+
+// Retain the verified stored section on invalid edits. Signal settings,
+// experiment and its linked network remain an atomic group when dependent.
+export function persist(storage, project, previous) {
+  let raw;
+  try { raw = storageText(project); }
+  catch (error) {
+    if (!previous) throw error;
+    let valid = previous;
+    const failed = [];
+    function apply(section, candidate) {
+      try {
+        storageText(candidate);
+        valid = candidate;
+      } catch (e) { failed.push({ section, error: e.message }); }
+    }
+    const withModules = (names) => {
+      const result = { ...valid.modules };
+      for (const name of names) {
+        if (Object.hasOwn(project.modules, name)) result[name] = project.modules[name];
+        else delete result[name];
+      }
+      return result;
+    };
+    apply('lab', { ...valid, lab: project.lab });
+    const linkedNetwork = [valid, project].some(doc => doc.experiment?.path?.kind === 'network');
+    const signalNames = linkedNetwork ? ['signal', 'network'] : ['signal'];
+    apply('signal', { ...valid, experiment: project.experiment, modules: withModules(signalNames) });
+    for (const name of modules) {
+      if (!signalNames.includes(name)) apply(name, { ...valid, modules: withModules([name]) });
+    }
+    if (!failed.length) throw error;
+    storage.setItem(key, storageText(valid));
+    return failed;
+  }
   storage.setItem(key, raw);
+  return [];
 }
 // Immutable snapshots. Unchanged modules are shared between history entries.
 export function timeline(initial) {
