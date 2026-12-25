@@ -1,0 +1,93 @@
+# Foundation run 1
+
+Branch `feature/foundation` starts at `0416dd3`, the tip of
+`feature/company-pilot-correctness` at checkout. The owner's independent
+findings refer to the earlier `341210b`. The base already included the
+explicit user namespace, sized FIR and clock expressions, and new RF
+defaults. This run tested those changes, completed isolation, and addressed
+compatibility and verification failures that remained.
+
+## Acceptance
+
+Use the environment below for each command. Commit IDs identify the changes
+or evidence. Run the commands on the branch tip.
+
+| Task | Status | Commits | Reproduction |
+|---|---|---|---|
+| F-01 | done | `0416dd3`, `ed6da0e` | `CI=true node --test tests/foundation/sandbox.test.mjs` |
+| F-02 | done | `0416dd3`, `efee9b3` | `CI=true node --test tests/fpga/*.test.mjs tests/verification.test.mjs` and `CI=true node --test tests/foundation/fir.test.mjs` |
+| F-03 | done | `0416dd3`, `6d962f0` | `node --test tests/foundation/ci.test.mjs` |
+| F-04 | done | `0416dd3`, `b1af2d1` | `python3 tests/python/test_world_foundation.py -v` |
+| F-05 | done | `0416dd3`, `b1af2d1` | `PYTHONPATH=python:tests/python python3 -m unittest -v test_world_foundation test_world_bandlimited_delay` |
+| F-06 | done | `828fad1` | `CI=true python3 tests/python/test_hdlstream.py -v` |
+| F-07 | done | `7018539`, `c6d1e12`, `06bd055` | `FLUXBENCH_RUN_SIL_INTEGRATION=1 node --test tests/sil/*.test.mjs` and `PYTHONPATH=python:tests/python python3 -m unittest -v test_foundation_clients test_world_pipe test_modem_verification test_world_report_provenance` |
+| F-08 | done | `915d023`, `b401add`, `06bd055`, `c6d1e12`, `cfd2dc9`, `d7b828a`, `4924eef` | `node --test tests/foundation/review.test.mjs` checks the [ledger](foundation-review.md). `bash scripts/check-foundation.sh /usr/bin/chromium` runs its evidence. |
+
+F-08 requires a disposition for every phase 0–2 item. Three items remain
+deferred and receive no pass credit. License and release approval (0.1) and
+physical SDR validation (2.4) are **blocked**. The ten-minute onboarding
+target across three operating systems (2.8) is **not verified**. Run 1
+does not establish the wider company pilot or Gate 0.
+
+## Local reproduction
+
+Use a clean checkout and a non-root Linux user with working user namespaces.
+The local reference host ran Node 24, Python 3.12, bubblewrap 0.12, Verilator
+5.032, ngspice 44.2, openEMS 0.0.35, Arduino CLI 1.3.1, GNU Make, GCC 14,
+CMake, Icarus Verilog and Chromium. Install bubblewrap, prlimit, Python 3,
+awk, Perl, Make, the C++ compiler and Verilator in standard system paths
+visible to the sandbox. Place the other tools on PATH. The complete local
+run also enables both optional openEMS tests. Set `FLUXBENCH_OPENEMS`
+or `FLUXBENCH_NGSPICE` to absolute executable paths if needed.
+
+```sh
+npm ci --ignore-scripts
+npm ci --ignore-scripts --prefix native/sil
+arduino-cli core update-index
+arduino-cli core install arduino:avr@1.8.6
+python3 -m venv .venv
+. .venv/bin/activate
+python3 -m pip install setuptools wheel numpy onnx onnxruntime cocotb==2.0.1 -r tests/browser/requirements.txt
+python3 -m playwright install firefox
+bash scripts/check-foundation.sh /usr/bin/chromium
+```
+
+The runner sets `CI=true`, `FLUXBENCH_TEST_NATIVE=1` and
+`FLUXBENCH_RUN_SIL_INTEGRATION=1`, then runs `node --test` and
+`python3 -m unittest discover -s tests/python`. It rejects skips in those
+suites. It also runs the four pilot checks, electronics preflight, Chromium
+flows and a clean local bundle install with an offline Firefox run.
+The bundle step requires a clean tracked tree. It publishes nothing.
+
+## Evidence and limits
+
+- **Sandbox and HDL.** Both self-tests passed as uid 1000 in a fresh Ubuntu
+  Base 24.04.4 userspace with bubblewrap 0.9.0 and Python linked through
+  `/etc/alternatives`. The kernel was the Linux host's. This does not test
+  every Ubuntu AppArmor policy. The 46 FPGA and verification tests ran
+  with no skips on 5.032. A separate signed full-scale step checks the
+  333,333 ps clock interval. Targeted runs also passed with 5.020.
+  The CI negative controls remove each required tool in turn and require
+  exit 1. These are local results. Hosted runner results are separate.
+- **Simulated RF.** Replaying the same seed against `341210b` and this
+  branch gave 30.000997 → 10.000997 dB after a quiet first burst,
+  20.000997 → 10.000997 dB after a gapped start, and −10.200353 →
+  +0.000078 dB gain at 0.4 fs for a half-sample delay. For non-unit payloads
+  set `signal_power` to the intended mean power. New nonzero tap delays add
+  64 samples of filter latency. Packet sweeps compensate that latency.
+  Direct streams retain it. World v3 reads v1/v2 files with their previous
+  defaults. See [RF evidence](foundation-rf.md) and [format changes](../CHANGELOG.md).
+- **Simulated firmware.** The original Uno compiler path refused every
+  build. A new ATmega328P sketch disables interrupts and places eight NOPs
+  between SBI and CBI. The port edges are ten cycles apart, 625 ns at
+  16 MHz, matching the instruction timing. The floating pull-up changed
+  from LOW to HIGH. External LOW wins. Serial, Wire and SPI now report
+  unsupported. Both host languages completed the handshake and the
+  wrong-pin fixture failed at FP0.1 as expected. The first Chromium Uno
+  run did not expose the example button. A separate rerun passed at both
+  widths. The cause of the initial failure was not established.
+- **C++ and modem.** See the [independent client examples](foundation-clients.md)
+  for analytic BFSK, a simulated quadrature echo, repeatable million-pair
+  transfers, the 1 dB negative control and RF-to-HDL backpressure.
+  The [phase ledger](foundation-review.md) records detailed checks, platform
+  limits and reasons for deferral. No physical measurements were used.
