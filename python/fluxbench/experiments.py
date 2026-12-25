@@ -5,6 +5,9 @@ from dataclasses import asdict, dataclass
 from html import escape
 from itertools import product
 import json
+import hashlib
+import inspect
+import pickle
 import math
 from numbers import Integral, Real
 from pathlib import Path
@@ -26,7 +29,7 @@ def _positive_int(name, value):
 
 
 def _axis(name, value, convert):
-    if isinstance(value, (str, Real)):
+    if isinstance(value, (str, Real)) or callable(value) or hasattr(value, "to_dict"):
         value = (value,)
     try:
         values = tuple(convert(item) for item in value)
@@ -90,6 +93,10 @@ class SweepPoint:
     channel: str
     snr_db: float
     clock_offset_ppm: float
+    carrier_offset_hz: float = 0.0
+    doppler_hz: float | None = None
+    channel_config: str = ""
+    random_start_s: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -143,6 +150,8 @@ class ExperimentResults:
     confidence: float
     rows: tuple[SweepResult, ...]
     trials: tuple[TrialResult, ...]
+    requested_trials: int | None = None
+    stop_after_errors: int | None = None
 
     @property
     def failures(self):
@@ -152,7 +161,7 @@ class ExperimentResults:
     def to_dict(self):
         """Return a versioned, JSON-compatible result."""
         report = asdict(self)
-        report["schemaVersion"] = 2
+        report["schemaVersion"] = 3
         report["snrReference"] = "mean_signal_power"
         report["rows"] = list(report["rows"])
         report["trials"] = [
@@ -174,6 +183,79 @@ class ExperimentResults:
         output.write_text(_dashboard(self), encoding="utf-8")
         return output
 
+
+def _sweep_channel(model, snr, doppler):
+    from . import channels
+    if isinstance(model, str):
+        models = {"awgn": channels.AWGN, "rayleigh": channels.Rayleigh,
+                  "rician": channels.Rician, "nakagami": channels.Nakagami}
+        if model in models:
+            model = models[model]()
+        elif model.upper() in ("TDL-A", "TDL-B", "TDL-C", "TDL-D", "TDL-E"):
+            model = channels.TDLProfile(model)
+        else:
+            raise ValueError(f"Unknown sweep channel {model!r}")
+    elif callable(model):
+        signature = inspect.signature(model)
+        try:
+            signature.bind(snr_db=snr, doppler_hz=doppler)
+        except TypeError:
+            signature.bind()
+            model = model()
+        else:
+            model = model(snr_db=snr, doppler_hz=doppler)
+    supported = (channels.AWGN, channels.Rayleigh, channels.Rician, channels.Nakagami,
+                 channels.TDLProfile, channels.Ideal)
+    if type(model) not in supported:
+        raise TypeError("Unsupported sweep channel: use a registered normalized scalar channel object or factory")
+    config = model.to_dict()
+    kind = config["type"]
+    if doppler is not None:
+        if "doppler_hz" not in config and doppler != 0:
+            raise ValueError(f"Doppler unsupported by {kind}")
+        if "doppler_hz" in config:
+            config["doppler_hz"] = doppler
+    if kind in ("AWGN", "Rayleigh", "Rician"):
+        config.update(snr_db=snr, snr_mode="average")
+    channels.from_dict(config)
+    identity = {k:v for k,v in config.items() if k not in ("snr_db", "doppler_hz")}
+    default = {"AWGN": channels.AWGN, "Rayleigh": channels.Rayleigh,
+               "Rician": channels.Rician, "Nakagami": channels.Nakagami, "Ideal": channels.Ideal}
+    label = config.get("profile", kind.lower())
+    if kind in default:
+        original = {k:v for k,v in default[kind]().to_dict().items() if k not in ("snr_db", "doppler_hz")}
+    else:
+        original = {k:v for k,v in channels.TDLProfile(config["profile"]).to_dict().items() if k not in ("snr_db","doppler_hz")}
+    if identity != original:
+        label += ":"+hashlib.sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest()[:10]
+    return label, config
+
+
+class _NoisyPropagation:
+    """Normalized propagation followed by a fixed reference AWGN stage."""
+    def __init__(self, model, snr, mean_gain):
+        from .channels import AWGN
+        self.model, self.noise = model, AWGN(snr)
+        self.mean_gain = mean_gain
+        self.reference_power = None
+
+    def process(self, iq, *, sample_rate, time, rng):
+        self.noise.set_reference_power(self.reference_power*self.mean_gain)
+        output = self.model.process(iq, sample_rate=sample_rate,time=time,rng=rng)
+        return self.noise.process(output,sample_rate=sample_rate,time=time,rng=rng)
+
+
+def _channel_for_point(point):
+    from . import channels
+    if point.channel_config:
+        config = json.loads(point.channel_config)
+    else:
+        _, config = _sweep_channel(point.channel, point.snr_db, point.doppler_hz)
+    model = channels.from_dict(config)
+    if isinstance(model, (channels.AWGN, channels.Rayleigh)):
+        return model
+    gain = config.get("omega", 1) * 10**(-config.get("path_loss_db",0)/10)
+    return _NoisyPropagation(model, point.snr_db, gain)
 
 class Experiment:
     """Sweep a packet modulator and demodulator through virtual RF conditions.
@@ -205,7 +287,8 @@ class Experiment:
         self.sweep()
 
     def sweep(self, *, radio="ideal", channel="awgn", snr_db=(0, 5, 10),
-              clock_offset_ppm=0, trials=10):
+              clock_offset_ppm=0, carrier_offset_hz=0, doppler_hz=None,
+              random_start_s=0, trials=10, stop_after_errors=None):
         """Set a Cartesian grid and the number of independent trials per point."""
         from .devices import Device
 
@@ -215,23 +298,39 @@ class Experiment:
             return value
 
         radios = _axis("radio", radio, radio_model)
-        channels = _axis("channel", channel, lambda v: _name(v, ("awgn", "rayleigh", "rician")))
+        models = _axis("channel", channel, lambda v: v)
         snrs = _axis("snr_db", snr_db, _finite)
         offsets = _axis("clock_offset_ppm", clock_offset_ppm, _finite)
+        carriers = _axis("carrier_offset_hz", carrier_offset_hz, _finite)
+        dopplers = _axis("doppler_hz", (None,) if doppler_hz is None else doppler_hz,
+                         lambda v: None if v is None else _finite(v))
         if any(offset <= -1_000_000 for offset in offsets):
             raise ValueError("clock_offset_ppm must exceed -1000000")
+        if any(d is not None and d < 0 for d in dopplers):
+            raise ValueError("doppler_hz must be nonnegative")
+        max_start = _finite(random_start_s)
+        if max_start < 0 or max_start*self.sample_rate > 1_000_000:
+            raise ValueError("random_start_s must be nonnegative and at most one million samples")
         count = _positive_int("trials", trials)
-        self._points = tuple(SweepPoint(*values) for values in product(radios, channels, snrs, offsets))
+        stop = None if stop_after_errors is None else _positive_int("stop_after_errors", stop_after_errors)
+        points = []
+        for radio, model, snr, ppm, cfo, doppler in product(radios, models, snrs, offsets, carriers, dopplers):
+            label, config = _sweep_channel(model, snr, doppler)
+            canonical = json.dumps(config, sort_keys=True, separators=(",", ":"), allow_nan=False)
+            points.append(SweepPoint(radio,label,snr,ppm,cfo,config.get("doppler_hz"),canonical,max_start))
+        if len(set(points)) != len(points):
+            raise ValueError("Duplicate sweep conditions")
+        self._points = tuple(points)
         self._trial_count = count
+        self._stop_after_errors = stop
         return self
 
     def _trial(self, point, trial, seed):
         import numpy as np
 
-        from .channels import AWGN, Rayleigh, Rician
         from .world import World
 
-        payload_seed, world_seed = np.random.SeedSequence(seed).spawn(2)
+        payload_seed, world_seed, start_seed = np.random.SeedSequence(seed).spawn(3)
         rng = np.random.default_rng(payload_seed)
         bits = rng.integers(0, 2, self.packet_bits, dtype=np.uint8)
         world = World(seed=int(world_seed.generate_state(1, dtype=np.uint64)[0]), trace_samples=0)
@@ -241,21 +340,39 @@ class Experiment:
         # Match the two full-scale references before applying user RX gain.
         reference_gain = rx.profile.rx_full_scale_dbm - tx.profile.tx_full_scale_dbm
         tx.configure(**config, clock_ppm=0)
-        rx.configure(**config, gain=reference_gain + self.gain, clock_ppm=point.clock_offset_ppm)
-        channel_type = {"awgn": AWGN, "rayleigh": Rayleigh, "rician": Rician}[point.channel]
-        world.connect(tx, rx, channel=channel_type(snr_db=point.snr_db))
+        rx.configure(**config, gain=reference_gain + self.gain, clock_ppm=point.clock_offset_ppm,
+                     lo_offset_hz=-point.carrier_offset_hz)
+        model = _channel_for_point(point)
         try:
             iq = np.asarray(self.transmitter(bits.copy()), dtype=np.complex128)
             if iq.ndim != 1 or not iq.size or not np.isfinite(iq).all():
                 raise ValueError("transmitter must return nonempty finite 1-D IQ")
         except Exception as exc:
             return TrialResult(point, trial, seed, None, 0, f"Transmitter: {type(exc).__name__}: {exc}")
-        tx.send(iq)
-        samples = rx.receive(iq.size)
+        try:
+            if point.random_start_s:
+                max_ticks = int(point.random_start_s * rx.rate)
+                if max_ticks > 1_000_000:
+                    raise ValueError("Random start exceeds one million receiver ticks")
+                ticks = int(np.random.default_rng(start_seed).integers(max_ticks + 1))
+            else:
+                ticks = 0
+            world.connect(tx, rx, model)
+            tx.send(iq, at=ticks/rx.rate)
+            linked = world._links[-1].channel
+            if isinstance(linked, _NoisyPropagation):
+                linked.reference_power = tx._reference_power or 0
+            if ticks:
+                rx.receive(ticks)
+            before = rx.stats
+            samples = rx.receive(iq.size)
+        except Exception as exc:
+            return TrialResult(point, trial, seed, None, 0, f"Simulation: {type(exc).__name__}: {exc}")
+
         measurements = dict(
             evm=_evm(iq, samples),
-            rx_samples=rx.stats["rx_samples"],
-            rx_clipped=rx.stats["rx_clipped"],
+            rx_samples=rx.stats["rx_samples"] - before["rx_samples"],
+            rx_clipped=rx.stats["rx_clipped"] - before["rx_clipped"],
         )
         try:
             decoded = np.asarray(self.receiver(samples))
@@ -274,19 +391,44 @@ class Experiment:
             raise TypeError("replay expects a TrialResult")
         return self._trial(trial.point, trial.trial, trial.seed)
 
-    def run(self):
-        """Evaluate every sweep point and compute BER and PER with intervals."""
+    def _point_trials(self, point):
         import numpy as np
+        digest = hashlib.sha256(json.dumps(asdict(point), sort_keys=True,
+                                            separators=(",", ":")).encode()).digest()
+        key = tuple(int.from_bytes(digest[i:i+4], "little") for i in range(0, 32, 4))
+        trials = []
+        errors = 0
+        for index in range(self._trial_count):
+            sequence = np.random.SeedSequence(self.seed, spawn_key=(*key, index))
+            seed = int(sequence.generate_state(1, dtype=np.uint64)[0])
+            record = self._trial(point, index, seed)
+            trials.append(record)
+            errors += record.bit_errors or 0
+            if self._stop_after_errors is not None and errors >= self._stop_after_errors:
+                break
+        return trials
 
+    def run(self, *, processes=1):
+        """Evaluate points deterministically; parallelism is between points."""
+        from concurrent.futures import ProcessPoolExecutor
+        import multiprocessing
+        workers = _positive_int("processes", processes)
+        if workers > 32:
+            raise ValueError("processes must be at most 32")
+        if workers == 1:
+            batches = [self._point_trials(point) for point in self._points]
+        else:
+            try:
+                pickle.dumps(self)
+            except Exception as exc:
+                raise ValueError("Parallel execution requires picklable top-level callbacks") from exc
+            with ProcessPoolExecutor(max_workers=workers,
+                                     mp_context=multiprocessing.get_context("spawn")) as executor:
+                batches = list(executor.map(self._point_trials, self._points))
         rows = []
         all_trials = []
         z = -NormalDist().inv_cdf((1 - self.confidence) / 2)
-        for point_index, point in enumerate(self._points):
-            trials = []
-            for index in range(self._trial_count):
-                sequence = np.random.SeedSequence(self.seed, spawn_key=(point_index, index))
-                seed = int(sequence.generate_state(1, dtype=np.uint64)[0])
-                trials.append(self._trial(point, index, seed))
+        for point, trials in zip(self._points, batches):
             compared_bits = sum(record.bit_count for record in trials)
             bit_errors = sum(record.bit_errors or 0 for record in trials)
             packet_errors = sum(record.failed for record in trials)
@@ -309,7 +451,7 @@ class Experiment:
             all_trials.extend(trials)
         return ExperimentResults(
             self.seed, self.packet_bits, self.sample_rate, self.frequency, self.gain,
-            self.confidence, tuple(rows), tuple(all_trials),
+            self.confidence, tuple(rows), tuple(all_trials), self._trial_count, self._stop_after_errors,
         )
 
 
@@ -328,12 +470,14 @@ def _dashboard(results):
         )
 
     def point_attrs(point):
-        return f'data-radio="{escape(point.radio, quote=True)}" data-channel="{escape(point.channel, quote=True)}"'
+        return (f'data-radio="{escape(point.radio, quote=True)}" data-channel="{escape(point.channel, quote=True)}"'
+                f' data-cfo="{point.carrier_offset_hz}" data-doppler="{point.doppler_hz}"')
 
     def point_cells(point):
         return (
             f"<td>{escape(point.radio)}</td><td>{escape(point.channel)}</td>"
             f"<td>{point.snr_db:g}</td><td>{point.clock_offset_ppm:g}</td>"
+            f'<td>{point.carrier_offset_hz:g}</td><td>{point.doppler_hz}</td>'
         )
 
     rows = "".join(
@@ -418,7 +562,7 @@ summary {{ cursor: pointer; padding: 1rem; font-weight: 650; }}
 <section aria-labelledby="results">
 <div class="toolbar"><h2 id="results">Error rates by condition</h2>{filters("radio")}{filters("channel")}</div>
 <p class="note">BER uses packets with a valid bit count. PER includes callback errors.
-Ranges show {100 * results.confidence:g}% Wilson intervals (nominal for correlated bit errors).
+Ranges show {100 * results.confidence:g}% Wilson intervals (nominal for correlated bit errors or adaptive early stopping).
 Raw EVM compensates for one complex gain per packet. RX saturation counts clipped ADC samples.</p>
 <p id="selection" class="note" role="status"></p>
 <figure id="curve" hidden>
@@ -429,7 +573,7 @@ See the error rates table for the chart data.
 </figure>
 <div class="scroll" tabindex="0" aria-label="Sweep results"><table aria-labelledby="results"><thead><tr>
 <th scope="col">Radio</th><th scope="col">Channel</th><th scope="col">SNR (dB)</th>
-<th scope="col">RX clock (ppm)</th><th scope="col">Trials</th><th scope="col">BER</th>
+<th scope="col">RX clock (ppm)</th><th scope="col">CFO (Hz)</th><th scope="col">Doppler (Hz)</th><th scope="col">Trials</th><th scope="col">BER</th>
 <th scope="col">PER</th><th scope="col">Raw EVM</th><th scope="col">RX saturation</th><th scope="col">Callback errors</th>
 </tr></thead><tbody id="points">{rows}</tbody></table></div>
 </section>
@@ -437,7 +581,7 @@ See the error rates table for the chart data.
 <summary>Packet failures and replay seeds ({len(failures):,})</summary>
 <div class="scroll" tabindex="0" aria-label="Failure details"><table aria-label="Packet failures"><thead><tr>
 <th scope="col">Radio</th><th scope="col">Channel</th><th scope="col">SNR (dB)</th>
-<th scope="col">RX clock (ppm)</th><th scope="col">Trial index</th><th scope="col">Seed</th><th scope="col">Raw EVM</th><th scope="col">RX saturation</th><th scope="col">Outcome</th>
+<th scope="col">RX clock (ppm)</th><th scope="col">CFO (Hz)</th><th scope="col">Doppler (Hz)</th><th scope="col">Trial index</th><th scope="col">Seed</th><th scope="col">Raw EVM</th><th scope="col">RX saturation</th><th scope="col">Outcome</th>
 </tr></thead><tbody>{failure_rows}</tbody></table></div>
 </details>
 </main>
@@ -478,8 +622,8 @@ function drawCurve() {
   let hasZero = false;
   for (const row of pointRows) {
     if (row.hidden || row.dataset.ber === '') continue;
-    const {radio, channel, clock, snr, ber} = row.dataset;
-    const key = radio + ' / ' + channel + ' / ' + clock + ' ppm';
+    const {radio, channel, clock, cfo, doppler, snr, ber} = row.dataset;
+    const key = radio + ' / ' + channel + ' / ' + clock + ' ppm / CFO ' + cfo + ' Hz / Doppler ' + doppler;
     if (!series.has(key)) series.set(key, []);
     const x = Number(snr), y = Number(ber);
     series.get(key).push([x, y]);

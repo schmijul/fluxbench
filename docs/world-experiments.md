@@ -43,10 +43,62 @@ The [QPSK reference experiment](../examples/python/rf_world.py) uses a separate 
 
 The transmitter receives a 1-D NumPy array of binary values and may generate any number of IQ samples. The receiver receives complex IQ with the same sample count and should return a 1-D array with one binary decision per transmitted bit. Implement synchronization and equalization in your receiver if your waveform requires them. The default callbacks are one sample per bit with hard-decision BPSK.
 
-Each grid point uses a fresh pair of radios of the selected model for each trial, with the selected clock offset on the receiver relative to the transmitter. The experiment defaults to a 2 MS/s sample rate at 915 MHz. Receiver gain compensates for the difference between the TX and RX full-scale power references. The `gain` constructor argument adds RX gain in dB relative to that reference. With fading channels, channel SNR uses the mean transmit signal power and deterministic path loss, not the instantaneous fade. Reports use schema version 2 with the mean-power reference. The receiver clock offset now moves both sampling and carrier frequency by default. Rayleigh and Rician use flat block fading with the default channel settings. Receiver noise, clock offsets and front-end effects can change the SNR at the demodulator.
+Each grid point uses a fresh pair of radios of the selected model for each trial, with the selected clock offset on the receiver relative to the transmitter. The experiment defaults to a 2 MS/s sample rate at 915 MHz. Receiver gain compensates for the difference between the TX and RX full-scale power references. The `gain` constructor argument adds RX gain in dB relative to that reference. With fading channels, channel SNR uses the mean transmit signal power and deterministic path loss, not the instantaneous fade. Reports use the mean-power reference. The receiver clock offset now moves both sampling and carrier frequency by default. Rayleigh and Rician use flat block fading with the default channel settings. Receiver noise, clock offsets and front-end effects can change the SNR at the demodulator.
 
 A packet fails if any decoded bit differs or if the transmitter or receiver callback raises an exception or returns an invalid array. Failed callbacks are counted in PER. BER uses only packets with valid binary decisions and is unavailable if no bits could be compared. The intervals use Wilson's binomial formula at 95% confidence by default. The BER interval is nominal when errors are correlated within a packet. Repeat with more trials to estimate rare failures.
 
 Raw EVM is the RMS sample error normalized by the fitted reference RMS after estimating a single complex gain per packet. It compares aligned sample indices before receiver processing, so timing error and uncorrected waveform distortion contribute. EVM is unavailable when the reference has no power or the fitted gain magnitude is below 10⁻¹². The sweep row shows a sample-weighted RMS of the available trial EVM values. RX saturation is the fraction of receiver samples that clipped on either I or Q. Both measurements are available when the waveform was received, even if the decoder callback fails.
 
 Call `experiment.replay(trial)` with a trial record and the original experiment configuration and callbacks to repeat its generated payload and simulated RF conditions. Replay also depends on deterministic callbacks and equivalent model and NumPy versions.
+
+### Open sweep conditions (report schema 3)
+
+```python
+import fluxbench as fb
+
+def tdl(*, snr_db, doppler_hz):
+    return fb.channels.TDLProfile("TDL-C", delay_spread=100e-9, doppler_hz=doppler_hz)
+
+# When using multiprocessing from a script, put the run in a main guard.
+if __name__ == "__main__":
+    result = fb.Experiment(seed=42).sweep(
+        channel=[fb.channels.Nakagami(m=2), tdl],
+        snr_db=[0, 10, 20],
+        carrier_offset_hz=[-100, 0, 100],
+        doppler_hz=[0, 20],
+        random_start_s=.001,
+        trials=100,
+        stop_after_errors=30,
+    ).run(processes=4)
+    result.to_json("our-modem-sweep.json")
+```
+
+A channel can be a named standard model, a registered normalized scalar channel object
+(AWGN, Rayleigh, Rician, Ideal, Nakagami, TDL-A–E), or a local callable returning one of
+these. Factories receive `snr_db` and `doppler_hz` keywords, or can take no arguments.
+They are evaluated during grid construction, and the resulting configuration is
+validated and frozen in each point. Reconstruct fresh channel and RNG state for every
+trial; mutation of the original object cannot alter a point or its replay. Unsupported
+custom/non-normalized models and nonzero Doppler on AWGN/Ideal are rejected explicitly.
+The separate fixed-reference AWGN stage for Nakagami and TDL uses the configured expected
+mean path power, not instantaneous fading. TDL fractional tap interpolation still has the
+limitations described in [Propagation models](world-channels.md).
+
+Positive `carrier_offset_hz` adds a positive baseband rotation (independent of the common
+clock reference drift). `doppler_hz=None` preserves the supplied channel's configuration.
+The optional random starting interval is quantized to receiver ticks and bounded to one
+million samples; the prelude is not counted in packet RX statistics. A separate seed
+controls the starting interval. A seed derived from canonical point parameters and trial
+number is independent of grid order. The v3 JSON records the chosen configuration, axes,
+requested budget, and early-stop threshold; v2 used positional seeds and is not
+byte-identical. Use the original callbacks and model version for replay. `processes=1`
+and `processes=4` produce identical reports with deterministic callbacks.
+Parallel execution is between independent points; Python callbacks must be picklable
+and defined at module scope. No fallback silently switches to serial if the requested
+parallel mode is unsupported.
+
+`stop_after_errors` counts compared bit errors per sweep point and stops only at packet
+boundaries. It can overshoot the requested count by at most one packet. Failed callbacks
+are separately counted in PER rather than fabricated into bit errors. Intervals after
+adaptive stopping are nominal fixed-sample Wilson intervals, not guaranteed
+sequential-confidence bounds. Do not treat this mode as a fixed-confidence CI gate.
