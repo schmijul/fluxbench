@@ -263,7 +263,8 @@ export function draw(canvas, key, data, reference, options) {
     ymax += pad;
   }
   const cx = (a) => left + ((a - xmin) * (right - left)) / (xmax - xmin);
-  const cy = (b) => bottom - (((logY ? Math.log10(b) : b) - ymin) * (bottom - top)) / (ymax - ymin);
+  const yCoordinate = (value) => bottom - ((value - ymin) * (bottom - top)) / (ymax - ymin);
+  const cy = (b) => yCoordinate(logY ? Math.log10(b) : b);
   ctx.font = '11px ui-monospace, monospace';
   ctx.lineWidth = 1;
   const grid = (a, b, c, d, zero) => {
@@ -284,9 +285,11 @@ export function draw(canvas, key, data, reference, options) {
   ctx.textAlign = 'right';
   const yTicks=logY ? Array.from({length:Math.floor((ymax-ymin)/Math.max(1,Math.ceil((ymax-ymin)/4)))+1},(_,i)=>ymin+i*Math.max(1,Math.ceil((ymax-ymin)/4))) : Array.from({length:5},(_,i)=>ymin+(ymax-ymin)*i/4);
   for (const b of yTicks) {
-    const value=logY ? 10**b : b;
-    grid(left, cy(value), right, cy(value), !logY && b === 0);
-    ctx.fillText(logY ? value.toExponential(1) : format(value), left - 9, cy(value) + 4);
+    // The log-grid tick is an exponent, possibly below -323. Never
+    // reconstruct its value: 10**-324 underflows to zero.
+    const position = yCoordinate(b);
+    grid(left, position, right, position, !logY && b === 0);
+    ctx.fillText(logY ? '1e' + b : format(b), left - 9, position + 4);
   }
   ctx.fillText(y, left - 9, 12);
   ctx.fillText(x, right, 12);
