@@ -146,3 +146,49 @@ Synthetic CLI regression tests (requires NumPy):
 ```sh
 python -m unittest discover -s tests/python -p test_validation_manifest.py
 ```
+
+### Optional alignment diagnostic (not a validation pass)
+
+Compare an explicitly chosen window from two benign, matching-rate CF32
+recordings. Delay, carrier offset, phase and gain are estimated jointly but
+only the corrections explicitly named in `--remove` are applied to the
+comparison. Without that option the corrected metric is exactly the raw EVM.
+
+```sh
+python -m fluxbench.validation recorded.cf32 reference.cf32 \
+  --sample-rate 1000000 --center-frequency 915000000 \
+  --start 0 --count 8192 --max-delay 15 --max-cfo 10000 \
+  --remove delay cfo phase gain
+```
+
+This separate `fluxbench.recording-alignment.v1` report always has
+`passed: null` and `hardware_validated: false`; an exit 0 means the
+diagnostic completed, not that a modem passed validation. It records
+the actual input-window hashes, raw and compensated EVM, each estimated
+correction and enabled/disabled removal, clipping before alignment, and the
+window interior used for comparison. Positive delay means recorded arrives
+later; phase is relative to sample zero of the selected window. Search is
+bounded to 1–64 samples, explicit CFO below Nyquist, and equal 1,024–32,768
+sample windows. A finite Kaiser-windowed sinc shifts the reference without
+circular edge wrap, excluding fixed guard samples. Repetitive signals,
+nonoverlapping energy, inconsistent or out-of-bound peaks are refused rather
+than given an alignment. Use a known, sufficiently broadband stimulus.
+The fit may absorb real differences; never substitute compensated EVM for
+the strict aligned-input validation manifest above. No calibration has been
+performed. The synthetic regression uses a Fourier-generated fractional
+shift and independently known oscillator error, not FluxBench's channel model.
+
+### SigMF metadata
+
+`fluxbench.studio.read_sigmf(path)` returns both decoded IQ and all original
+metadata; `write_iq(destination, samples, sigmf_metadata=metadata)` retains
+that metadata and the supported original sample datatype for an unchanged
+recording. Segment bounds and present SHA-512 digests are checked. Do not
+reuse source annotations for cropped, filtered, or otherwise altered IQ.
+`Recording.save(path)` writes nominal center frequency and configured gain
+using the [FluxBench optional extension](fluxbench.sigmf-ext.md).
+Only contiguous single-channel CF32/CI16 are supported, and binary reads
+consume 4,096 pairs at a time (the Python convenience API still materializes
+up to its existing sample limit). The browser I/Q explorer streams input
+blocks and can export the original selected SigMF pair unchanged, separately
+from its derived last-8,192-sample probe-history exports.

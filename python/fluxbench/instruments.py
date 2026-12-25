@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+from pathlib import Path
 import time
 
 from .studio import compare_capture, write_iq
@@ -21,8 +22,21 @@ class Recording:
     backend: str
 
     def save(self, path):
-        """Write a new file, preserving rate in a SigMF pair."""
-        write_iq(path, self.samples, sample_rate=self.rate)
+        """Write a new file; preserve configured receiver settings in SigMF."""
+        if Path(path).suffix.lower() == ".sigmf-data":
+            from .calibration import receiver_info
+            info = receiver_info(self)
+            metadata = {
+                "global": {"core:datatype":"cf32_le", "core:version":"1.2.0",
+                           "core:sample_rate":info["sampleRate"],
+                           "core:extensions":[{"name":"fluxbench","version":"1.0.0","optional":True}]},
+                "captures":[{"core:sample_start":0,"core:frequency":info["frequencyHz"],
+                             "fluxbench:rx_gain_db":info["gainDb"],"fluxbench:backend":info["backend"]}],
+                "annotations":[],
+            }
+            write_iq(path,self.samples,sigmf_metadata=metadata)
+        else:
+            write_iq(path, self.samples, sample_rate=self.rate)
 
     def evaluate(self, settings, **options):
         """Compare a synchronized, known frame with the simulation."""

@@ -153,15 +153,74 @@ def _decode(raw, sc16=False):
     return list(_checked(complex(i,q)/scale for i,q in struct.iter_unpack(code, raw)))
 
 
-def _sigmf(path):
-    g = _read_project(path.with_suffix(".sigmf-meta")).get("global")
-    if not isinstance(g,dict):
+def _sigmf_metadata(path):
+    info = _read_project(path.with_suffix(".sigmf-meta"), limit=4_000_000)
+    _validate_sigmf(info)
+    return info
+
+
+def _validate_sigmf(info, count=None):
+    if not isinstance(info, Mapping):
+        raise ValueError("Expected a SigMF metadata object")
+    g = info.get("global")
+    if not isinstance(g, dict):
         raise ValueError("Expected a global SigMF metadata object")
     rate = g.get("core:sample_rate")
-    if "core:sample_rate" in g and (isinstance(rate,bool) or not isinstance(rate,(int,float))
+    if "core:sample_rate" in g and (isinstance(rate, bool) or not isinstance(rate, (int,float))
                                    or not math.isfinite(rate) or rate <= 0):
         raise ValueError("Expected a positive SigMF sample rate")
+    if g.get("core:num_channels",1) != 1 or g.get("core:offset",0) or g.get("core:trailing_bytes",0):
+        raise ValueError("Only single-channel, contiguous SigMF is supported")
+    if g.get("core:datatype") not in ("cf32_le", "ci16_le"):
+        raise ValueError("Only cf32_le/ci16_le SigMF is supported")
+    for section in ("captures", "annotations"):
+        entries = info.get(section, [])
+        if not isinstance(entries, list):
+            raise ValueError(f"Expected SigMF {section} array")
+        for entry in entries:
+            if not isinstance(entry, dict) or entry.get("core:header_bytes",0):
+                raise ValueError("SigMF headers or invalid segment objects are unsupported")
+            start = entry.get("core:sample_start")
+            size = entry.get("core:sample_count",0)
+            if (type(start) is not int or start < 0 or type(size) is not int or size < 0
+                    or (count is not None and (start >= count or start+size > count))):
+                raise ValueError("SigMF segment coordinates exceed recording")
     return g
+
+
+def _sigmf(path):
+    return _sigmf_metadata(path)["global"]
+
+
+def _read_binary_pairs(path, sc16):
+    width, code, scale = (4,"<hh",32768) if sc16 else (8,"<ff",1)
+    result = []
+    digest = hashlib.sha512()
+    with path.open("rb") as stream:
+        while raw := stream.read(width*4096):
+            if len(raw)%width:
+                raise ValueError("Expected whole I/Q pairs")
+            if len(result)+len(raw)//width > _MAX_IQ:
+                raise ValueError(f"I/Q stream exceeds {_MAX_IQ} pairs")
+            digest.update(raw)
+            result.extend(_checked(complex(i,q)/scale for i,q in struct.iter_unpack(code,raw)))
+    return result, digest.hexdigest()
+
+
+def read_sigmf(path):
+    """Read IQ plus the original full metadata. Binary input is block bounded."""
+    path = Path(path)
+    if path.suffix.lower() != ".sigmf-data" or not path.is_file() or path.stat().st_size > 80_000_000:
+        raise ValueError("Expected a SigMF data file up to 80 MB")
+    info = _sigmf_metadata(path)
+    g = info["global"]
+    samples, digest = _read_binary_pairs(path, g["core:datatype"]=="ci16_le")
+    if not samples:
+        raise ValueError("Empty I/Q stream")
+    _validate_sigmf(info,len(samples))
+    if "core:sha512" in g and g["core:sha512"] != digest:
+        raise ValueError("SigMF data SHA-512 does not match metadata")
+    return samples, info
 
 
 def read_iq(path: str | os.PathLike[str]) -> list[complex]:
@@ -195,30 +254,51 @@ def read_iq(path: str | os.PathLike[str]) -> list[complex]:
                 raise ValueError("Empty CSV")
             return result
     if ext == ".sigmf-data":
-        g = _sigmf(path)
-        if g.get("core:num_channels",1) != 1 or g.get("core:offset",0) or g.get("core:trailing_bytes",0):
-            raise ValueError("Only single-channel, contiguous SigMF is supported")
-        ext = {"cf32_le":".cf32","ci16_le":".sc16"}.get(g.get("core:datatype"))
+        return read_sigmf(path)[0]
     if ext not in (".cf32",".sc16"):
         raise ValueError("Expected .sc16, .cf32, .npy, .csv or .sigmf-data (ci16_le/cf32_le)")
-    return _decode(path.read_bytes(), ext == ".sc16")
+    samples, _ = _read_binary_pairs(path,ext==".sc16")
+    if not samples:
+        raise ValueError("Empty I/Q stream")
+    return samples
 
 
-def write_iq(path: str | os.PathLike[str], samples: Iterable[complex], *, sample_rate: float | None = None):
-    """Create a capture. Integer formats reject clipping. Existing files are preserved."""
+def write_iq(path: str | os.PathLike[str], samples: Iterable[complex], *, sample_rate: float | None = None, sigmf_metadata: Mapping | None = None):
+    """Create a capture; optional full, unchanged SigMF metadata for roundtrips."""
     path = Path(path)
     ext = path.suffix.lower()
     meta = None
+    if sigmf_metadata is not None and ext != ".sigmf-data":
+        raise ValueError("SigMF metadata requires a .sigmf-data destination")
     if ext in (".cf32",".sigmf-data"):
-        raw = _cf32(samples)
+        raw = None
         if ext == ".sigmf-data":
-            if sample_rate is None or not math.isfinite(sample_rate) or sample_rate <= 0:
-                raise ValueError("SigMF requires a positive sample_rate")
             meta = path.with_suffix(".sigmf-meta")
             if meta.exists():
                 raise FileExistsError(meta)
-            info = {"global":{"core:datatype":"cf32_le","core:version":"1.0.0","core:sample_rate":sample_rate},
-                    "captures":[{"core:sample_start":0}], "annotations":[]}
+            if sigmf_metadata is None:
+                if sample_rate is None or not math.isfinite(sample_rate) or sample_rate <= 0:
+                    raise ValueError("SigMF requires a positive sample_rate")
+                info = {"global":{"core:datatype":"cf32_le","core:version":"1.0.0","core:sample_rate":sample_rate},
+                        "captures":[{"core:sample_start":0}], "annotations":[]}
+            else:
+                # Reject non-JSON, ambiguous sample rate or external layout;
+                # preserve all namespaces, captures and annotations.
+                info = json.loads(json.dumps(sigmf_metadata, allow_nan=False))
+                g = _validate_sigmf(info)
+                if sample_rate is not None and sample_rate != g.get("core:sample_rate"):
+                    raise ValueError("SigMF sample rate mismatch")
+                if g.get("core:dataset") not in (None, path.name):
+                    raise ValueError("SigMF dataset name differs from destination")
+                if g["core:datatype"] == "ci16_le":
+                    raw = b"".join(struct.pack("<hh", a,b) for a,b in _pairs(samples))
+            if raw is None:
+                raw = _cf32(samples)
+            g = _validate_sigmf(info, len(raw)//(4 if info["global"]["core:datatype"]=="ci16_le" else 8))
+            if "core:sha512" in g and hashlib.sha512(raw).hexdigest() != g["core:sha512"]:
+                raise ValueError("SigMF metadata digest would no longer describe these samples")
+        else:
+            raw = _cf32(samples)
     elif ext == ".sc16":
         data = bytearray()
         for a,b in _pairs(samples):

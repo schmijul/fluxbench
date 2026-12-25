@@ -225,3 +225,21 @@ test('full OFDM frame through actual Lab filter, linear amp and RX with FIR dela
   assert.ok(result.metrics.rxDbfs < inside.metrics.rxDbfs);
   assert.notEqual(result.metrics.txDbfs, result.metrics.rxDbfs);
 });
+
+test('original SigMF pair keeps every metadata field and original bytes', async () => {
+  const x = tone(16385, 1000);
+  const info = {
+    global: {'core:datatype':'cf32_le','core:sample_rate':rate,'core:version':'1.2.0','extra:device':'fixture'},
+    captures: [{'core:sample_start':0,'core:frequency':915e6,'extra:gain':12}],
+    annotations: [{'core:sample_start':10,'core:sample_count':40,'extra:note':'test'}],
+  };
+  const meta = new File([JSON.stringify(info,null,4)],'fixture.sigmf-meta');
+  const data = new File([encodeCapture(x,'sigmf-data')],'fixture.sigmf-data');
+  const source = await openCapture([data,meta]);
+  assert.deepEqual(source.sigmfMetadata,info);
+  assert.equal(source.originalSigmf.data,data);
+  assert.equal(source.originalSigmf.meta,meta);
+  const read = await readCapture([data,meta]);
+  assert.deepEqual(read.sigmfMetadata,info);
+  assert.deepEqual(read.samples,x);
+});
