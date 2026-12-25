@@ -2,6 +2,7 @@
 import io
 from pathlib import Path
 import struct
+import sys
 import unittest
 
 try:
@@ -58,6 +59,7 @@ class WorldPipeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"fresh"):
             tx.send([0]);world_pipe.serve(w,tx,rx,io.BytesIO(request(3)),io.BytesIO())
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Native pipe fixture verified on Linux only; not checked elsewhere")
     def test_compiled_modem_one_million_pairs_repeatable(self):
         import hashlib
         import os
@@ -106,6 +108,8 @@ class WorldPipeTests(unittest.TestCase):
                 binary=root/"fixture"
                 subprocess.run([compiler,"-std=c++17","-O2","-Wall","-Wextra","-Werror",
                                 str(native/"modem_fixture.cpp"),"-o",str(binary)],check=True,capture_output=True,timeout=60)
+            subprocess.run([str(binary),"--check-flush"],check=True,capture_output=True,timeout=5,
+                           env={"PATH":os.defpath,"LC_ALL":"C"},cwd=root)
             hashes=[]
             for _ in range(2):
                 world,tx,rx=self.make_world()

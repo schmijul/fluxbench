@@ -22,7 +22,7 @@ public:
     WorldClient(std::istream& from_world, std::ostream& to_world)
         : input_(from_world), output_(to_world) {
         request(0,0);
-        output_.flush();
+        flush();
         auto r = reply();
         if (r.status != 0 || !r.count || r.count > 262144 || r.tick != 0)
             throw std::runtime_error("Invalid RF World pipe greeting");
@@ -44,7 +44,7 @@ public:
         }
         request(1, static_cast<std::uint32_t>(samples.size()));
         for (auto v : samples) { write_float(v.real()); write_float(v.imag()); }
-        output_.flush();
+        flush();
         auto r = reply();
         if (r.tick != tick_ || (r.status == 0 ? r.count != samples.size() : r.count != 0))
             throw std::runtime_error("Unexpected RF World TX acknowledgement");
@@ -56,7 +56,7 @@ public:
         if (closed_ || !count || count > max_frame)
             throw std::invalid_argument("Invalid RF World RX request");
         request(2,count);
-        output_.flush();
+        flush();
         auto r = reply();
         if (r.count > count || (r.status == 0 ? r.count == 0 : r.count != 0)
             || r.tick < tick_ || r.tick-tick_ != r.count)
@@ -77,7 +77,7 @@ public:
     bool stop() {
         if (closed_) return true;
         request(3,0);
-        output_.flush();
+        flush();
         auto r=reply();
         if (r.count || r.tick != tick_)
             throw std::runtime_error("Invalid RF World stop acknowledgement");
@@ -111,6 +111,10 @@ private:
             value|=static_cast<std::uint64_t>(static_cast<unsigned char>(c))<<(8*i);
         }
         return value;
+    }
+    void flush() {
+        output_.flush();
+        if (!output_) throw std::runtime_error("RF World pipe flush failed");
     }
     void request(std::uint32_t op,std::uint32_t count) {
         output_.write("FBW1",4);

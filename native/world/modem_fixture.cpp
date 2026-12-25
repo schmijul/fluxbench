@@ -2,11 +2,28 @@
 #include "client.hpp"
 #include <algorithm>
 #include <iostream>
+#include <sstream>
+#include <string_view>
 
 static fluxbench::WorldClient::IQ sample(std::uint32_t i) {
     return {float(int(i%1024)-512)/1024.f,float(int((3*i)%2048)-1024)/2048.f};
 }
-int main() {
+int main(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--check-flush") {
+        struct BrokenFlush : std::stringbuf {
+            int sync() override { return -1; }
+        } buffer;
+        std::ostream output(&buffer);
+        std::istringstream input;
+        try {
+            fluxbench::WorldClient client(input, output);
+        } catch (const std::runtime_error& error) {
+            // Must detect failed flush before attempting a blocking response read.
+            return std::string_view(error.what()).find("flush failed") != std::string_view::npos
+                && input.good() ? 0 : 1;
+        }
+        return 1;
+    }
     try {
         std::ios::sync_with_stdio(false);
         std::cin.tie(nullptr);

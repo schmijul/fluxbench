@@ -80,7 +80,10 @@ start of each block.
 
 A trusted C++17 modem can use a synchronous, binary stdio connection to the
 actual RF World scheduler without compiling source through the old UHD
-source runner. No network listener, discovery, real radio, or process
+source runner. The native fixture has been verified on Linux with G++ only;
+CMake execution, Windows and macOS have not been checked here. Windows callers
+would need explicitly binary-mode standard streams to prevent text translation;
+that setup is not tested or claimed supported. No network listener, discovery, real radio, or process
 execution is built into the bridge. The caller opens the two pipes, starts
 their own trusted executable, and owns its timeouts. Do not feed untrusted
 executables or arbitrary code into this example.
@@ -152,7 +155,8 @@ clock negotiation, full-duplex devices, timestamp scheduling, external IPC
 listener, UHD compatibility, or SoapySDR driver is implied. Invalid frames,
 nonfinite samples, or early disconnect are errors; a successful session
 requires an acknowledged STOP with all accepted samples drained. The
-application must enforce an external timeout if the peer stalls.
+application must enforce an external timeout if the peer stalls. The client
+checks stream flush success before waiting for a response.
 
 The repository regression compiles the fixed benign C++ fixture and runs
 two independent 1,000,000-pair transfers through RF World at simulated
