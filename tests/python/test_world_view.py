@@ -65,6 +65,14 @@ class WorldViewTests(unittest.TestCase):
         self.assertEqual(data["traces"][0]["q"], [4.0, -1.5])
         self.assertEqual(data["traces"][0]["offset"], 0)
 
+    def test_timeline_label_preserves_case_sensitive_units(self):
+        with tempfile.TemporaryDirectory() as root:
+            html = render({"seed": 0, "time": 0.00005, "radios": [], "links": [], "traces": []}, Path(root) / "units.html").read_text()
+        # A CSS text transform on label also transforms its child #windowTime.
+        for selectors, style in re.findall(r'([^{}]+)\{([^{}]*)\}', html.split('</style>', 1)[0]):
+            if 'label' in [item.strip() for item in selectors.split(',')]:
+                self.assertNotRegex(style, r'text-transform\s*:\s*uppercase')
+
     def test_large_capture_keeps_a_contiguous_tail(self):
         iq = np.arange(17000)
         snapshot = {

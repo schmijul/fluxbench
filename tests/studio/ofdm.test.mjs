@@ -244,3 +244,25 @@ test('Delay-domain LMMSE recovers in-prior channels and reduces training noise',
   const narrow = simulate({ channel: 'ideal', fft: 64, guard: 0.4, estimator: 'lmmse' });
   assert.equal(narrow.metrics.errors, 0);
 });
+
+test('Known flat channel coherent BPSK at 10 dB Es/N0 matches Rayleigh theory using independent frames', () => {
+  const count = 2500;
+  let mean = 0, squares = 0;
+  for (let k = 1; k <= count; k++) {
+    // Multiplicative permutation prevents consecutive inputs to xorshift
+    // from exposing correlated first RNG outputs across frames.
+    const seed = Math.imul(k, 0x9e3779b9) >>> 0;
+    const { metrics } = simulate({ fft: 64, cp: 0, modulation: 2, symbols: 4, channel: 'rayleigh',
+      seed, snr: 10, doppler: 0, estimator: 'coherent', correctCfo: false });
+    mean += metrics.ber;
+    squares += metrics.ber ** 2;
+  }
+  mean /= count;
+  // Within a frame the fading gain is shared across bits; treat frames as
+  // independent clusters, not each bit as an independent fade.
+  const se = Math.sqrt((squares - count * mean ** 2) / (count * (count - 1)));
+  const expected = 0.5 * (1 - Math.sqrt(10 / 11));
+  console.log({ mean, expected, ci95: [mean - 1.96 * se, mean + 1.96 * se], independentFrames: count });
+  assert.ok(expected >= mean - 1.96 * se && expected <= mean + 1.96 * se);
+  assert.throws(() => simulate({ channel: 'rayleigh', estimator: 'coherent', doppler: 1 }), /static/);
+});

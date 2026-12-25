@@ -83,7 +83,7 @@ header { border-bottom: 1px solid var(--line); background: #101824; }
 h1, h2, p { margin: 0; }
 h1 { font-size: clamp(20px, 3vw, 26px); letter-spacing: -.035em; }
 h2 { font-size: 15px; font-weight: 650; }
-.kicker, label, .metric-label, .tag { color: var(--muted); font: 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; }
+.kicker, label, .metric-label, .tag { color: var(--muted); font: 11px var(--mono); letter-spacing: .06em; }
 .status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--muted); font: 12px var(--mono); }
 .status span { padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; }
 .status span:first-child { color: var(--mint); }

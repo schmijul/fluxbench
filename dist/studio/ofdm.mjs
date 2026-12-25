@@ -82,7 +82,7 @@ export const choices = {
   code: ['none', 'conv', 'ldpc', 'polar'],
   channel: ['ideal', 'awgn', 'multipath', 'rayleigh', 'rician'],
   equalizer: ['zf', 'mmse', 'none'],
-  estimator: ['preamble', 'pilots', 'lmmse', 'none'],
+  estimator: ['preamble', 'pilots', 'lmmse', 'none', 'coherent'],
   modulation: [2, 4, 16, 64, 256, 1024],
   fft: [64, 128, 256, 512, 1024, 2048, 4096],
   correctCfo: [true, false],
@@ -527,9 +527,9 @@ function pilotPhase(plan, frame, n, re, im, h, g) {
   return Math.atan2(y, x);
 }
 
-function decode(c, plan, frame, rx, table) {
+function decode(c, plan, frame, rx, table, knownChannel = null) {
   const { fft: n, cp, symbols, modulation: m } = c;
-  const { timing, cfo, sync, step } = synchronize(c, frame, rx);
+  const { timing, cfo, sync, step } = knownChannel ? { timing: 0, cfo: 0, sync: null, step: 0 } : synchronize(c, frame, rx);
   const bitsPerSymbol = Math.log2(m);
   const txBits = frame.txBits,
     rxBits = new Uint8Array(txBits.length);
@@ -567,8 +567,8 @@ function decode(c, plan, frame, rx, table) {
     if (s === -1) {
       for (const k of plan.active) {
         const b = (k + n) % n;
-        h[b] = re[b] / frame.long[b];
-        g[b] = im[b] / frame.long[b];
+        h[b] = knownChannel ? knownChannel[0] : re[b] / frame.long[b];
+        g[b] = knownChannel ? knownChannel[1] : im[b] / frame.long[b];
       }
       if (c.estimator === 'lmmse') estimate(plan.active, cp, noiseRatio, h, g);
       continue;
@@ -722,8 +722,19 @@ export function simulate(config = {}, rxCapture = null, transfer = null, path = 
     if (!(frame.shaped instanceof Float32Array) || frame.shaped.length !== frame.tx.length)
       throw Error('Expected an aligned frame from the Lab.');
   }
+  let knownChannel = null;
+  if (c.estimator === 'coherent') {
+    // A theory reference receiver, not an estimator for real recordings.
+    if (rxCapture !== null || transfer !== null || path !== null ||
+        !['ideal', 'awgn', 'rayleigh', 'rician'].includes(c.channel) ||
+        c.equalizer !== 'zf' ||
+        ['doppler', 'timing', 'cfo', 'sfo', 'jitter', 'phaseNoise', 'iqGain', 'iqPhase', 'dc',
+         'dacBits', 'adcBits', 'backoff', 'clip', 'window'].some(key => c[key]))
+      throw Error('Coherent theory receiver requires a static flat simulated channel, known timing, zero front-end impairments and ZF.');
+    knownChannel = ['rayleigh', 'rician'].includes(c.channel) ? fading(c)().slice() : [1, 0];
+  }
   const rx = rxCapture ?? propagate(c, frame);
-  const result = decode(c, plan, frame, rx, table);
+  const result = decode(c, plan, frame, rx, table, knownChannel);
   const txPower = powerAnalysis(frame.tx),
     rxPower = powerAnalysis(rx);
   Object.assign(result.metrics, {

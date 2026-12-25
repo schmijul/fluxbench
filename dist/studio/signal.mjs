@@ -56,6 +56,7 @@ const labels = {
   awgn: 'AWGN',
   ideal: 'Ideal',
   multipath: 'Multipath',
+  coherent: 'Coherent theory (known channel)',
   rayleigh: 'Rayleigh',
   rician: 'Rician',
   zf: 'ZF',
@@ -115,7 +116,7 @@ const stages = [
     name: 'Channel',
     fields: ['channel', 'snr', 'cfo', 'timing'],
     advanced: ['delay', 'echo', 'doppler', 'kFactor'],
-    info: 'SNR is Es/N₀ per active carrier. The ideal model turns off channel noise. Offsets and front-end settings stay active.',
+    info: 'SNR is Es/N₀ per active carrier, before unit-mean-power fading. Noise does not track the instantaneous fade. The ideal model turns off channel noise. Offsets and front-end settings stay active.',
     flow: 'Propagation → Timing & carrier offset → Noise',
     summary: (c) => display('channel', c.channel),
     icon: 'M2 12c6-18 14 18 20 0M2 12c6 18 14-18 20 0',
@@ -124,7 +125,7 @@ const stages = [
     name: 'Receiver',
     fields: ['correctCfo', 'estimator', 'equalizer', 'decoding'],
     advanced: [],
-    info: 'The frequency estimate is unambiguous within ±1 subcarrier. LMMSE assumes a uniform delay profile over up to 8 taps. One OFDM payload symbol counts as a packet.',
+    info: 'The frequency estimate is unambiguous within ±1 subcarrier. LMMSE assumes a uniform delay profile over up to 8 taps. One OFDM payload symbol counts as a packet. Coherent theory uses the known static flat channel and known timing; it is not a receiver for recordings or impaired channels.',
     flow: 'Timing & CFO → Remove CP → FFT → Channel estimate → Equalize → Slice',
     summary: (c) => (c.equalizer === 'none' ? 'No EQ' : display('equalizer', c.equalizer) + ' EQ'),
     icon: 'M4 20V4m0 16h16M8 16v-4m5 4V6m5 10V9',
@@ -460,6 +461,7 @@ export function mount(root, api) {
       ...(m.errors === 0
         ? ['95% upper BER bound under independent errors ' + zeroErrorBound(m.bits).toExponential(2)]
         : []),
+      ...(c.estimator === 'coherent' ? ['Known simulated channel and timing · theory reference only'] : []),
       'timing ' + m.timing + ' samples',
       'sync score ' + num(m.sync),
       'bin spacing ' + num(c.sampleRate / c.fft / 1e3) + ' kHz',
@@ -609,18 +611,18 @@ export function mount(root, api) {
           ' dB · ' +
           num(first.evm) +
           '% EVM · ' +
-          num(first.ber) +
-          ' BER over ' +
+          num(first.berUpper95) +
+          ' BER upper 95% bound (independent bits) over ' +
           first.bits +
           ' bits. Single frame only.'
         : 'No tested point meets the targets.';
       $('.sg-data').hidden = false;
       $('.sg-data').onclick = () =>
         api.download(
-          'backoff.csv',
+          'backoff.v2.csv',
           [
-            'backoff_dB,evm_pct,ber,errors,bits,within_limits',
-            ...rows.map((r) => [r.backoff, r.evm, r.ber, r.errors, r.bits, r.ok].join(',')),
+            'backoff_dB,evm_pct,observed_ber,ber_upper95,errors,bits,within_limits',
+            ...rows.map((r) => [r.backoff, r.evm, r.ber, r.berUpper95, r.errors, r.bits, r.ok].join(',')),
           ].join('\n'),
           'text/csv',
         );

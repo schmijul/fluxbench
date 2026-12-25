@@ -154,7 +154,8 @@ export function draw(canvas, key, data, reference, options) {
   canvas.height = Math.round(h * ratio);
   const ctx = canvas.getContext('2d');
   ctx.scale(ratio, ratio);
-  const left = 48,
+  ctx.font = '11px ui-monospace, monospace';
+  const left = key === 'constellation' ? Math.ceil(ctx.measureText('-1.23e+123').width) + 10 : 48,
     top = 24,
     right = w - 19,
     bottom = h - 28;
