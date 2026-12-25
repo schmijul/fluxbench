@@ -1,6 +1,7 @@
 """Regression coverage for the standalone RF snapshot export."""
 
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -109,6 +110,8 @@ class WorldViewTests(unittest.TestCase):
         try:
             self._check_live_frames(world, tx, rx, HTTPConnection, urlsplit)
         except PermissionError as exc:
+            if os.getenv("CI"):
+                raise
             self.skipTest(f"Loopback sockets disabled: {exc}")
 
     def _check_live_frames(self, world, tx, rx, HTTPConnection, urlsplit):

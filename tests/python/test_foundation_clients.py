@@ -5,15 +5,16 @@ import shutil
 import struct
 import subprocess
 import tempfile
+import sys
 import threading
 import unittest
 
 import numpy as np
 
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "python"))
 from fluxbench import World, channels, world_pipe
 from fluxbench.modem_verification import exit_code, verify_modem_suite
-
-ROOT = Path(__file__).resolve().parents[2]
 
 
 class QuadratureEchoClientTests(unittest.TestCase):

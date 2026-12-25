@@ -3,7 +3,7 @@ name: Fluxbench CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, feature/foundation]
 
 permissions:
   contents: read
@@ -34,61 +34,72 @@ jobs:
           cd "$RUNNER_TEMP"
           "$RUNNER_TEMP/fluxbench-world/bin/python" -c 'import numpy as np; from fluxbench import World; w = World(seed=1); tx = w.add_radio("ideal"); rx = w.add_radio("ideal"); w.connect(tx, rx); tx.send(np.ones(4)); np.testing.assert_array_equal(rx.receive(4), np.ones(4))'
           "$RUNNER_TEMP/fluxbench-world/bin/python" "$GITHUB_WORKSPACE/examples/python/rf_world.py"
-          "$RUNNER_TEMP/fluxbench-world/bin/fluxbench" verify "$GITHUB_WORKSPACE/examples/verification/bpsk-modem-suite.json" --out "$RUNNER_TEMP/modem-evidence"
+      - uses: ./.github/actions/verify-modem
+        with:
+          python: ${{ runner.temp }}/fluxbench-world/bin/python
+          suite: examples/verification/bpsk-modem-suite.json
+          output: ${{ runner.temp }}/modem-evidence
 
   verilator:
     name: Verilator and Node tests
+    env:
+      FLUXBENCH_NGSPICE: /usr/bin/ngspice
+      FLUXBENCH_RUN_SIL_INTEGRATION: '1'
+      FLUXBENCH_TEST_NATIVE: '1'
     runs-on: ubuntu-24.04
-    container: debian:13.6-slim@sha256:d7e12182ce18b85b93007c1dedf31f2d29e01ccf3182cc4017c709b6259bc132
     timeout-minutes: 12
     steps:
-      - name: Install build tools and the pinned simulator
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends bubblewrap util-linux ca-certificates git make g++ python3 python3-numpy verilator=5.032-1+b2
-          verilator --version
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - name: Require the simulator before running the suite
+      - name: Install and require native isolation and Verilator
+        run: bash scripts/ci-native.sh
+      - uses: arduino/setup-arduino-cli@b3cda96fddef6af6c56b4c5efb5c47e2357935db # v2.1.0
+        with:
+          version: 1.3.1
+      - name: Install the pinned AVR core and emulator
         run: |
-          node --input-type=module -e 'import { fpgaStatus } from "./native/fpga/simulate.mjs"; const status = await fpgaStatus(); if (!status.available || status.toolVersion !== "5.032") { console.error(status); process.exitCode = 1; }'
-          node --test
+          arduino-cli core update-index
+          arduino-cli core install arduino:avr@1.8.6
+          arduino-cli version
+          arduino-cli core list
+          npm ci --ignore-scripts --prefix native/sil
+      - name: Install RF test tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/fluxbench-tests"
+          "$RUNNER_TEMP/fluxbench-tests/bin/python" -m pip install numpy onnx onnxruntime cocotb==2.0.1
+          echo "$RUNNER_TEMP/fluxbench-tests/bin" >> "$GITHUB_PATH"
+      - name: Run the complete Node suite including firmware
+        run: node --test
+      - name: Exercise CMake, SigMF and ready/valid against independent inputs
+        run: PYTHONPATH=python python3 tests/pilot/acceptance.py -v
       - name: Run the bundled portable FIR project
         run: node cli/fluxbench.mjs run dist/examples/fir.fluxbench.json --backend fpga
       - name: Test Python API including the real native FIR
-        run: FLUXBENCH_TEST_NATIVE=1 python3 -m unittest discover -s tests/python -v
+        run: python3 -m unittest discover -s tests/python -v
       - name: Test UHD CLI contracts without the optional native runtime
         run: env -u FLUXBENCH_UHD_RUNTIME python3 -m unittest discover -s tests/usrp -v
 
   browser:
     name: Browser virtual bench and smoke (${{ matrix.browser }})
     runs-on: ubuntu-24.04
-    container: debian:13.6-slim@sha256:d7e12182ce18b85b93007c1dedf31f2d29e01ccf3182cc4017c709b6259bc132
     timeout-minutes: 15
-    # Debian container commands run as root; /github/home belongs to uid 1001.
-    # Use the same writable HOME for browser installation and execution.
-    env:
-      HOME: /root
     strategy:
       fail-fast: false
       matrix:
         browser: [chromium, firefox]
     steps:
-      - name: Install build tools and the pinned simulator
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends bubblewrap util-linux ca-certificates git make g++ python3 python3-venv verilator=5.032-1+b2
-          verilator --version
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ env.NODE_VERSION }}
+      - name: Install and require native isolation and Verilator
+        run: bash scripts/ci-native.sh
       - name: Install pinned browser test tooling
         run: |
           python3 -m venv "$RUNNER_TEMP/fluxbench-browser"
@@ -161,19 +172,16 @@ jobs:
   firmware-sil:
     name: Firmware SIL and electronics preflight
     runs-on: ubuntu-24.04
-    container: debian:13.6-slim@sha256:d7e12182ce18b85b93007c1dedf31f2d29e01ccf3182cc4017c709b6259bc132
     timeout-minutes: 12
     steps:
-      - name: Install build tools and the pinned simulator
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends bubblewrap util-linux ca-certificates git make g++ python3 python3-venv verilator=5.032-1+b2
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ env.NODE_VERSION }}
+      - name: Install and require native isolation and Verilator
+        run: bash scripts/ci-native.sh
       - uses: arduino/setup-arduino-cli@b3cda96fddef6af6c56b4c5efb5c47e2357935db # v2.1.0
         with:
           version: 1.3.1

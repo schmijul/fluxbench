@@ -22,7 +22,7 @@ test('local server serves the workbench, enforces origin and serializes simulato
       },
     });
   } catch (error) {
-    if (['EACCES', 'EPERM'].includes(error.code)) return t.skip('Loopback sockets unavailable.');
+    if (!process.env.CI && ['EACCES', 'EPERM'].includes(error.code)) return t.skip('Loopback sockets unavailable.');
     throw error;
   }
   t.after(() => server.close());

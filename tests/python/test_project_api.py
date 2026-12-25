@@ -49,7 +49,7 @@ class ProjectApiTest(unittest.TestCase):
             self.assertEqual(result["status"], "error")
             self.assertEqual(len(result["report"]["cases"]), 1)
 
-    @unittest.skipUnless(os.environ.get("FLUXBENCH_TEST_NATIVE") == "1", "requires Verilator, GNU Make and C++")
+    @unittest.skipUnless(os.getenv("CI") or os.environ.get("FLUXBENCH_TEST_NATIVE") == "1", "requires Verilator, GNU Make and C++")
     def test_real_native_fir_project(self):
         with tempfile.TemporaryDirectory() as temp:
             result = run_project("dist/examples/fir.fluxbench.json", output_dir=Path(temp) / "out")
