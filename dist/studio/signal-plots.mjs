@@ -1,3 +1,4 @@
+import { sweepRows } from './ber-theory.mjs';
 export const titles = {
   constellation: 'Constellation',
   spectrum: 'Spectrum',
@@ -26,7 +27,7 @@ const indexed = (label, values, start = 0, step = 1) =>
 export function traces(
   key,
   data,
-  { offset = 0, length = 128, source = 'rx', fftSize = 0, mode = 'avg', span = 1 } = {},
+  { offset = 0, length = 128, source = 'rx', fftSize = 0, mode = 'avg', span = 1, berUnit = 'esn0' } = {},
 ) {
   const { config: c } = data;
   switch (key) {
@@ -97,17 +98,19 @@ export function traces(
     case 'response':
       return { x: 'Bin', y: 'dB', lines: [indexed('Estimate', data.response, -data.response.length / 2)] };
 
-    case 'sweep':
+    case 'sweep': {
+      const rows = sweepRows(data, berUnit);
+      const points = key => rows.map(row=>[row.displayDb,row[key]]);
       return {
-        x: 'SNR (dB)',
-        y: 'BER',
+        x: berUnit==='ebn0' ? 'Eb/N0 (dB)' : 'Es/N0 (dB)',
+        y: 'BER', logY: true,
         lines: [
-          series(
-            'BER',
-            data.sweep.map(({ snr, ber }) => [snr, ber]),
-          ),
+          series('Observed',points('positive')),
+          { ...series('0 errors limit',points('upper').filter(pair=>pair[1]!==null)), markerOnly:true },
+          ...(rows.some(row=>row.theory!==null) ? [series('AWGN theory',points('theory'))] : []),
         ],
       };
+    }
   }
 }
 
@@ -132,9 +135,10 @@ export function asCsv(key, data, options) {
     return rows.join('\n');
   }
   if (key === 'sweep')
-    return (
-      'snrDb,ber,ser,evmPercent\n' + data.sweep.map((r) => [r.snr, r.ber, r.ser, r.evm].join(',')).join('\n')
-    );
+    return [
+      'esN0Db,ebN0Db,observedBer,errors,bits,zeroErrorUpper95,theoryBer,estimatedAwgnPenaltyDb,ser,evmPercent',
+      ...sweepRows(data,options?.berUnit).map(r=>[r.snr,r.ebN0Db,r.ber,r.errors,r.bits,r.upper,r.theory,r.loss,r.ser,r.evm].join(',')),
+    ].join('\n');
   const { x, y, lines } = traces(key, data, options);
   return [
     `series,${x},${y}`,
@@ -146,7 +150,7 @@ export function asCsv(key, data, options) {
 export function draw(canvas, key, data, reference, options) {
   const styles = getComputedStyle(canvas),
     css = (key) => styles.getPropertyValue('--' + key);
-  const colors = [css('accent'), css('good'), '#d58730'];
+  const colors = [css('accent'), css('good'), '#d58730', '#777'];
   const ratio = Math.min(3, window.devicePixelRatio || 1);
   const { width: w, height: h } = canvas.getBoundingClientRect();
   if (!w || !h) return;
@@ -155,8 +159,8 @@ export function draw(canvas, key, data, reference, options) {
   const ctx = canvas.getContext('2d');
   ctx.scale(ratio, ratio);
   ctx.font = '11px ui-monospace, monospace';
-  const left = key === 'constellation' ? Math.ceil(ctx.measureText('-1.23e+123').width) + 10 : 48,
-    top = 24,
+  const left = key === 'constellation' || key==='sweep' ? Math.ceil(ctx.measureText('-1.23e+123').width) + 10 : 48,
+    top = key==='sweep' ? 54 : 24,
     right = w - 19,
     bottom = h - 28;
   ctx.font = '11px ui-monospace, monospace';
@@ -216,21 +220,25 @@ export function draw(canvas, key, data, reference, options) {
       return 'S' + (i + 1) + ' · ' + bin + ' · P ' + format(resources[i * fft + k]) + ' · ' + description;
     };
   }
-  const { x, y, lines, dots } = traces(key, data, options);
+  const { x, y, lines, dots, logY } = traces(key, data, options);
   if (reference && (key !== 'sweep' || reference.sweep)) {
-    lines.push({ ...traces(key, reference, options).lines[0], label: 'Pinned' });
+    if(logY) {
+      const [observed,upper] = traces(key,reference,options).lines;
+      lines.push({...observed,label:'Pinned'});
+      if(upper.points.length) lines.push({...upper,label:'Pinned 0 errors'});
+    } else lines.push({ ...traces(key, reference, options).lines[0], label: 'Pinned' });
   }
   let xmin = Infinity,
     xmax = -Infinity,
     ymin = Infinity,
     ymax = -Infinity;
   for (const { points } of lines)
-    for (const [a, b] of points) {
-      if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
-      xmin = Math.min(a, xmin);
-      xmax = Math.max(a, xmax);
-      ymin = Math.min(b, ymin);
-      ymax = Math.max(b, ymax);
+    for (const [a,b] of points) {
+      if (!Number.isFinite(a) || !Number.isFinite(b) || (logY && b<=0)) continue;
+      xmin=Math.min(xmin,a);
+      xmax=Math.max(xmax,a);
+      ymin=Math.min(ymin,logY?Math.log10(b):b);
+      ymax=Math.max(ymax,logY?Math.log10(b):b);
     }
   if (!Number.isFinite(xmin)) return;
   if (key === 'spectrum') xmax = -xmin;
@@ -238,7 +246,10 @@ export function draw(canvas, key, data, reference, options) {
     xmin -= 1;
     xmax += 1;
   }
-  if (dots) {
+  if (logY) {
+    ymin=Math.floor(ymin); ymax=Math.min(0,Math.ceil(ymax));
+    if(ymin===ymax) ymin-=1;
+  } else if (dots) {
     const m = Math.max(1.2, ...[xmin, xmax, ymin, ymax].map(Math.abs)) * 1.07;
     const aspect = (right - left) / (bottom - top);
     xmax = m * Math.max(1, aspect);
@@ -252,7 +263,7 @@ export function draw(canvas, key, data, reference, options) {
     ymax += pad;
   }
   const cx = (a) => left + ((a - xmin) * (right - left)) / (xmax - xmin);
-  const cy = (b) => bottom - ((b - ymin) * (bottom - top)) / (ymax - ymin);
+  const cy = (b) => bottom - (((logY ? Math.log10(b) : b) - ymin) * (bottom - top)) / (ymax - ymin);
   ctx.font = '11px ui-monospace, monospace';
   ctx.lineWidth = 1;
   const grid = (a, b, c, d, zero) => {
@@ -271,38 +282,43 @@ export function draw(canvas, key, data, reference, options) {
     ctx.fillText(format(a), cx(a), bottom + 18);
   }
   ctx.textAlign = 'right';
-  for (let i = 0; i <= 4; i++) {
-    const b = ymin + ((ymax - ymin) * i) / 4;
-    grid(left, cy(b), right, cy(b), b === 0);
-    ctx.fillText(format(b), left - 9, cy(b) + 4);
+  const yTicks=logY ? Array.from({length:Math.floor((ymax-ymin)/Math.max(1,Math.ceil((ymax-ymin)/4)))+1},(_,i)=>ymin+i*Math.max(1,Math.ceil((ymax-ymin)/4))) : Array.from({length:5},(_,i)=>ymin+(ymax-ymin)*i/4);
+  for (const b of yTicks) {
+    const value=logY ? 10**b : b;
+    grid(left, cy(value), right, cy(value), !logY && b === 0);
+    ctx.fillText(logY ? value.toExponential(1) : format(value), left - 9, cy(value) + 4);
   }
   ctx.fillText(y, left - 9, 12);
   ctx.fillText(x, right, 12);
-  let legend = left;
+  let legend = logY ? 5 : left, legendY=logY ? 25 : 11;
   ctx.save();
-  lines.forEach(({ label, points }, k) => {
-    const color = label === 'Pinned' ? colors[2] : colors[k];
+  lines.forEach(({ label, points, markerOnly }, k) => {
+    const color = label.startsWith('Pinned') ? colors[3] : colors[k%3];
     ctx.fillStyle = color;
     ctx.strokeStyle = color;
     ctx.textAlign = 'left';
-    ctx.fillRect(legend, 6, 9, 3);
-    ctx.fillText(label, legend + 13, 11);
+    if(logY && legend+ctx.measureText(label).width+26>right && legend>5){legend=5;legendY+=12;}
+    ctx.fillRect(legend, legendY-5, 9, 3);
+    ctx.fillText(label, legend + 13, legendY);
     legend += ctx.measureText(label).width + 26;
     ctx.save();
     ctx.beginPath();
     ctx.rect(left - 2, top - 2, right - left + 4, bottom - top + 4);
     ctx.clip();
     ctx.beginPath();
-    if (label === 'Pinned') ctx.setLineDash([4, 3]);
+    if (label.startsWith('Pinned')) ctx.setLineDash([4, 3]);
     ctx.lineWidth = k === 0 ? 1.6 : 1;
     ctx.globalAlpha = dots ? (k === 0 ? 0.58 : 0.85) : k === 0 ? 1 : 0.74;
+    let started=false;
     for (const [a, b] of points) {
-      if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
+      if (!Number.isFinite(a) || !Number.isFinite(b) || (logY && b<=0)) {started=false;continue;}
       const u = cx(a),
         v = cy(b);
+      if(markerOnly){ctx.strokeRect(u-3,v-3,6,6);continue;}
       if (dots || points.length === 1) ctx.fillRect(u - 1.25, v - 1.25, 2.5, 2.5);
       else {
-        ctx.lineTo(u, v);
+        if(started) ctx.lineTo(u,v); else ctx.moveTo(u,v);
+        started=true;
         if (key === 'sweep') ctx.fillRect(u - 2, v - 2, 4, 4);
       }
     }
@@ -317,6 +333,12 @@ export function draw(canvas, key, data, reference, options) {
       return Math.abs(cx(a) - offsetX) + (dots ? Math.abs(cy(b) - offsetY) : 0);
     }
     const [a, b] = nearest;
+    if(logY){
+      const row=sweepRows(data,options?.berUnit).find(r=>r.displayDb===a);
+      const loss=row.loss===null?'': ' · estimated AWGN penalty '+format(row.loss)+' dB';
+      return x+' '+format(a)+' · '+(row.upper!==null?'0 errors / '+row.bits+' bits; 95% upper limit '+format(row.upper):'observed BER '+format(b))+
+        (row.theory===null?' · theory unavailable or below numerical range':' · AWGN theory '+format(row.theory))+loss;
+    }
     if (toggle) {
       anchor = anchor ? null : nearest;
       if (anchor) {

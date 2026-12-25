@@ -5,6 +5,7 @@ import { risingEdge } from './signal-instruments.mjs';
 import { fromLab } from './stream-core.mjs';
 import { activeInputs } from './signal-path.mjs';
 import { draw, titles, asCsv } from './signal-plots.mjs';
+import { displaySnr, internalSnr, theorySupported } from './ber-theory.mjs';
 
 const presets = {
   'Clean loopback': { channel: 'ideal' },
@@ -242,7 +243,9 @@ function template() {
             <button type="button" class="sg-pin-remove">Remove reference</button>
           </div>
           <details><summary>SNR sweep</summary>
-            <p>Reuse one seed across noise levels. Values in dB.</p>
+            <p>Reuse one seed across noise levels. Zero errors appear as an independent-bit 95% upper limit, not a measured zero on the logarithmic plot.</p>
+            <label class="field">Energy reference<select class="sg-ber-unit" aria-label="BER sweep energy reference"><option value="esn0">Es/N0 · symbol energy (dB)</option><option value="ebn0">Eb/N0 · modulation-bit energy (dB)</option></select></label>
+            <p>Eb/N0 is per modulation bit (before accounting for coding rate). AWGN theory is available for uncoded BPSK/QPSK on the undistorted baseband path. Select the coherent theory receiver to compare against it with known channel and timing.</p>
             <div class="sg-range">${['Start', 'End', 'Step'].map((l, i) => `<label class="field">${l}<input type="number" value="${[0, 36, 3][i]}" step="any" required></label>`).join('')}</div>
             <button class="sg-sweep">Sweep SNR</button>
           </details>
@@ -299,7 +302,8 @@ export function mount(root, api) {
     dirty,
     disposed = false,
     runNumber = 0,
-    active = 0;
+    active = 0,
+    berUnit = 'esn0';
   const experiment = api.experiment();
   let selectedFiles, runSnapshot;
   function inputs(path) {
@@ -345,11 +349,12 @@ export function mount(root, api) {
       source: source.value,
       offset: Number(offset.value),
       length: Number(length.value),
+      berUnit,
     });
     const csv = card.querySelector('.sg-csv'),
       zoom = card.querySelector('.sg-zoom');
     csv.onclick = () =>
-      api.download('ofdm-' + selector.value + '.csv', asCsv(selector.value, result, options()), 'text/csv');
+      api.download('ofdm-' + selector.value + (selector.value==='sweep'?'.v2':'') + '.csv', asCsv(selector.value, result, options()), 'text/csv');
     zoom.onclick = () => {
       const pressed = zoom.getAttribute('aria-pressed') !== 'true';
       for (const chart of all('.sg-chart')) {
@@ -393,7 +398,7 @@ export function mount(root, api) {
           ' pilots',
         impulse: 'Channel estimate · dB by tap',
         response: 'Channel estimate · dB by signed bin',
-        sweep: 'Same seed · ' + result.sweep?.length + ' trials',
+        sweep: 'Log BER · same seed · '+result.sweep?.length+' trials · '+(theorySupported(result)?'AWGN theory; hover for observed gap/penalty where available':'AWGN theory unsupported for current conditions')+' · hollow markers: zero errors, independent-bit 95% upper limit',
       }[key];
       caption.textContent = text;
       canvas.title = key === 'grid' ? 'Inspect a subcarrier' : 'Click to set or clear a delta marker';
@@ -786,8 +791,19 @@ export function mount(root, api) {
   }
   $('.sg-load').onclick = () => pickCapture(false);
   $('.sg-pin-load').onclick = () => pickCapture(true);
+  $('.sg-ber-unit').onchange = e => {
+    const next = e.target.value;
+    for (const field of all('.sg-range input').slice(0,2)) {
+      if(Number.isFinite(field.valueAsNumber))
+        field.value=+(displaySnr(internalSnr(field.valueAsNumber,config.modulation,berUnit),config.modulation,next).toFixed(10));
+    }
+    berUnit=next;
+    chartSlots.forEach(slot=>slot.render());
+  };
   $('.sg-sweep').onclick = () => {
-    const [start, end, step] = all('.sg-range input').map((f) => f.valueAsNumber);
+    let [start,end,step] = all('.sg-range input').map(f=>f.valueAsNumber);
+    start=internalSnr(start,config.modulation,berUnit);
+    end=internalSnr(end,config.modulation,berUnit);
     const length = Math.floor((end - start) / step + 1e-8) + 1;
     if (config.channel === 'ideal') return fail('Choose a noisy channel for the SNR sweep.');
     if (
