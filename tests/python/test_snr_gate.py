@@ -10,7 +10,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))
 from fluxbench import Experiment, channels
-from fluxbench.modem_verification import exit_code, verify_modem_suite
+from fluxbench.modem_verification import exit_code, verify_modem_suite, parse_modem_suite
 
 
 def bpsk(bits):
@@ -69,6 +69,18 @@ class PacketSnrTests(unittest.TestCase):
                     else:
                         self.assertAlmostEqual(snr, control, delta=.1)
                     self.assertAlmostEqual(snr, 3, delta=.1)
+
+    def test_reference_is_versioned_positive_and_finite(self):
+        doc = json.loads((ROOT / "examples/verification/bpsk-modem-suite.json").read_text())
+        case = doc["cases"][0]
+        case["signal_power"] = .01
+        with self.assertRaises(ValueError):
+            parse_modem_suite(doc)
+        doc["version"] = 2
+        for invalid in [True, 0, -.01, ".01", None, float("inf"), float("nan")]:
+            case["signal_power"] = invalid
+            with self.subTest(value=invalid), self.assertRaises(ValueError):
+                parse_modem_suite(doc)
 
     def test_idle_leakage_requires_a_declared_reference(self):
         doc = json.loads((ROOT / "examples/verification/bpsk-modem-suite.json").read_text())

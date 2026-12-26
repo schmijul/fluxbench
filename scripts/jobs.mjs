@@ -6,6 +6,7 @@ import { delimiter, join } from 'node:path';
 
 const timeouts = new Map([
   ['network', 30],
+  ['shared', 60],
   ['ngspice', 120],
   ['openems', 1200],
   ['5g-sa', 1200],
@@ -29,6 +30,10 @@ async function installed(command) {
   return false;
 }
 async function capability(engine) {
+  if (engine === 'shared') {
+    const available = await installed(process.env.FLUXBENCH_PYTHON || 'python3');
+    return available ? { available } : { available, reason: 'Set FLUXBENCH_PYTHON to the local Python interpreter.' };
+  }
   if (engine === 'network') return { available: true };
   if (engine === '5g-sa') {
     try {

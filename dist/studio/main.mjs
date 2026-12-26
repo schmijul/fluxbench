@@ -213,6 +213,30 @@ window.onhashchange = () => {
 window.addEventListener('pageshow', (e) => {
   if (e.persisted) location.reload();
 });
+import { runJob } from './jobs.mjs';
+
+$('#sharedExecute').onclick = async function () {
+  const action = $('#sharedAction').value;
+  const file = $('#sharedFile').files[0];
+  const status = $('#sharedStatus');
+  if (!file || file.size > 4000000) {
+    status.textContent = 'Select a project JSON file up to 4 MB.';
+    return;
+  }
+  this.disabled = true;
+  status.textContent = 'Processing locally…';
+  try {
+    const { document } = await runJob('shared', { action, text: await file.text() });
+    const data = JSON.parse(document);
+    status.textContent = action === 'run' ? 'Simulated · ' + data.status : data.name;
+    download('shared-' + action + '.json', document, 'application/json');
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    this.disabled = false;
+  }
+};
+
 const files = $('#files');
 function issue(message) {
   $('#problem').textContent = message;

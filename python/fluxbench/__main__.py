@@ -80,7 +80,32 @@ def main():
     verify = sub.add_parser("verify", help="Run declarative RF World modem verification")
     verify.add_argument("suite",type=Path)
     verify.add_argument("--out",type=Path,required=True)
+    from . import shared
+    project = sub.add_parser("project", help="Convert, inspect or run a shared project")
+    project.add_argument("operation", choices=shared.ACTIONS)
+    project.add_argument("file", type=Path)
+    run_cmd = sub.add_parser("run", help="Run a trusted shared, FPGA or Uno SIL project")
+    run_cmd.add_argument("file", type=Path)
+    run_cmd.add_argument("--backend", choices=("shared", "fpga", "sil"), default="shared")
+    run_cmd.add_argument("--out", type=Path, required=True)
+    run_cmd.add_argument("--workspace", type=Path, default=Path.cwd())
     args = parser.parse_args()
+    if args.action == "run":
+        from . import run_project
+        try:
+            outcome = run_project(args.file, backend=args.backend, output_dir=args.out,
+                                  workspace=args.workspace, repo_root=args.repo_root)
+            print(outcome["reportPath"])
+            return outcome["exitCode"]
+        except (OSError, ValueError, FluxBenchError) as exc:
+            parser.error(str(exc))
+    if args.action == "project":
+        try:
+            result = shared.execute(args.operation, args.file)
+            print(shared.encode(result))
+            return {"failed":1, "unsupported":2, "not checked":2}.get(result.get("status"), 0)
+        except (OSError, ValueError, TypeError, KeyError, ImportError) as exc:
+            parser.error(str(exc))
     if args.action == "verify":
         from .modem_verification import run_cli
         try:

@@ -3,7 +3,7 @@ name: Fluxbench CI
 on:
   pull_request:
   push:
-    branches: [main, feature/foundation]
+    branches: [main, feature/foundation, feature/shared-core]
 
 permissions:
   contents: read
@@ -105,6 +105,10 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/fluxbench-browser"
           "$RUNNER_TEMP/fluxbench-browser/bin/python" -m pip install -r tests/browser/requirements.txt
           "$RUNNER_TEMP/fluxbench-browser/bin/python" -m playwright install --with-deps "${{ matrix.browser }}"
+      - name: Compare shared project actions with the Python API
+        run: |
+          "$RUNNER_TEMP/fluxbench-browser/bin/python" -m pip install numpy
+          "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/shared_core.py --browser "${{ matrix.browser }}"
       - name: Exercise a fresh project on desktop and mobile
         run: |
           "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/smoke.py --browser "${{ matrix.browser }}"

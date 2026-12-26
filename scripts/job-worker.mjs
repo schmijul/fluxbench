@@ -1,8 +1,12 @@
 // Fixed engines only. User input is data, never an executable or a module name.
 import { createHash } from 'node:crypto';
 
+import { sharedProject } from '../cli/shared.mjs';
+
 async function run(engine, input) {
   switch (engine) {
+    case 'shared':
+      return sharedProject(input);
     case 'network':
       return (await import('../dist/studio/network-core.mjs')).sweepNetwork(input);
     case 'ngspice':

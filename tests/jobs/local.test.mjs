@@ -99,3 +99,29 @@ test('a failed or timed out engine never has a successful artifact', async () =>
   assert.equal(jobs.artifact(b.id), undefined);
   await jobs.close();
 });
+
+test('Shared project job returns the same simulated evidence as the Python CLI', async (t) => {
+  const { readFile } = await import('node:fs/promises');
+  const { spawnSync } = await import('node:child_process');
+  const file = 'examples/fluxbot-one.json';
+  const text = await readFile(file, 'utf8');
+  const app = await startFpgaServer({ port: 0 });
+  t.after(() => app.close());
+  for (const action of ['convert', 'inspect', 'run']) {
+    const cli = spawnSync('python3', ['-m', 'fluxbench', 'project', action, file], {
+      env: { ...process.env, PYTHONPATH: 'python' }, encoding: 'utf8',
+    });
+    assert.equal(cli.status, action === 'run' ? 1 : 0, cli.stderr);
+    const url = app.url + '/api/v1/jobs';
+    const response = await fetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ engine: 'shared', input: { action, text } }),
+    });
+    assert.ok(response.ok);
+    const { id } = await response.json();
+    const job = await terminal(async () => (await fetch(url + '/' + id)).json());
+    assert.equal(job.status, 'succeeded', job.error);
+    assert.equal(job.result.document, cli.stdout.trim());
+    if (action === 'run') assert.equal(JSON.parse(job.result.document).status, 'failed');
+  }
+});

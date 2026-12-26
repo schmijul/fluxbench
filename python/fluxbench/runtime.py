@@ -21,4 +21,5 @@ def main():
     server = runtime_root() / "scripts" / "serve-fpga.mjs"
     if not server.is_file():
         sys.exit("Install the Fluxbench distribution wheel or use the source checkout.")
+    os.environ["FLUXBENCH_PYTHON"] = sys.executable
     os.execv(node, [node, str(server), *sys.argv[1:]])

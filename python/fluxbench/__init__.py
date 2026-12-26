@@ -115,11 +115,15 @@ def _run_cli(
     executable = shutil.which(node)
     if not executable:
         raise FluxBenchError("Node.js 22 or later is required; executable not found")
+    env = None
+    if backend == "shared":
+        import sys
+        env = dict(os.environ, FLUXBENCH_PYTHON=sys.executable)
     argv = [executable, str(cli), command, str(source), "--workspace", str(workspace_root), "--out", str(output)]
     if backend is not None:
         argv.extend(["--backend", backend])
     try:
-        completed = subprocess.run(argv, text=True, capture_output=True, timeout=float(timeout), check=False, cwd=root)
+        completed = subprocess.run(argv, text=True, capture_output=True, timeout=float(timeout), check=False, cwd=root, env=env)
     except subprocess.TimeoutExpired as exc:
         raise FluxBenchError(f"FluxBench {command} timed out") from exc
     except OSError as exc:
@@ -149,9 +153,9 @@ def run_project(
     repo_root: str | os.PathLike[str] | None = None,
     node: str = "node", timeout: float = 300,
 ) -> dict[str, Any]:
-    """Run a trusted project locally through the FPGA or Uno SIL backend."""
-    if backend not in ("fpga", "sil"):
-        raise ValueError("backend must be 'fpga' or 'sil'; lab is not exposed")
+    """Run a trusted project locally through the shared, FPGA or Uno SIL backend."""
+    if backend not in ("fpga", "sil", "shared"):
+        raise ValueError("backend must be 'fpga', 'sil' or 'shared'; lab is not exposed")
     return _run_cli("run", project_path, output_dir=output_dir, workspace=workspace,
                     repo_root=repo_root, node=node, timeout=timeout, backend=backend)
 

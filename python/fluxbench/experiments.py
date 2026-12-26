@@ -159,6 +159,7 @@ class ExperimentResults:
     requested_trials: int | None = None
     stop_after_errors: int | None = None
     provenance: ReportProvenance | None = None
+    signal_power: float | None = None
 
     @property
     def failures(self):
@@ -174,7 +175,7 @@ class ExperimentResults:
             report.update(self.provenance.to_dict())
         else:
             report.update(tools=None, modemSourceSha256=None, modemSourceSha256Scope="unavailable")
-        report["snrReference"] = SNR_REFERENCE
+        report["snrReference"] = SNR_REFERENCE if self.signal_power is None else "explicit_received_power"
         report["rows"] = list(report["rows"])
         report["trials"] = [
             {**record, "failed": trial.failed, "saturation_fraction": trial.saturation_fraction}
@@ -495,7 +496,7 @@ class Experiment:
         return ExperimentResults(
             self.seed, self.packet_bits, self.sample_rate, self.frequency, self.gain,
             self.confidence, tuple(rows), tuple(all_trials), self._trial_count, self._stop_after_errors,
-            provenance,
+            provenance, self.signal_power,
         )
 
 

@@ -1,0 +1,176 @@
+{
+  "format": "fluxbench.shared.v1",
+  "name": "FluxBot One",
+  "duration_ns": 10000000,
+  "seed": 42,
+  "domains": {
+    "electronics": {
+      "version": 1,
+      "source": "FluxBot One design assumptions, revision 1",
+      "step_ns": 1000000,
+      "components": {
+        "pack": "Protected battery",
+        "driver": "Dual motor bridge",
+        "probe": "Current shunt",
+        "regulator": "3.3 V regulator"
+      },
+      "parameters": {
+        "voltage": {
+          "value": 4.2,
+          "unit": "V"
+        },
+        "resistance": {
+          "value": 0.3,
+          "unit": "ohm"
+        },
+        "load": {
+          "value": 0.4,
+          "unit": "A"
+        }
+      },
+      "minimum": {
+        "value": 3.3,
+        "unit": "V"
+      },
+      "sha256": "9cd3f8cfc746c61a46d14444211a7b5f0844f1b60eef7cbcd9a7b67329d90e91"
+    },
+    "radio": {
+      "version": 1,
+      "source": "FluxBot One design assumptions, revision 1",
+      "step_ns": 750000,
+      "components": {
+        "base": "Base station",
+        "mobile": "Robot transceiver"
+      },
+      "parameters": {
+        "frequency": {
+          "value": 2400000000,
+          "unit": "Hz"
+        },
+        "rate": {
+          "value": 1000000,
+          "unit": "Hz"
+        },
+        "amplitude": {
+          "value": 0.5,
+          "unit": "sqrt(mW)"
+        }
+      },
+      "minimum": {
+        "value": 0.01,
+        "unit": "mW"
+      },
+      "sha256": "2fbd4f34b9704af5bb0582d849fffd48c70cafd39ce1a6e6a4a4e78bdecc5744"
+    },
+    "firmware": {
+      "version": 1,
+      "source": "FluxBot One design assumptions, revision 1",
+      "step_ns": 1000000,
+      "components": {
+        "controller": "STM32 motor loop with heartbeat watchdog"
+      },
+      "parameters": {
+        "watchdog": {
+          "value": 2,
+          "unit": "ms"
+        }
+      },
+      "sha256": "7e9e2e1c0522f682a267f7ce985acd1010ad292ad095824cf6f6036abe0e1669"
+    },
+    "robotics": {
+      "version": 1,
+      "source": "FluxBot One design assumptions, revision 1",
+      "step_ns": 2000000,
+      "components": {
+        "left": "Left geared wheel and encoder",
+        "right": "Right geared wheel and encoder",
+        "imu": "Inertial sensor"
+      },
+      "parameters": {
+        "track": {
+          "value": 0.14,
+          "unit": "m"
+        },
+        "wheel_radius": {
+          "value": 0.03,
+          "unit": "m"
+        },
+        "payload": {
+          "value": 0.25,
+          "unit": "kg"
+        }
+      },
+      "sha256": "80aa554ead9594f0deffb576532feb9674b3a502050e16714b2a11a6995ba4d9"
+    }
+  },
+  "connections": [
+    [
+      "electronics.pack",
+      "electronics.probe"
+    ],
+    [
+      "electronics.probe",
+      "electronics.driver"
+    ],
+    [
+      "electronics.probe",
+      "electronics.regulator"
+    ],
+    [
+      "electronics.regulator",
+      "firmware.controller"
+    ],
+    [
+      "firmware.controller",
+      "electronics.driver"
+    ],
+    [
+      "radio.base",
+      "radio.mobile"
+    ],
+    [
+      "radio.mobile",
+      "firmware.controller"
+    ],
+    [
+      "robotics.left",
+      "firmware.controller"
+    ],
+    [
+      "electronics.driver",
+      "robotics.left"
+    ],
+    [
+      "robotics.right",
+      "firmware.controller"
+    ],
+    [
+      "electronics.driver",
+      "robotics.right"
+    ],
+    [
+      "robotics.imu",
+      "firmware.controller"
+    ]
+  ],
+  "events": [
+    {
+      "at_ns": 3000000,
+      "domain": "radio",
+      "port": "amplitude",
+      "input": {
+        "value": 0.05,
+        "unit": "sqrt(mW)"
+      }
+    },
+    {
+      "at_ns": 6000000,
+      "domain": "electronics",
+      "port": "load",
+      "input": {
+        "value": 3.5,
+        "unit": "A"
+      }
+    }
+  ]
+}

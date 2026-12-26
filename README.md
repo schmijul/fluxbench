@@ -106,3 +106,7 @@ Open [Robotics Studio](docs/robotics-studio.md) to replay the fixed line-followi
 - **Local integrations** require their respective tools. The [Workbench Python bridge](docs/python-api.md) uses Node.js 22+. The [HDL runner](docs/hdl-and-iq.md) also needs Verilator, GNU Make and a C++ compiler. The local UHD simulator exercises host streams. [Physical UHD and SoapySDR endpoints](docs/world-endpoints.md) require drivers and explicit opt-in for transmission.
 
 [Documentation](docs/README.md) · [Verification and CI](docs/verification.md) · [Roadmap](docs/roadmap.md)
+
+## Shared projects
+
+Run the [FluxBot One example and shared project checks](docs/shared-core.md) in local Studio, Python or the CLI.

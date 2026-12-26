@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
-import { realpath, readFile, mkdir, open, readdir, rm } from 'node:fs/promises';
+import { realpath, readFile, stat, writeFile, mkdir, open, readdir, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { executeProject } from './runner.mjs';
 import { exitCode } from './reports.mjs';
 
 const usage = `Usage:
-  node cli/fluxbench.mjs run <project.fluxbench.json> [--backend fpga|sil|lab] [--workspace DIR] [--out DIR] [--lab-config FILE] [--trust-hdl-sha256 HASH]
+  node cli/fluxbench.mjs run <project.fluxbench.json> [--backend fpga|sil|lab|shared] [--workspace DIR] [--out DIR] [--lab-config FILE] [--trust-hdl-sha256 HASH]
   node cli/fluxbench.mjs verify <suite.fluxbench-suite.json> [--workspace DIR] [--out DIR]`;
 
 async function main(args) {
@@ -27,7 +27,7 @@ async function main(args) {
   }
   const [command, file] = positionals;
   const backend = values.backend ?? 'fpga';
-  if (!['run', 'verify'].includes(command) || positionals.length !== 2 || !['fpga', 'sil', 'lab'].includes(backend)) {
+  if (!['run', 'verify'].includes(command) || positionals.length !== 2 || !['fpga', 'sil', 'lab', 'shared'].includes(backend)) {
     throw new Error(usage);
   }
   if (command === 'verify' && (values.backend !== undefined || values['lab-config'] !== undefined)) {
@@ -54,6 +54,20 @@ async function main(args) {
       for (const entry of summary.cases) console.log(`${entry.status.toUpperCase()} ${entry.name} · ${entry.reason}`);
       console.log(path.join(outDir, 'index.html'));
       return exitCode(summary);
+    }
+    if (backend === 'shared') {
+      const { resolveInput } = await import('./workspace.mjs');
+      const { sharedProject } = await import('./shared.mjs');
+      const input = await resolveInput(workspace, context.relativePath);
+      const info = await stat(input);
+      if (!info.isFile() || info.size > 16000000) throw Error('Choose a project file up to 16 MB.');
+      const text = await readFile(input, 'utf8');
+      const { document } = await sharedProject({ action: 'run', text }, controller.signal);
+      const { status } = JSON.parse(document);
+      const output = path.join(outDir, 'report.json');
+      await writeFile(output, document + '\n', { flag: 'wx' });
+      console.log('SHARED · ' + status.toUpperCase() + ' · ' + output);
+      return status === 'passed' ? 0 : status === 'failed' ? 1 : 2;
     }
     const report = await executeProject({ ...context, backend, labConfig });
     console.log(backend.toUpperCase() + ' · ' + report.status.toUpperCase() + ' · ' + (report.projectName ?? file));
