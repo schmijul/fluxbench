@@ -151,3 +151,26 @@ and no measured performance or physical feedback is claimed. Imported
 documents are preserved for their own engines. UI parity covers the shared
 project menu. See [operation gaps](operation-gaps.md). Full editor parity remains
 unverified.
+
+### Shared core follow-up to 06a78d9
+
+The following evidence supersedes the original import and connection limits.
+Use a checkout with Node, NumPy and ngspice. Run
+`PYTHONPATH=python:tests/python python3 -m unittest -v test_project_engines test_shared_core`.
+All values below are simulated.
+
+| Task | Status | Commit | Evidence in test_project_engines |
+| --- | --- | --- | --- |
+| F-20 | done | `1fde9e5` | test_converted_inputs, test_workbench_free_space_against_friis, test_imported_filter_does_not_invent_ac_drive |
+| F-21 | done | `1fde9e5` | test_transient_snapshot_against_continuous_ngspice, test_capacitor_state_changes_with_new_drive, test_world_waveform_snapshot_and_direct_reference |
+| F-22 | done | `1fde9e5` | test_driven_link, test_failed_driver_cannot_leave_link_passing |
+| F-24 | done | `1fde9e5` | test_nonideal_receivers_are_reported_in_digital_units, test_converted_inputs |
+| F-25 | partial | `1fde9e5` | test_parity_inventory, test_inventory_tracks_studio_pages_and_workbench_controls. See [remaining operations](operation-gaps.md). |
+
+The [example](shared-core.md#shared-v2-and-result-v2) uses one held voltage
+to drive RF amplitude. The 2 ms capacitor voltage is 1.729329 V. A separate
+continuous ngspice deck agrees within 1 µV at all three boundaries. Direct
+RF World and restored adapter I/Q match sample for sample. The converted
+divider yields 2.5 V without a pass verdict. No firmware or robot execution
+is inferred. Fixed control IDs and Studio tool names are checked automatically.
+Dynamically generated operations still require a manual inventory review.
