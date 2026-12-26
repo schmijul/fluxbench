@@ -116,3 +116,38 @@ The unpadded control yielded 3.010 dB and BER 0.02291875 on both revisions.
 Coherent BPSK theory predicts 0.02287841. The gate uses the bundled threshold
 with trusted callbacks and 2,500 independent packets to resolve the bound.
 See [reference semantics and migration](world-channels.md#active-burst-snr).
+
+## Run 2 — Shared project core
+
+Branch `feature/shared-core` starts at main `342badf`, fast-forwarded on
+the feature branch to `071c0dd` for the prerequisite Foundation work.
+The [two-page design](shared-core-design.md) is commit `9d336d7`, preceding
+the format. See the [usage and limits](shared-core.md).
+
+Run the Python checks from the repository root with NumPy and ngspice
+available. Set `PYTHONPATH=python:tests/python` for the individual tests.
+
+| Task | Status | Commit | Check |
+| --- | --- | --- | --- |
+| SNR follow-up | done | `306a374`, `01e407e` | `python3 tests/python/test_snr_gate.py -v` |
+| F-20 | done | `01e407e` | `python3 -m unittest test_shared_core -k f20` |
+| F-21 | done | `01e407e` | `python3 -m unittest test_shared_core -k f21` |
+| F-22 | done | `01e407e` | `python3 -m unittest test_shared_core -k f22` |
+| F-23 | done | `9d336d7`, `01e407e` | `python3 -m unittest test_shared_core -k f23` verifies the documented rejection of native FMUs |
+| F-24 | done | `01e407e` | `python3 -m unittest test_shared_core -k f24` |
+| F-25 | done for shared projects | `01e407e` | `python3 -m unittest test_shared_core -k f25`, `node --test tests/jobs/local.test.mjs`, `python3 tests/browser/shared_core.py --browser chromium` and repeat with `firefox` |
+
+Simulation at 3 dB with 256 active BPSK symbols followed by 768 samples at
+1e-9 or 1e-3 previously passed with BER 0.00003281. Both now return not
+checked without reference power, and fail with BER 0.02291875 given
+0.01 mW. The analytic value is 0.02287841.
+
+The simulated FluxBot control uses two clock pairs (1 and 0.75 ms, then
+1.3 and 1.7 ms). Every repeated report for a fixed pair is byte-identical.
+Ohm's law predicts 4.08 and 3.15 V. Squared complex amplitude predicts 0.25
+and 0.0025 mW. Each interval is checked against those references. The example
+fails its requirements by design. Firmware and mechanics are descriptive,
+and no measured performance or physical feedback is claimed. Imported
+documents are preserved for their own engines. UI parity covers the shared
+project menu. Exhaustive automation of all legacy editor functions remains
+unverified.
