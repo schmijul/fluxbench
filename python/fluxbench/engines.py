@@ -1,4 +1,4 @@
-"""Small synchronous adapters for simulated FluxBot operating points and links."""
+"""Synchronous adapters for ngspice circuits and RF World scenarios."""
 
 from __future__ import annotations
 
@@ -17,14 +17,14 @@ class Engine(ABC):
 
     @classmethod
     def capabilities(cls):
-        return ["load", "seed", "step", "snapshot", "restore", "reset", cls.port]
+        return ["load", "seed", "step", "snapshot", "restore", "reset", "apply"]
 
     def load(self, model):
         from .shared import validate_model
 
         validate_model(self.domain, model)
         self.model = deepcopy(model)
-        self.seed(0)
+        self.seed(model.get("world", {}).get("seed", 0))
 
     def seed(self, seed):
         if type(seed) is not int or seed < 0:
@@ -49,7 +49,12 @@ class Engine(ABC):
         vars(self).update(deepcopy(state))
 
     def apply(self, port, value):
-        if port != self.port or type(value) not in (float, int) or not 0 <= value <= 10000:
+        if (
+            port not in self.params
+            or port != self.port
+            or type(value) not in (float, int)
+            or not 0 <= value <= 10000
+        ):
             raise ValueError("Invalid event input")
         self.params[port] = value
 
@@ -72,29 +77,31 @@ class Supply(Engine):
 
     def _start(self):
         self.cache = {}
+        self.storage = {}
 
     def _advance(self, until_ns):
-        # This model has no reactive components. Reuse identical DC solves.
-        load = self.params["load"]
-        if load in self.cache:
-            return self.cache[load]
+        from .project_models import deck as build, read_solution
+
+        elapsed = until_ns - self.time_ns
+        if "circuit" in self.model:
+            circuit = self.model["circuit"]
+        else:
+            circuit = dict(
+                mode="op",
+                probe="bus",
+                load="Iload",
+                parts=[
+                    dict(id="Vpack", a="pack", b="0", value=self.params["voltage"]),
+                    dict(id="Rpack", a="pack", b="bus", value=self.params["resistance"]),
+                    dict(id="Iload", a="bus", b="0", value=0),
+                ],
+            )
+        deck, probes = build(circuit, self.params, self.storage, elapsed)
+        if deck in self.cache:
+            return self.cache[deck]
         exe = shutil.which(os.environ.get("FLUXBENCH_NGSPICE", "ngspice"))
         if not exe:
             raise RuntimeError("Install ngspice or set FLUXBENCH_NGSPICE")
-        # Only bounded numbers enter the fixed deck. No includes, user
-        # statements, shell, startup scripts or project paths.
-        deck = f"""FluxBot supply
-Vpack pack 0 {self.params['voltage']:.17g}
-Rpack pack bus {self.params['resistance']:.17g}
-Iload bus 0 {load:.17g}
-.control
-op
-set numdgt=17
-print v(bus)
-quit
-.endc
-.end
-"""
         with tempfile.TemporaryDirectory() as cwd:
             env = {
                 k: os.environ[k]
@@ -111,11 +118,14 @@ quit
                 capture_output=True,
                 timeout=10,
             )
-        values = re.findall(r"^v\(bus\)\s*=\s*([-+.0-9eE]+)\s*$", result.stdout, re.M)
-        if result.returncode or len(values) != 1:
-            raise RuntimeError("ngspice did not produce one DC voltage")
-        self.cache[load] = float(values[0])
-        return self.cache[load]
+        if result.returncode or re.search(
+            r"singular|failed|fatal|aborted|^error", result.stderr, re.I | re.M
+        ):
+            raise RuntimeError("ngspice circuit solve failed")
+        value, self.storage = read_solution(result.stdout, probes, elapsed)
+        if circuit["mode"] == "op":
+            self.cache[deck] = value
+        return value
 
 
 class Link(Engine):
@@ -124,6 +134,14 @@ class Link(Engine):
     def _start(self):
         from . import World, channels
 
+        if "world" in self.model:
+            self.world = World.from_dict(
+                dict(self.model["world"], seed=self.initial_seed), trace_samples=0
+            )
+            self.samples = None
+            self.rx = self.model["receiver"]
+            self.offsets = {tx: 0 for tx in self.model["stimuli"]}
+            return
         self.world = World(seed=self.initial_seed, trace_samples=0)
         settings = dict(sample_rate=self.params["rate"], frequency=self.params["frequency"])
         tx = self.world.add_radio(name="tx", **settings)
@@ -135,6 +153,26 @@ class Link(Engine):
     def _advance(self, until_ns):
         import numpy as np
 
+        if "world" in self.model:
+            rx = self.world[self.rx]
+            from .world import _tick
+
+            count = _tick(until_ns / 1e9, rx.rate) - _tick(self.time_ns / 1e9, rx.rate)
+            if not 1 <= count <= 2000000:
+                raise ValueError("Invalid receiver sample budget")
+            for name, pairs in self.model["stimuli"].items():
+                tx = self.world[name]
+                start = self.offsets[name]
+                stop = _tick((rx._cursor + count) / rx.rate, tx.rate)
+                if not 0 <= stop - start <= 2000000:
+                    raise ValueError("Invalid transmitter sample budget")
+                if stop > start:
+                    iq = np.asarray(pairs, dtype=float)
+                    data = iq[np.arange(start, stop) % len(iq)]
+                    tx.send((data[:, 0] + 1j * data[:, 1]) * self.params["amplitude"])
+                    self.offsets[name] = stop
+            self.samples = rx.receive(count)
+            return float(np.mean(np.abs(self.samples) ** 2))
         rate = self.params["rate"]
         count = (until_ns * rate) // 10**9 - (self.time_ns * rate) // 10**9
         if not 1 <= count <= 2_000_000:

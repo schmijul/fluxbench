@@ -135,7 +135,7 @@ available. Set `PYTHONPATH=python:tests/python` for the individual tests.
 | F-22 | done | `01e407e` | `python3 -m unittest test_shared_core -k f22` |
 | F-23 | done | `9d336d7`, `01e407e` | `python3 -m unittest test_shared_core -k f23` verifies the documented rejection of native FMUs |
 | F-24 | done | `01e407e` | `python3 -m unittest test_shared_core -k f24` |
-| F-25 | done for shared projects | `01e407e` | `python3 -m unittest test_shared_core -k f25`, `node --test tests/jobs/local.test.mjs`, `python3 tests/browser/shared_core.py --browser chromium` and repeat with `firefox` |
+| F-25 | partial | `01e407e` | `python3 -m unittest test_shared_core -k f25`, `node --test tests/jobs/local.test.mjs`, `python3 tests/browser/shared_core.py --browser chromium` and repeat with `firefox` |
 
 Simulation at 3 dB with 256 active BPSK symbols followed by 768 samples at
 1e-9 or 1e-3 previously passed with BER 0.00003281. Both now return not
@@ -149,5 +149,5 @@ and 0.0025 mW. Each interval is checked against those references. The example
 fails its requirements by design. Firmware and mechanics are descriptive,
 and no measured performance or physical feedback is claimed. Imported
 documents are preserved for their own engines. UI parity covers the shared
-project menu. Exhaustive automation of all legacy editor functions remains
+project menu. See [operation gaps](operation-gaps.md). Full editor parity remains
 unverified.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Shared project v2 runs stored RC circuits and RF Worlds, including voltage-driven transmitter amplitude. Result v2 reports supported calculations and exclusions for imported projects that previously returned only unsupported. Native v1 remains unchanged. See [the simulated example](docs/shared-core.md#shared-v2-and-result-v2) and [remaining operation gaps](docs/operation-gaps.md).
+
 - Shared project v1 and result v1 add unit-checked model inputs, timed events, local ngspice and RF World adapters, and Studio, CLI and Python access. Older project data is preserved under a versioned domain index. See [shared projects](docs/shared-core.md).
 
 - Modem suite v2 supports per-case `signal_power` in mW. Report v5 marks ambiguous envelopes without a reference as unchecked, including in v1 inputs.

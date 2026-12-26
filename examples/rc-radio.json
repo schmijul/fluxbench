@@ -1,0 +1,147 @@
+{
+  "format": "fluxbench.shared.v2",
+  "name": "RC envelope driving a quadrature transmitter",
+  "seed": 73,
+  "domains": {
+    "electronics": {
+      "version": 2,
+      "source": "simulated RC",
+      "step_ns": 1000000,
+      "parameters": {},
+      "circuit": {
+        "parts": [
+          {
+            "id": "V1",
+            "a": "in",
+            "b": "0",
+            "value": 2
+          },
+          {
+            "id": "R1",
+            "a": "in",
+            "b": "out",
+            "value": 1000
+          },
+          {
+            "id": "C1",
+            "a": "out",
+            "b": "0",
+            "value": 1e-06
+          }
+        ],
+        "probe": "out",
+        "mode": "transient"
+      },
+      "sha256": "6aa6cea290e063aef71c94745fcd7b8f3a872bb159e9b5084b0700431954a26f"
+    },
+    "radio": {
+      "version": 2,
+      "source": "Simulated quadrature sequence",
+      "step_ns": 2000000,
+      "world": {
+        "format": "fluxbench.world.v4",
+        "seed": 73,
+        "resampling": "sinc",
+        "radios": {
+          "source": {
+            "model": "ideal",
+            "frequency": 915000000.0,
+            "sample_rate": 1000000.0,
+            "gain": 0.0,
+            "adc_bits": null,
+            "dac_bits": null,
+            "tx_full_scale_dbm": 0.0,
+            "rx_full_scale_dbm": 0.0,
+            "noise_figure_db": null,
+            "clock_ppm": 0.0,
+            "carrier_ppm": null,
+            "lo_offset_hz": 0.0,
+            "phase_noise_std_rad": 0.0,
+            "iq_gain_db": 0.0,
+            "iq_phase_deg": 0.0,
+            "dc_i": 0.0,
+            "dc_q": 0.0,
+            "bandwidth_hz": null,
+            "tx_compression": 0.0,
+            "agc_target_dbfs": null,
+            "agc_time_constant_s": 0.001,
+            "agc_max_gain_db": 40.0
+          },
+          "monitor": {
+            "model": "ideal",
+            "frequency": 915000000.0,
+            "sample_rate": 1000000.0,
+            "gain": 0.0,
+            "adc_bits": null,
+            "dac_bits": null,
+            "tx_full_scale_dbm": 0.0,
+            "rx_full_scale_dbm": 0.0,
+            "noise_figure_db": null,
+            "clock_ppm": 0.0,
+            "carrier_ppm": null,
+            "lo_offset_hz": 0.0,
+            "phase_noise_std_rad": 0.0,
+            "iq_gain_db": 0.0,
+            "iq_phase_deg": 0.0,
+            "dc_i": 0.0,
+            "dc_q": 0.0,
+            "bandwidth_hz": null,
+            "tx_compression": 0.0,
+            "agc_target_dbfs": null,
+            "agc_time_constant_s": 0.001,
+            "agc_max_gain_db": 40.0
+          }
+        },
+        "links": [
+          {
+            "tx": "source",
+            "rx": "monitor",
+            "channel": {
+              "type": "Ideal"
+            }
+          }
+        ]
+      },
+      "receiver": "monitor",
+      "stimuli": {
+        "source": [
+          [
+            1,
+            0
+          ],
+          [
+            0,
+            1
+          ],
+          [
+            -1,
+            0
+          ],
+          [
+            0,
+            -1
+          ]
+        ]
+      },
+      "parameters": {
+        "amplitude": {
+          "value": 0,
+          "unit": "FS"
+        }
+      },
+      "sha256": "65e46bdded89a715a043116f99174da8ebe8902e4daee6d01adb4a174ab37249"
+    }
+  },
+  "events": [],
+  "connections": [
+    {
+      "from": "electronics.bus_voltage",
+      "to": "radio.amplitude",
+      "gain": {
+        "value": 0.5,
+        "unit": "FS/V"
+      }
+    }
+  ],
+  "duration_ns": 3000000
+}

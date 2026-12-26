@@ -469,7 +469,12 @@ class World:
     @classmethod
     def load(cls, path, **options):
         """Construct a fresh world using only registered data-only model types."""
-        scenario = json.loads(Path(path).read_text(encoding="utf-8"))
+        return cls.from_dict(json.loads(Path(path).read_text(encoding="utf-8")), **options)
+
+    @classmethod
+    def from_dict(cls, data, **options):
+        """Load an embedded World with the same version defaults as a saved file."""
+        scenario = deepcopy(data)
         if scenario.get("format") not in ("fluxbench.world.v1", "fluxbench.world.v2", "fluxbench.world.v3", "fluxbench.world.v4"):
             raise ValueError("Unsupported RF World format")
         legacy = scenario["format"] == "fluxbench.world.v1"

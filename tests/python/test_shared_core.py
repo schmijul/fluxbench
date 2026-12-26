@@ -28,7 +28,11 @@ class SharedCore(unittest.TestCase):
             self.assertEqual(shared.original(shared.load(converted)), original)
             self.assertTrue(converted["domains"])
             evidence = shared.run(converted)
-            self.assertEqual(evidence["status"], "unsupported")
+            if path.name == "wired-divider.fluxbench.json":
+                self.assertEqual(evidence["status"], "not checked")
+                self.assertIn(2.5, evidence["results"][0]["voltages"].values())
+            else:
+                self.assertEqual(evidence["status"], "unsupported")
             self.assertEqual(len(evidence["results"]), len(converted["domains"]))
         for doc in [
             dict(format="fluxbench-robot-design-v1", parts=[]),

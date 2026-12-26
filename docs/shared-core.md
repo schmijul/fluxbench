@@ -45,7 +45,7 @@ request budget including encoding overhead. CLI input files may be up to
 for headless operation without Node. These operations apply to shared projects.
 Original editors and service-specific tools remain separate.
 
-## Model contract
+## Original v1 model contract
 
 `fluxbench.shared.v1` uses integer nanoseconds for `duration_ns`, `step_ns`
 and `at_ns`. A project has a seed, name, domain map, ordered events and
@@ -93,14 +93,74 @@ time, unit, value, status, simulated flag, trust and uncertainty. V0 means
 idealized. Null uncertainty means unknown. No solver tolerance is presented
 as measurement uncertainty.
 
-## Compatibility and FMI decision
+## Shared v2 and result v2
+
+[RC radio](../examples/rc-radio.json) connects a simulated 2 V, 1 kΩ,
+1 µF circuit to a 915 MHz transmitter. Run it from the checkout with
+
+```sh
+PYTHONPATH=python python3 -m fluxbench project run examples/rc-radio.json
+```
+
+Expect exit 2 because the example has no acceptance limits. At 1, 2 and
+3 ms the simulated probe reads about 1.26424, 1.72933 and 1.90043 V.
+The corresponding receiver powers are 0, 0.39958 and 0.74765 FS².
+The first interval uses the configured initial amplitude. After each
+voltage observation the next interval uses that voltage times the gain.
+The scheduler splits an RF interval at each source boundary, finishes
+both previous intervals, then updates the held input.
+
+```json
+{"from":"electronics.bus_voltage","to":"radio.amplitude","gain":{"value":0.5,"unit":"FS/V"}}
+```
+
+This is the supported direction for signal connections. A second driver,
+an amplitude event on a driven port or a different gain unit is invalid.
+With a v1 carrier the gain unit is `sqrt(mW)/V`. List connections still
+record topology. Native v1 documents keep their v1 behavior and results.
+Use `shared.seal` after reviewing any edits to a native v2 model.
+
+* Electronics version 2 takes a `circuit` with `mode` (`op` or `transient`),
+  a voltage `probe` and up to 128 two-terminal parts. Each part has an
+  `id`, nodes `a` and `b` (ground is `"0"`) and a numeric `value`.
+  Prefixes R, C, V and I mean ohms, farads, volts and amperes respectively.
+  An optional `circuit.load` names a current source whose value comes from
+  `parameters.load` in A. The generated ngspice deck uses internal names.
+  Transients start with zero capacitor voltage. Each interval starts a new
+  integration with the saved voltage across each capacitor from a to b
+  and a maximum internal step of 1/1024 of the interval. Snapshots retain
+  those physical states. Solver integration history is restarted.
+* Radio version 2 embeds the JSON from `World.save()` as `world`. Name
+  one `receiver` and supply a repeating sequence of [I,Q] pairs in
+  `stimuli` for each linked transmitter. Each step sends one burst per
+  transmitter and continues the waveform at its previous position.
+  The project seed takes precedence over the embedded seed. Set
+  `parameters.amplitude` in FS. The report gives mean squared digital
+  receiver magnitude in `FS^2` after the receiver chain. Use the adapter's
+  `samples` for the latest complex block.
+
+## Imported projects
 
 Workbench v1, Studio v1/v2, robot-design v1 and RF World v1–v4 convert to a
 domain index plus the original JSON data. `shared.original(converted)`
-recovers the data including old settings, scripts and versions. Conversion
-does not run scripts, validate every legacy field or invent equivalents for
-a legacy circuit. Execute those designs in their original runners. The shared
-runner returns unsupported evidence per imported domain.
+recovers old settings, scripts and versions. Running a conversion, including
+an older v1 envelope, produces v2 results. The Node bridge is needed for
+Workbench and Studio. Conversion never runs project scripts.
+
+* Workbench uses wired DC sources, resistors and capacitors for the
+  operating point. Connected free-space paths use a steady carrier with
+  directional gains and input feed loss. Power is reported before RX feed.
+* Studio runs the saved circuit analysis through ngspice. If that analysis
+  cannot run, a separate operating point may still be available. The
+  original analysis error remains in the unsupported list.
+* RF World saves configuration without a waveform. The probe sends 1,024
+  unit samples on each transmitter and reports the first 1,024 samples'
+  mean squared magnitude for each receiver.
+* Excluded components, modules, scripts and robotics are listed under
+  `unsupported`. Values without acceptance limits remain `not checked`.
+  See the [headless operation inventory](operation-gaps.md) for F-25.
+
+## FMI decision
 
 [Functional Mock-up Interface 3.0](https://fmi-standard.org/docs/3.0/) offers
 Co-Simulation communication points and optional FMU state operations.

@@ -10,7 +10,8 @@ import subprocess
 
 from .engines import ENGINES, engine
 
-FORMAT = "fluxbench.shared.v1"
+FORMAT = "fluxbench.shared.v2"
+V1 = "fluxbench.shared.v1"
 ACTIONS = ("convert", "inspect", "run")
 UNITS = {
     "electronics": {"voltage": "V", "resistance": "ohm", "load": "A"},
@@ -58,12 +59,29 @@ def quantity(q, unit):
 def validate_model(domain, model):
     require(domain in UNITS and isinstance(model, dict), "Unknown domain")
     keys = {"version", "source", "parameters", "step_ns", "sha256"}
+    from .project_models import circuit_inputs, radio_inputs
+
+    units = UNITS[domain]
+    expanded = model.get("version") == 2
+    if expanded:
+        if domain == "electronics" and "circuit" in model:
+            keys.add("circuit")
+            circuit_inputs(model["circuit"])
+            units = {"load": "A"} if "load" in model["circuit"] else {}
+        elif domain == "radio" and {"world", "receiver", "stimuli"} <= model.keys():
+            keys.update(("world", "receiver", "stimuli"))
+            radio_inputs(model)
+            units = {"amplitude": "FS"}
+        else:
+            raise ValueError("Expected circuit or RF World")
     require(keys <= model.keys() <= keys | {"minimum", "components"}, "Invalid model fields")
     require(
         model["sha256"] == digest({k: v for k, v in model.items() if k != "sha256"}),
         "Model digest mismatch",
     )
-    require(type(model["version"]) is int and model["version"] == 1, "Unsupported model version")
+    require(
+        type(model["version"]) is int and model["version"] in (1, 2), "Unsupported model version"
+    )
     require(
         isinstance(model["source"], str)
         and model["source"].strip()
@@ -77,12 +95,11 @@ def validate_model(domain, model):
         "Expected named components",
     )
     params = model["parameters"]
-    units = UNITS[domain]
     require(
         isinstance(params, dict)
         and units.keys()
         <= params.keys()
-        <= units.keys() | ({"snr"} if domain == "radio" else set()),
+        <= units.keys() | ({"snr"} if domain == "radio" and not expanded else set()),
         "Unexpected parameters",
     )
     for key, q in params.items():
@@ -96,7 +113,7 @@ def validate_model(domain, model):
         else:
             require(value > 0, "Expected positive parameter")
     if "minimum" in model:
-        quantity(model["minimum"], OUTPUT[domain][1])
+        quantity(model["minimum"], _output(domain, model)[1])
 
 
 def seal(project):
@@ -197,7 +214,7 @@ def load(source):
     kind = doc["format"]
     if kind in LEGACY:
         return _migrate(doc)
-    require(kind == FORMAT, "Unsupported project format")
+    require(kind in (V1, FORMAT), "Unsupported project format")
     if "legacy" in doc:
         require(
             isinstance(doc["legacy"], dict) and isinstance(doc["legacy"].get("data"), dict),
@@ -207,7 +224,7 @@ def load(source):
         require(
             isinstance(data.get("format"), str)
             and data["format"] in LEGACY
-            and encode(doc) == encode(_migrate(data)),
+            and encode(doc) == encode(dict(_migrate(data), format=kind)),
             "Legacy digest or envelope mismatch",
         )
         return doc
@@ -224,15 +241,38 @@ def load(source):
     ids = set()
     for name, model in domains.items():
         validate_model(name, model)
+        require(kind == FORMAT or model["version"] == 1, "New model requires shared v2")
         require(duration // model["step_ns"] <= 1000, "Step budget exceeded")
         ids.update(name + "." + part for part in model.get("components", {}))
-        if name == "radio":
+        if name == "radio" and "world" in model:
+            for settings in model["world"]["radios"].values():
+                rate = settings.get("sample_rate", 1e6)
+                require(
+                    type(rate) in (float, int) and 0 < duration * rate <= 2_000_000 * 10**9,
+                    "RF budget exceeded",
+                )
+        elif name == "radio":
             require(
                 duration * model["parameters"]["rate"]["value"] <= 2_000_000 * 10**9,
                 "RF budget exceeded",
             )
     require(isinstance(doc["connections"], list), "Expected connections")
+    driven = set()
     for edge in doc["connections"]:
+        if isinstance(edge, dict):
+            require(
+                kind == FORMAT and set(edge) == {"from", "to", "gain"}, "Invalid signal connection"
+            )
+            require(
+                edge["from"] == "electronics.bus_voltage"
+                and edge["to"] == "radio.amplitude"
+                and {"electronics", "radio"} <= domains.keys(),
+                "Unsupported signal connection",
+            )
+            require(edge["to"] not in driven, "Multiple signal drivers")
+            driven.add(edge["to"])
+            quantity(edge["gain"], domains["radio"]["parameters"]["amplitude"]["unit"] + "/V")
+            continue
         require(
             isinstance(edge, list) and len(edge) == 2 and all(x in ids for x in edge),
             "Unknown component connection",
@@ -244,8 +284,15 @@ def load(source):
         )
         d = e["domain"]
         require(d in domains and d in ENGINES and e["port"] == ENGINES[d].port, "Unsupported event")
+        require(
+            e["port"] in domains[d]["parameters"] and d + "." + e["port"] not in driven,
+            "Missing or driven input",
+        )
         require(type(e["at_ns"]) is int and 0 <= e["at_ns"] < duration, "Invalid event time")
-        require(0 <= quantity(e["input"], UNITS[d][e["port"]]) <= 10000, "Invalid event value")
+        require(
+            0 <= quantity(e["input"], domains[d]["parameters"][e["port"]]["unit"]) <= 10000,
+            "Invalid event value",
+        )
     return doc
 
 
@@ -260,13 +307,25 @@ def _timeline(doc):
         clock.setdefault(end, set()).add(domain)
     for event in doc["events"]:
         clock.setdefault(event["at_ns"], set()).add(event["domain"])
+    if any(isinstance(c, dict) for c in doc["connections"]):
+        for due in clock.values():
+            if "electronics" in due:
+                due.add("radio")
     for tick in sorted(clock):
         yield tick, sorted(clock[tick])
 
 
+def _output(name, model):
+    if name == "radio" and (
+        "world" in model or ("sections" in model and model["source"].startswith("fluxbench.world."))
+    ):
+        return "receiver_iq_power", "FS^2"
+    return OUTPUT[name]
+
+
 def _observation(name, model, tick, adapter=None):
     """Use one evidence envelope even when an engine cannot run."""
-    key, unit = OUTPUT[name]
+    key, unit = _output(name, model)
     return dict(
         domain=name,
         time_ns=tick,
@@ -287,18 +346,17 @@ def run(project):
     doc = load(project)
     results = []
     report = dict(
-        format="fluxbench.results.v1",
+        format="fluxbench.results.v2" if doc["format"] == FORMAT else "fluxbench.results.v1",
         project_sha256=digest(doc),
         seed=doc["seed"],
         results=results,
         simulated=True,
     )
     if "legacy" in doc:
-        for name, model in doc["domains"].items():
-            obs = _observation(name, model, 0)
-            obs["reason"] = "Use the original domain runner for this input"
-            results.append(obs)
-        return dict(report, status="unsupported")
+        report["format"] = "fluxbench.results.v2"
+        from .project_imports import run_import
+
+        return run_import(doc, report)
     engines = {}
     errors = set()
     for name, model in doc["domains"].items():
@@ -307,14 +365,16 @@ def run(project):
             try:
                 instance.load(model)
                 instance.seed(doc["seed"])
-            except (ImportError, ValueError) as exc:
+            except (ImportError, ValueError, KeyError, TypeError, OverflowError, IndexError) as exc:
                 obs = _observation(name, model, 0, instance.name)
                 obs.update(status="not checked", reason=str(exc))
                 results.append(obs)
                 errors.add(name)
             else:
                 engines[name] = instance
+    connection = next((c for c in doc["connections"] if isinstance(c, dict)), None)
     for tick, due in _timeline(doc):
+        voltage = None
         for name in due:
             if not tick or name in errors:
                 continue
@@ -326,6 +386,10 @@ def run(project):
                 continue
             try:
                 obs["value"] = engines[name].step(tick)
+                if name == "electronics":
+                    voltage = obs["value"]
+                    if "circuit" in model:
+                        obs["probe"] = model["circuit"]["probe"]
             except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as exc:
                 errors.add(name)
                 obs.update(status="not checked", reason=str(exc))
@@ -335,6 +399,21 @@ def run(project):
                 obs["status"] = "passed" if obs["value"] >= obs["minimum"] else "failed"
             else:
                 obs.update(status="not checked", reason="No minimum specified")
+        # Sample and hold: propagate only after both previous intervals finish.
+        if (
+            connection
+            and 0 < tick < doc["duration_ns"]
+            and "electronics" in due
+            and "radio" not in errors
+        ):
+            try:
+                require(voltage is not None, "Missing driving voltage")
+                engines["radio"].apply("amplitude", voltage * connection["gain"]["value"])
+            except ValueError as exc:
+                errors.add("radio")
+                obs = _observation("radio", doc["domains"]["radio"], tick, "RF World")
+                obs.update(status="not checked", reason=str(exc))
+                results.append(obs)
         for event in doc["events"]:
             if event["at_ns"] == tick and event["domain"] in engines:
                 engines[event["domain"]].apply(event["port"], event["input"]["value"])
@@ -350,14 +429,31 @@ def execute(action, project):
     if action == "convert":
         return doc
     if action == "inspect":
+        capabilities = {}
+        for name, model in doc["domains"].items():
+            capabilities[name] = []
+            if name not in ENGINES:
+                continue
+            if "legacy" in doc:
+                # Archived configurations are batch inputs, not editable live states.
+                data = doc["legacy"]["data"]
+                parts = data.get("lab", data).get("parts", [])
+                if name == "electronics" and (
+                    "circuit" in data.get("modules", {})
+                    or any(p.get("type") in ("dcSource", "resistor", "capacitor") for p in parts)
+                ):
+                    capabilities[name] = ["ngspice analysis"]
+                elif name == "radio" and (
+                    data["format"].startswith("fluxbench.world.")
+                    or any(p.get("type") == "rfAirPath" for p in parts)
+                ):
+                    capabilities[name] = ["RF World probe"]
+            else:
+                capabilities[name] = ENGINES[name].capabilities()
+                if ENGINES[name].port not in model["parameters"]:
+                    capabilities[name].remove("apply")
         return dict(
-            name=doc["name"],
-            sha256=digest(doc),
-            legacy="legacy" in doc,
-            capabilities={
-                d: ENGINES[d].capabilities() if d in ENGINES and "legacy" not in doc else []
-                for d in doc["domains"]
-            },
+            name=doc["name"], sha256=digest(doc), legacy="legacy" in doc, capabilities=capabilities
         )
     if action == "run":
         return run(doc)
