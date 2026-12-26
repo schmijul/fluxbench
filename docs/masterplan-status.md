@@ -17,7 +17,7 @@ or evidence. Run the commands on the branch tip.
 | F-01 | done | `0416dd3`, `ed6da0e`, `669db77` | `CI=true node --test tests/foundation/sandbox.test.mjs` |
 | F-02 | done | `0416dd3`, `efee9b3` | `CI=true node --test tests/fpga/*.test.mjs tests/verification.test.mjs` and `CI=true node --test tests/foundation/fir.test.mjs` |
 | F-03 | done | `0416dd3`, `6d962f0` | `node --test tests/foundation/ci.test.mjs` |
-| F-04 | done | `0416dd3`, `b1af2d1` | `python3 tests/python/test_world_foundation.py -v` |
+| F-04 | done | `0416dd3`, `b1af2d1`, `eb21c13` | `python3 tests/python/test_world_foundation.py -v` and `python3 -m unittest discover -s tests/python -p 'test_snr*.py' -v` |
 | F-05 | done | `0416dd3`, `b1af2d1` | `PYTHONPATH=python:tests/python python3 -m unittest -v test_world_foundation test_world_bandlimited_delay` |
 | F-06 | done | `828fad1` | `CI=true python3 tests/python/test_hdlstream.py -v` |
 | F-07 | done | `7018539`, `c6d1e12`, `06bd055` | `FLUXBENCH_RUN_SIL_INTEGRATION=1 node --test tests/sil/*.test.mjs` and `PYTHONPATH=python:tests/python python3 -m unittest -v test_foundation_clients test_world_pipe test_modem_verification test_world_report_provenance` |
@@ -78,10 +78,9 @@ temporary working directory open. The bundle step requires a clean tracked tree.
 - **Simulated RF.** Replaying the same seed against `341210b` and this
   branch gave 30.000997 → 10.000997 dB after a quiet first burst,
   20.000997 → 10.000997 dB after a gapped start, and −10.200353 →
-  +0.000078 dB gain at 0.4 fs for a half-sample delay. For non-unit payloads
-  set `signal_power` to the intended mean power. New nonzero tap delays add
+  +0.000078 dB gain at 0.4 fs for a half-sample delay. World v4 estimates active power for non-unit payloads. New nonzero tap delays add
   64 samples of filter latency. Packet sweeps compensate that latency.
-  Direct streams retain it. World v3 reads v1/v2 files with their previous
+  Direct streams retain it. World v4 reads v1/v2/v3 files with their previous
   defaults. See [RF evidence](foundation-rf.md) and [format changes](../CHANGELOG.md).
 - **Simulated firmware.** The original Uno compiler path refused every
   build. A new ATmega328P sketch disables interrupts and places eight NOPs
@@ -97,3 +96,23 @@ temporary working directory open. The bundle step requires a clean tracked tree.
   transfers, the 1 dB negative control and RF-to-HDL backpressure.
   The [phase ledger](foundation-review.md) records detailed checks, platform
   limits and reasons for deferral. No physical measurements were used.
+
+## F-04 follow-up acceptance at eb21c13
+
+Simulated results from the SNR tests above. The baseline uses the same tests
+against `80fcce2`. No physical radio was involved.
+
+| Check | Baseline | Corrected |
+| --- | ---: | ---: |
+| Rayleigh and Rician noise after a quiet start, dBm | −29.997 | −9.997 |
+| Same noise after 90% idle, dBm | −19.997 | −9.997 |
+| AWGN SNR at amplitude 0.1, dB | −10.002 | 9.998 |
+| 3 dB sweep with 768 idle samples after 256 active, dB | 9.030 | 3.010 |
+| Same sweep with interleaved zeros, dB | 9.018 | 2.997 |
+| Padded modem BER over 640,000 bits | 0.00003281 | 0.02291875 |
+| Padded modem upper 95% bound against 0.004 | 0.00349652 (pass) | 0.02687409 (fail) |
+
+The unpadded control yielded 3.010 dB and BER 0.02291875 on both revisions.
+Coherent BPSK theory predicts 0.02287841. The gate uses the bundled threshold
+with trusted callbacks and 2,500 independent packets to resolve the bound.
+See [reference semantics and migration](world-channels.md#active-burst-snr).
