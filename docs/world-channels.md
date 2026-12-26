@@ -22,7 +22,7 @@ All scalar models return a complex array with the same length as the input. Chan
 | Model | Parameters and behavior |
 | --- | --- |
 | `Ideal()` | Pass-through without gain, noise, or delay. |
-| `AWGN(snr_db=30, signal_power=None, snr_mode="fixed")` | Defaults to unit reference power. A unit-power signal sees the requested SNR regardless of earlier bursts or gaps. Set `signal_power` to the intended mean active signal power for other levels. With no explicit power, `snr_mode="average"` freezes the first nonzero transmitted burst (first input block for direct calls), including pauses. Modem sweeps use average mode. |
+| `AWGN(snr_db=30, signal_power=None, snr_mode="active")` | Adds circular complex noise using the active burst reference below. |
 | `Rayleigh(doppler_hz=0, delay_spread=0, path_loss_db=0, snr_db=None)` | Diffuse fading with unit expected total tap power before path loss. A nonzero delay spread adds a second equal-power tap at twice the spread in seconds. |
 | `Rician(k_factor_db=6, ...)` | The Rayleigh diffuse profile plus a constant line-of-sight component at zero delay. The K-factor specifies the ratio of specular to total diffuse power in dB. The delay spread describes the diffuse component. |
 | `Nakagami(m=1, omega=1, doppler_hz=0, path_loss_db=0)` | Flat Nakagami fading. Shape `m` is at least 0.5 and `omega` is mean fading power. Phase is uniform. Nonzero Doppler sets the block-fading coherence interval to `1 / (2 * doppler_hz)` seconds. |
@@ -32,7 +32,15 @@ All scalar models return a complex array with the same length as the input. Chan
 | `TDLProfile(profile="TDL-A", delay_spread=100e-9, doppler_hz=0, path_loss_db=0)` | Uses the tabulated 3GPP TR 38.901 TDL-A through TDL-E excess delays and relative powers. Profiles D and E include a specular component. |
 | `MIMO(matrix)` | Each matrix entry is an independent scalar channel or a complex coefficient. The matrix rows identify receive antennas and columns identify transmit antennas. The input shape is `(tx_antennas, samples)` and the output shape is `(rx_antennas, samples)`. |
 
-The optional `snr_db` on Rayleigh and Rician sets noise power relative to the expected mean received signal power before random fading, including deterministic path loss. Explicit `signal_power` is in received sample-power units. The default `None` skips this noise stage. For all three noise models, `snr_mode='instantaneous'` retains the v1 block-power behavior when no explicit reference is supplied. SNR is signal power divided by total complex noise power. For one sample per symbol this equals Es/N0; for uncoded QPSK Eb/N0 is Es/N0 minus 3.0103 dB. Oversampled waveforms need their own sample-to-symbol energy conversion. For units, a positive `path_loss_db` reduces voltage amplitude by `10 ** (-path_loss_db / 20)`.
+### Active burst SNR
+
+World v4, direct AWGN, Rayleigh and Rician calls, packet sweeps and the modem CI gate use the same default. For each burst, compute the mean squared magnitude of the transmitted IQ over indices where the original complex input is nonzero. Multiply this by the expected path power gain, including deterministic loss and any Nakagami mean power. Divide by `10**(snr_db/10)` to obtain total complex noise power (half per quadrature). A deep fade still reduces instantaneous SNR. Rayleigh and Rician add no channel noise when `snr_db=None`.
+
+One `send()`, one direct `process()` call or one transmitted packet defines a burst. In World, the power is measured after the TX front end in mW. Each link switches references on its receiver clock at the burst start plus common filter latency. Splitting a read or queueing several bursts preserves those boundaries. An idle interval holds the last noise floor, initially zero. A completely silent packet provides no verification evidence. Noise from independent links adds at the receiver.
+
+Exact zeros count as idle. For example, 256 BPSK symbols with magnitude 0.1 have active power 0.01 even with 768 trailing zeros. For information-bearing zero symbols, nonzero idle leakage, a waveform split across calls or a constant absolute noise floor, pass `signal_power` to AWGN, Rayleigh or Rician. This overrides estimation with **expected received power** in the same units, already including path loss. A sweep accepts such a channel object. The declarative modem gate uses the automatic reference.
+
+Legacy worlds retain their original modes and warn when the reference is implicit. `fixed` assumes unit power, `average` freezes the first nonzero burst mean including idle samples, and `instantaneous` uses each processed block after propagation.
 
 Use `channels.estimate_impulse_response(transmitted, received, tap_count)` on aligned, equal-length sounding sequences to estimate discrete complex taps by least squares. The estimator assumes zero input before the first sample and a time-invariant channel over the observation. The transmit sequence must independently excite all requested taps.
 

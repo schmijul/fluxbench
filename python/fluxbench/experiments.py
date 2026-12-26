@@ -16,6 +16,9 @@ from statistics import NormalDist
 from .report_provenance import ReportProvenance, capture_report_provenance
 
 
+SNR_REFERENCE = "mean_active_signal_power"
+
+
 def _bpsk(bits):
     return 0.5 - bits
 
@@ -165,13 +168,13 @@ class ExperimentResults:
     def to_dict(self):
         """Return a versioned, JSON-compatible result."""
         report = asdict(self)
-        report["schemaVersion"] = 5
+        report["schemaVersion"] = 6
         report.pop("provenance")
         if self.provenance is not None:
             report.update(self.provenance.to_dict())
         else:
             report.update(tools=None, modemSourceSha256=None, modemSourceSha256Scope="unavailable")
-        report["snrReference"] = "mean_signal_power"
+        report["snrReference"] = SNR_REFERENCE
         report["rows"] = list(report["rows"])
         report["trials"] = [
             {**record, "failed": trial.failed, "saturation_fraction": trial.saturation_fraction}
@@ -191,6 +194,14 @@ class ExperimentResults:
         output = Path(path)
         output.write_text(_dashboard(self), encoding="utf-8")
         return output
+
+
+def _seed_config(config):
+    # Keep the pre-v6 RNG stream so padding corrections can be compared
+    # using identical bits, fading and Gaussian draws.
+    if config.get("snr_mode") == "active":
+        return dict(config, snr_mode="average")
+    return config
 
 
 def _sweep_channel(model, snr, doppler):
@@ -225,7 +236,7 @@ def _sweep_channel(model, snr, doppler):
         if "doppler_hz" in config:
             config["doppler_hz"] = doppler
     if kind in ("AWGN", "Rayleigh", "Rician"):
-        config.update(snr_db=snr, snr_mode="average")
+        config.update(snr_db=snr, snr_mode="active")
     channels.from_dict(config)
     identity = {k:v for k,v in config.items() if k not in ("snr_db", "doppler_hz")}
     default = {"AWGN": channels.AWGN, "Rayleigh": channels.Rayleigh,
@@ -235,26 +246,23 @@ def _sweep_channel(model, snr, doppler):
         original = {k:v for k,v in default[kind]().to_dict().items() if k not in ("snr_db", "doppler_hz")}
     else:
         original = {k:v for k,v in channels.TDLProfile(config["profile"]).to_dict().items() if k not in ("snr_db","doppler_hz")}
-    if kind == "AWGN":
-        original["snr_mode"] = "average"
     if identity != original:
-        label += ":"+hashlib.sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest()[:10]
+        label += ":"+hashlib.sha256(json.dumps(_seed_config(identity),sort_keys=True).encode()).hexdigest()[:10]
     return label, config
 
 
 class _NoisyPropagation:
-    """Normalized propagation followed by a fixed reference AWGN stage."""
+    """Normalized propagation followed by a burst-referenced AWGN stage."""
     def __init__(self, model, snr, mean_gain):
         from .channels import AWGN
-        self.model, self.noise = model, AWGN(snr, snr_mode="average")
+        self.model, self._noise = model, AWGN(snr)
         self.latency_samples = getattr(model, "latency_samples", 0)
         self.mean_gain = mean_gain
-        self.reference_power = None
 
     def process(self, iq, *, sample_rate, time, rng):
-        self.noise.set_reference_power(self.reference_power*self.mean_gain)
         output = self.model.process(iq, sample_rate=sample_rate,time=time,rng=rng)
-        return self.noise.process(output,sample_rate=sample_rate,time=time,rng=rng)
+        return self._noise._add_noise(output, sample_rate=sample_rate, time=time, rng=rng,
+                                   source=iq, gain=self.mean_gain, latency=self.latency_samples)
 
 
 def _channel_for_point(point):
@@ -372,8 +380,6 @@ class Experiment:
             world.connect(tx, rx, model)
             tx.send(iq, at=ticks/rx.rate)
             linked = world._links[-1].channel
-            if isinstance(linked, _NoisyPropagation):
-                linked.reference_power = tx._reference_power or 0
             # Align the RX window with the packet after the causal filter.
             # Physical tap delays and sampling offsets remain observable.
             latency = getattr(linked, "latency_samples", 0)
@@ -390,6 +396,9 @@ class Experiment:
             rx_samples=rx.stats["rx_samples"] - before["rx_samples"],
             rx_clipped=rx.stats["rx_clipped"] - before["rx_clipped"],
         )
+        if not np.any(iq):
+            return TrialResult(point, trial, seed, None, 0,
+                               "No active signal for SNR verification", **measurements)
         try:
             decoded = np.asarray(self.receiver(samples))
             if decoded.shape != bits.shape or not np.isin(decoded, [0, 1]).all():
@@ -409,7 +418,11 @@ class Experiment:
 
     def _point_trials(self, point):
         import numpy as np
-        digest = hashlib.sha256(json.dumps(asdict(point), sort_keys=True,
+        key_fields = asdict(point)
+        if point.channel_config:
+            config = _seed_config(json.loads(point.channel_config))
+            key_fields["channel_config"] = json.dumps(config, sort_keys=True, separators=(",", ":"))
+        digest = hashlib.sha256(json.dumps(key_fields, sort_keys=True,
                                             separators=(",", ":")).encode()).digest()
         key = tuple(int.from_bytes(digest[i:i+4], "little") for i in range(0, 32, 4))
         trials = []

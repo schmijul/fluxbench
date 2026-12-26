@@ -22,7 +22,7 @@ class OpenSweepTests(unittest.TestCase):
         self.assertEqual(one.to_json(),exp.run(processes=4).to_json())
         self.assertEqual(len(one.rows),16)
         self.assertTrue(all(t.error is None and t.bit_count == 64 for t in one.trials))
-        self.assertEqual(one.to_dict()["schemaVersion"],5)
+        self.assertEqual(one.to_dict()["schemaVersion"],6)
         self.assertEqual(one.requested_trials,3)
         for t in one.trials:
             self.assertEqual(exp.replay(t),t)

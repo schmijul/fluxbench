@@ -1,6 +1,8 @@
 """Streaming complex baseband propagation models for FluxBench."""
 
+from collections import deque
 from copy import deepcopy
+import warnings
 from math import ceil, isfinite
 from typing import Any, Dict
 
@@ -51,17 +53,49 @@ class Ideal(_Channel):
         return _input(iq, sample_rate, time)[0].copy()
 
 
+def _active_power(iq, source=None):
+    """Mean output power at indices carrying nonzero input samples."""
+    active = np.asarray(iq if source is None else source) != 0
+    values = np.asarray(iq)[active]
+    return float(np.mean(np.abs(values) ** 2)) if values.size else 0.0
+
+
 class AWGN(_Channel):
     """Add circular complex Gaussian noise with the requested power SNR."""
 
-    def __init__(self, snr_db=30.0, *, signal_power=None, snr_mode="fixed"):
+    def __init__(self, snr_db=30.0, *, signal_power=None, snr_mode="active"):
         self.snr_db = _finite(snr_db, "snr_db")
         self.signal_power = None if signal_power is None else _finite(signal_power, "signal_power", 0)
-        if snr_mode not in ("fixed", "average", "instantaneous"):
-            raise ValueError("snr_mode must be fixed, average or instantaneous")
+        if snr_mode not in ("active", "fixed", "average", "instantaneous"):
+            raise ValueError("snr_mode must be active, fixed, average or instantaneous")
+        if snr_mode != "active" and self.signal_power is None:
+            warnings.warn(f"Legacy snr_mode={snr_mode!r} can change payload SNR. "
+                          "Use active mode or specify signal_power.", stacklevel=2)
         self.snr_mode = snr_mode
+        self._scheduled_by_world = False
+        self._changes = deque()
+        self._power = 0.0
         self._reference_power = None
         self._config = {"snr_db": self.snr_db, "signal_power": self.signal_power, "snr_mode": snr_mode}
+
+    def _schedule(self, tick, power):
+        if power > 0:
+            self._changes.append((tick, power))
+
+    def _window(self, start, count):
+        """Apply burst changes on the RX clock, independent of read boundaries."""
+        while self._changes and self._changes[0][0] <= start:
+            _, self._power = self._changes.popleft()
+        if not self._changes or self._changes[0][0] >= start + count:
+            return self._power
+        powers = np.empty(count)
+        pos = 0
+        while self._changes and self._changes[0][0] < start + count:
+            tick, power = self._changes.popleft()
+            powers[pos:tick-start] = self._power
+            pos, self._power = tick-start, power
+        powers[pos:] = self._power
+        return powers
 
     def set_reference_power(self, power):
         """Freeze the average signal-reference power once for a link."""
@@ -69,10 +103,18 @@ class AWGN(_Channel):
             self._reference_power = _finite(power, "reference power", 0)
 
     def process(self, iq, *, sample_rate, time, rng):
-        iq, _, _ = _input(iq, sample_rate, time)
+        return self._add_noise(iq, sample_rate=sample_rate, time=time, rng=rng, source=iq)
+
+    def _add_noise(self, iq, *, sample_rate, time, rng, source, gain=1.0, latency=0):
+        iq, sample_rate, time = _input(iq, sample_rate, time)
         if not iq.size:
             return iq.copy()
         power = self.signal_power
+        if power is None and self.snr_mode == "active":
+            start = round(time * sample_rate)
+            if not self._scheduled_by_world:
+                self._schedule(start + latency, _active_power(source))
+            power = self._window(start, iq.size) * gain
         if power is None and self.snr_mode == "fixed":
             power = 1.0
         if power is None:
@@ -221,7 +263,7 @@ class TappedDelayLine(_Channel):
 class Rayleigh(TappedDelayLine):
     """Unit mean-power diffuse fading with an optional two-path power profile."""
 
-    def __init__(self, *, doppler_hz=0.0, delay_spread=0.0, path_loss_db=0.0, snr_db=None, signal_power=None, snr_mode="average", interpolation=None):
+    def __init__(self, *, doppler_hz=0.0, delay_spread=0.0, path_loss_db=0.0, snr_db=None, signal_power=None, snr_mode="active", interpolation=None):
         self.delay_spread = _finite(delay_spread, "delay_spread", 0)
         delays = [0.0, 2 * self.delay_spread] if self.delay_spread else [0.0]
         gains = [1 / np.sqrt(len(delays))] * len(delays)
@@ -248,7 +290,9 @@ class Rayleigh(TappedDelayLine):
         if self._noise is not None:
             if self._noise.snr_mode == "average" and np.size(iq):
                 self.set_reference_power(np.mean(np.abs(iq) ** 2))
-            output = self._noise.process(output, sample_rate=sample_rate, time=time, rng=rng)
+            output = self._noise._add_noise(output, sample_rate=sample_rate, time=time, rng=rng,
+                                         source=iq, gain=10.0 ** (-self.path_loss_db / 10),
+                                         latency=self.latency_samples)
         return output
 
 
@@ -256,7 +300,7 @@ class Rician(Rayleigh):
     """Diffuse Gaussian fading plus a specular path at zero delay."""
 
     def __init__(self, k_factor_db=6.0, *, doppler_hz=0.0, delay_spread=0.0,
-                 path_loss_db=0.0, snr_db=None, signal_power=None, snr_mode="average", interpolation=None):
+                 path_loss_db=0.0, snr_db=None, signal_power=None, snr_mode="active", interpolation=None):
         super().__init__(doppler_hz=doppler_hz, delay_spread=delay_spread,
                          path_loss_db=path_loss_db, snr_db=snr_db, signal_power=signal_power, snr_mode=snr_mode, interpolation=interpolation)
         self.k_factor_db = _finite(k_factor_db, "k_factor_db")
@@ -502,14 +546,14 @@ _MODEL_TYPES = {model.__name__: model for model in (
 
 
 def from_dict(config, *, legacy_defaults=True):
-    """Load unversioned/v1/v2 parameters, or use modern defaults for v3 worlds."""
+    """Load unversioned/v1/v2 parameters, or use modern defaults for new worlds."""
     params = dict(config)
     kind = params.pop("type", None)
     if kind not in _MODEL_TYPES:
         raise ValueError(f"unknown propagation model: {kind!r}")
     if legacy_defaults and kind in ("TappedDelayLine", "Rayleigh", "Rician", "FreeSpace", "TDLProfile"):
         params.setdefault("interpolation", "linear")
-    if legacy_defaults and kind == "AWGN":
+    if legacy_defaults and kind in ("AWGN", "Rayleigh", "Rician"):
         params.setdefault("snr_mode", "average")
     if kind == "MIMO":
         params["matrix"] = [[from_dict(link, legacy_defaults=legacy_defaults) for link in row]

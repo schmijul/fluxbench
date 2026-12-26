@@ -62,7 +62,7 @@ class RFDefaultsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = world.save(Path(directory) / "channel.json")
             data = json.loads(path.read_text())
-            self.assertEqual(data["format"], "fluxbench.world.v3")
+            self.assertEqual(data["format"], "fluxbench.world.v4")
             self.assertAlmostEqual(tone_gain(World.load(path)), 0, delta=.01)
             # v1 and v2 omitted interpolation for linear tap delay. The
             # half-sample two-point interpolator has |H(f)| = |cos(pi*f)|.
@@ -88,9 +88,9 @@ class RFDefaultsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = make_world(channels.AWGN(10)).save(Path(directory) / "noise.json")
             data = json.loads(path.read_text())
-            self.assertEqual(data["links"][0]["channel"].pop("snr_mode"), "fixed")
+            self.assertEqual(data["links"][0]["channel"].pop("snr_mode"), "active")
             # Missing noise modes must be interpreted using the file version.
-            for version, mode, expected in [(1, "instantaneous", 10), (2, "average", 30)]:
+            for version, mode, expected in [(1, "instantaneous", 10), (2, "average", 30), (3, "fixed", 10)]:
                 data["format"] = f"fluxbench.world.v{version}"
                 path.write_text(json.dumps(data))
                 World.load(path).save(path)

@@ -56,6 +56,11 @@ class _Link:
 
     def reset(self):
         self.channel = deepcopy(self.template)
+        noise = getattr(self.channel, "_noise", self.channel)
+        self.active_noise = None
+        if isinstance(noise, channels.AWGN) and noise.snr_mode == "active" and noise.signal_power is None:
+            self.active_noise = noise
+            noise._scheduled_by_world = True
         self.rng = np.random.default_rng([self.tx.world.seed, 2, self.index])
 
 
@@ -75,7 +80,7 @@ class VirtualRadio:
         self._rx_rng = np.random.default_rng([self.world.seed, 1, self._index])
         self._bursts = deque()
         self._tx_end = self._cursor = 0
-        self._reference_power = None
+        self._legacy_power = None
 
     @property
     def profile(self):
@@ -131,8 +136,16 @@ class VirtualRadio:
         t = start / self.rate
         output = self._device.transmit(data, time=t, rng=self._tx_rng)
         self._bursts.append((start, output))
-        if self._reference_power is None and np.any(output):
-            self._reference_power = float(np.mean(np.abs(output) ** 2))
+        power = None
+        for link in self.world._links:
+            if link.tx is self and link.active_noise is not None:
+                if power is None:
+                    power = channels._active_power(output, data)
+                tick = _tick(t, link.rx.rate) + getattr(link.channel, "latency_samples", 0)
+                link.active_noise._schedule(tick, power)
+        # Preserve the first-burst average for historical worlds.
+        if self._legacy_power is None and np.any(output):
+            self._legacy_power = float(np.mean(np.abs(output) ** 2))
         self._tx_end = start + len(data)
         self.world._started = True
         self.world._trace(f"{self.name} · TX input", t, self.rate, data, "FS")
@@ -225,8 +238,8 @@ class VirtualRadio:
             if link.rx is not self:
                 continue
             source = link.tx._sample(self, count)
-            if isinstance(link.channel, (channels.AWGN, channels.Rayleigh)):
-                link.channel.set_reference_power(link.tx._reference_power)
+            if link.active_noise is None and isinstance(link.channel, (channels.AWGN, channels.Rayleigh)):
+                link.channel.set_reference_power(link.tx._legacy_power)
             iq = np.asarray(link.channel.process(source, sample_rate=self.rate, time=start,
                                                  rng=link.rng), dtype=complex)
             if iq.shape != total.shape or not np.isfinite(iq).all():
@@ -441,7 +454,12 @@ class World:
             else:
                 raise ValueError("Only built-in propagation models can be saved")
             links.append(dict(tx=link.tx.name, rx=link.rx.name, channel=config))
-        scenario = dict(format="fluxbench.world.v3", seed=self.seed, resampling=self.resampling,
+        version = "fluxbench.world.v4"
+        # Re-export existing v3 HDL scenarios byte for byte for manifest replay.
+        if getattr(self, "_loaded_v3", False) and not any(
+                link["channel"].get("snr_mode") == "active" for link in links):
+            version = "fluxbench.world.v3"
+        scenario = dict(format=version, seed=self.seed, resampling=self.resampling,
                         radios={r.name: r._device.to_dict() for r in self._radios.values()},
                         links=links)
         path = Path(path)
@@ -452,11 +470,12 @@ class World:
     def load(cls, path, **options):
         """Construct a fresh world using only registered data-only model types."""
         scenario = json.loads(Path(path).read_text(encoding="utf-8"))
-        if scenario.get("format") not in ("fluxbench.world.v1", "fluxbench.world.v2", "fluxbench.world.v3"):
+        if scenario.get("format") not in ("fluxbench.world.v1", "fluxbench.world.v2", "fluxbench.world.v3", "fluxbench.world.v4"):
             raise ValueError("Unsupported RF World format")
         legacy = scenario["format"] == "fluxbench.world.v1"
         options.setdefault("resampling", scenario.get("resampling", "linear" if legacy else "sinc"))
         world = cls(seed=scenario["seed"], **options)
+        world._loaded_v3 = scenario["format"] == "fluxbench.world.v3"
         for name, config in scenario["radios"].items():
             if legacy:
                 config.setdefault("carrier_ppm", 0)
@@ -467,15 +486,16 @@ class World:
                 payload.pop("type")
                 model = MovingLink.from_dict(payload)
             else:
-                if legacy:
+                if legacy or world._loaded_v3:
                     def legacy_noise(p):
                         if p["type"] in ("AWGN", "Rayleigh", "Rician"):
-                            p.setdefault("snr_mode", "instantaneous")
+                            mode = "fixed" if p["type"] == "AWGN" else "average"
+                            p.setdefault("snr_mode", "instantaneous" if legacy else mode)
                         if p["type"] == "MIMO":
                             for row in p["matrix"]:
                                 for child in row:
                                     legacy_noise(child)
                     legacy_noise(payload)
-                model = channels.from_dict(payload, legacy_defaults=scenario["format"] != "fluxbench.world.v3")
+                model = channels.from_dict(payload, legacy_defaults=scenario["format"] in ("fluxbench.world.v1", "fluxbench.world.v2"))
             world.connect(world[link["tx"]], world[link["rx"]], model)
         return world

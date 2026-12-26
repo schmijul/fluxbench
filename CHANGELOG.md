@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- RF World v4, Experiment schema v6 and modem report v4 use [mean active power per burst](docs/world-channels.md#active-burst-snr). This corrects non-unit AWGN levels, fading after quiet starts and false modem passes caused by idle padding. Silent packets cannot pass. Explicit received-power references and legacy v1–v3 world results are preserved. The input suite remains v1. Rerun padded waveforms before relying on old reports.
+
 - Standalone builds use self-contained classic workers so Chromium can start OFDM from a file URL. Windows archives preserve upstream notice bytes. The clean-install test resolves Windows temporary directory aliases before checking the wheel location.
 
 - Synchronize the Workbench footer and Python package versions from the canonical `package.json` version, and check committed mirrors in CI.
@@ -26,7 +28,7 @@
 - RF World fixed-point HDL stimulus/reference vectors include hashes, signed IQ mapping and an explicit manifest comparison status of not checked. The cocotb fixture verified 1,000 samples in Icarus and detected a stuck-ready fault under backpressure.
 
 - Modem CI suite v1 and verification report v1 (superseded by v2 below) run real seeded RF World software simulations, compare one-sided conservative confidence bounds against fixed trial budgets, and return nonzero for failed/unsupported/not checked/insufficient evidence. Confidence is per case, not simultaneous across a suite, and generic BER uses independent packet means rather than assuming independent bits. Reviewed caller-owned callbacks and installed CLI alias are supported; no untrusted manifest code is loaded.
-- RF World v3 saves the resolved tap interpolation and noise reference modes. AWGN defaults to unit reference power, independent of the first burst. New nonzero tap delays use a 129-tap Kaiser-sinc filter with 64 samples of common latency. Direct World reads include this delay. Loading and resaving v1/v2 worlds preserves their original defaults and explicit choices. See [RF channels](docs/world-channels.md) for tail handling.
+- RF World v3 saves the resolved tap interpolation and noise reference modes. In v3 AWGN defaulted to unit reference power, independent of the first burst. New nonzero tap delays use a 129-tap Kaiser-sinc filter with 64 samples of common latency. Direct World reads include this delay. Loading and resaving v1/v2 worlds preserves their original defaults and explicit choices. See [RF channels](docs/world-channels.md) for tail handling.
 
 - Experimental FBW1 C++ client connects local stdio streams to RF World with bounded buffers, explicit flush/error handling and simulated-clock operation. Software fixture tests include million-pair round trips, nonideal propagation and backpressure; a separate CMake client passed on Linux. Windows/macOS, SoapySDR and physical radios remain unverified.
 

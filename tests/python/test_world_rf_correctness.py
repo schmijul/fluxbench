@@ -113,7 +113,7 @@ class RFReferenceTest(unittest.TestCase):
             w.connect(tx,rx,channels.Rician(snr_db=10))
             w.save(config)
             saved=json.loads(config.read_text())
-            self.assertEqual(saved["format"],"fluxbench.world.v3")
+            self.assertEqual(saved["format"],"fluxbench.world.v4")
             saved["format"]="fluxbench.world.v1"
             saved.pop("resampling")
             for cfg in saved["radios"].values():

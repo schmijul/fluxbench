@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from .report_provenance import capture_report_provenance
-from .experiments import Experiment
+from .experiments import Experiment, SNR_REFERENCE
 
 _ALPHA = 0.05
 _CHANNELS = frozenset(("awgn", "rayleigh", "rician", "nakagami",
@@ -196,9 +196,9 @@ def verify_modem_suite(doc, *, transmitter=None, receiver=None):
     status = ("error" if any(c["status"] in ("unsupported","not checked") for c in cases)
               else "failed" if any(c["status"] == "failed" for c in cases) else "passed")
     return {
-        "format": "fluxbench-modem-verification-report", "version": 3, "name": spec["name"],
+        "format": "fluxbench-modem-verification-report", "version": 4, "name": spec["name"],
         "status": status, "confidence": 0.95, "confidenceScope": "per case, not simultaneous",
-        "snrReference": "mean_signal_power", **provenance,
+        "snrReference": SNR_REFERENCE, **provenance,
         "modem": "trusted-developer-callbacks" if custom else "coherent-bpsk",
         "manifestSha256": hashlib.sha256(json.dumps(doc, sort_keys=True, separators=(",",":"), allow_nan=False).encode()).hexdigest(),
         "cases": cases,

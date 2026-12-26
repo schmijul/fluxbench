@@ -18,7 +18,7 @@ presence of its test files. The individual tests provide the evidence.
 | 0.4 | checked | `tests/browser/workspace_recovery.py` | Invalid 500 Hz clock, seven parts after export and reload, damaged storage preserved on recovery. |
 | 0.5 | checked | `tests/fpga/server.test.mjs`, `tests/browser/workspace_recovery.py` | Navigation URLs including /robotics/ returned HTML on the npm start server implementation and static hosting. |
 | 1.1 | checked | `tests/python/test_world_rf_correctness.py`, `tests/studio/ofdm.test.mjs` | Both coherent BPSK intervals contain 0.0233. Three QPSK relative errors are below 10%. |
-| 1.2 | checked | `tests/python/test_world_foundation.py`, `tests/python/test_world_rf_correctness.py` | Tested quiet and gapped starts, split reads and 1,000 to 20,000 sample windows. Unit reference power is the new default. |
+| 1.2 | checked | `tests/python/test_world_foundation.py`, `tests/python/test_world_rf_correctness.py` | Tested quiet and gapped starts, split reads and 1,000 to 20,000 sample windows. World v4 uses mean active power per burst. See `tests/python/test_snr_channels.py`. |
 | 1.3 | checked | `tests/python/test_foundation_rf.py` | Two independent tones give 48 kHz offset and 19.9996 ppm sample drift. |
 | 1.4 | checked | `tests/python/test_foundation_rf.py`, `tests/python/test_world_bandlimited_delay.py` | The bandlimited mode meets the interior EVM target on the documented grid. Finite tests cannot establish a bound for every real delay. |
 | 1.5 | checked | `tests/studio/circuit-ac-source.test.mjs`, `tests/browser/circuit_ac_source.py` | An independently authored ngspice deck and browser solver give gain 20 with an AC-grounded supply. |

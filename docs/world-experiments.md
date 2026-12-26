@@ -43,7 +43,7 @@ The [QPSK reference experiment](../examples/python/rf_world.py) uses a separate 
 
 The transmitter receives a 1-D NumPy array of binary values and may generate any number of IQ samples. The receiver receives complex IQ with the same sample count and should return a 1-D array with one binary decision per transmitted bit. Implement synchronization and equalization in your receiver if your waveform requires them. The default callbacks are one sample per bit with hard-decision BPSK.
 
-Each grid point uses a fresh pair of radios of the selected model for each trial, with the selected clock offset on the receiver relative to the transmitter. The experiment defaults to a 2 MS/s sample rate at 915 MHz. Receiver gain compensates for the difference between the TX and RX full-scale power references. The `gain` constructor argument adds RX gain in dB relative to that reference. With fading channels, channel SNR uses the mean transmit signal power and deterministic path loss, not the instantaneous fade. Reports use the mean-power reference. The receiver clock offset now moves both sampling and carrier frequency by default. Rayleigh and Rician use flat block fading with the default channel settings. Receiver noise, clock offsets and front-end effects can change the SNR at the demodulator.
+Each grid point uses a fresh pair of radios of the selected model for each trial, with the selected clock offset on the receiver relative to the transmitter. The experiment defaults to a 2 MS/s sample rate at 915 MHz. Receiver gain compensates for the difference between the TX and RX full-scale power references. The `gain` constructor argument adds RX gain in dB relative to that reference. Channel SNR uses [mean active signal power](world-channels.md#active-burst-snr) per packet. See the point configuration for explicit `signal_power` overrides. The receiver clock offset now moves both sampling and carrier frequency by default. Rayleigh and Rician use flat block fading with the default channel settings. Receiver noise, clock offsets and front-end effects can change the SNR at the demodulator.
 
 A packet fails if any decoded bit differs or if the transmitter or receiver callback raises an exception or returns an invalid array. Failed callbacks are counted in PER. BER uses only packets with valid binary decisions and is unavailable if no bits could be compared. The intervals use Wilson's binomial formula at 95% confidence by default. The BER interval is nominal when errors are correlated within a packet. Repeat with more trials to estimate rare failures.
 
@@ -51,7 +51,7 @@ Raw EVM is the RMS sample error normalized by the fitted reference RMS after est
 
 Call `experiment.replay(trial)` with a trial record and the original experiment configuration and callbacks to repeat its generated payload and simulated RF conditions. Replay also depends on deterministic callbacks and equivalent model and NumPy versions.
 
-### Open sweep conditions (report schema 5)
+### Open sweep conditions (report schema 6)
 
 ```python
 import fluxbench as fb
@@ -80,7 +80,7 @@ They are evaluated during grid construction, and the resulting configuration is
 validated and frozen in each point. Reconstruct fresh channel and RNG state for every
 trial; mutation of the original object cannot alter a point or its replay. Unsupported
 custom/non-normalized models and nonzero Doppler on AWGN/Ideal are rejected explicitly.
-The separate fixed-reference AWGN stage for Nakagami and TDL uses the configured expected
+The separate active-power AWGN stage for Nakagami and TDL uses the configured expected
 mean path power, not instantaneous fading. TDL fractional tap interpolation still has the
 limitations described in [Propagation models](world-channels.md).
 
@@ -89,7 +89,7 @@ clock reference drift). `doppler_hz=None` preserves the supplied channel's confi
 The optional random starting interval is quantized to receiver ticks and bounded to one
 million samples; the prelude is not counted in packet RX statistics. A separate seed
 controls the starting interval. A seed derived from canonical point parameters and trial
-number is independent of grid order. Schema v5 records the chosen configuration, axes, requested budget, early-stop threshold,
+number is independent of grid order. Schema v6 records the chosen configuration, axes, requested budget, early-stop threshold,
 tool versions and modem source provenance. Every trial includes `filter_latency_samples` (null when sampling failed).
 Sweeps advance the simulated receiver by the common causal filter latency before
 capturing the packet. This excludes 64 startup samples for bandlimited channels,

@@ -8,8 +8,8 @@ fluxbench verify examples/verification/bpsk-modem-suite.json --out evidence
 
 The example is coherent BPSK at 6 dB mean signal SNR over the ideal virtual-radio
 AWGN channel, gated on a one-sided 95% upper BER bound of 0.004. It uses
-real seeded RF World experiments, not saved measurements or simulated reports.
-The SNR definition is signal power divided by complex noise power. For this
+seeded RF World simulations.
+The gate uses [active burst SNR](world-channels.md#active-burst-snr). Exact zeros are idle. Silent packets yield `not checked`. For this
 one-symbol/one-bit BPSK case only, Es/N0 = Eb/N0 = the configured SNR.
 
 The manifest selects channel (AWGN, Rayleigh, Rician, Nakagami, TDL-A–E),
@@ -36,7 +36,7 @@ a suite. The output is software simulation, not hardware validation.
 Reports include actual error counts, compared bits, bounds, seeds, tool
 versions (FluxBench, Python and NumPy), manifest hash and SHA256 of selected
 callback source text (not closures, transitive dependencies or binaries).
-The input manifest remains v1. Report v3 records `filterLatencySamples` per case.
+The input manifest remains v1. Report v4 identifies `mean_active_signal_power` and records `filterLatencySamples` per case.
 For a completed case this gives the common interpolation delay removed before
 decoding, in receiver samples. This is 64 for the named TDL profiles and zero
 for AWGN. Physical path delays remain in the signal. Incomplete cases have a
