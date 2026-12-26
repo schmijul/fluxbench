@@ -36,7 +36,7 @@ a suite. The output is software simulation, not hardware validation.
 Reports include actual error counts, compared bits, bounds, seeds, tool
 versions (FluxBench, Python and NumPy), manifest hash and SHA256 of selected
 callback source text (not closures, transitive dependencies or binaries).
-The input manifest remains v1. Report v4 identifies `mean_active_signal_power` and records `filterLatencySamples` per case.
+Version 1 inputs remain readable. Report v5 identifies `mean_active_signal_power` and records `filterLatencySamples` per case.
 For a completed case this gives the common interpolation delay removed before
 decoding, in receiver samples. This is 64 for the named TDL profiles and zero
 for AWGN. Physical path delays remain in the signal. Incomplete cases have a
@@ -88,3 +88,15 @@ If your own modem script imports adjacent helper modules, install those
 helpers as part of your reviewed Python project or use a correctly configured
 virtual environment without isolated mode. Do not rename the repository or
 edit its Python import paths merely to fix a missing installation.
+
+### Idle leakage and variable envelopes
+
+Use suite version 2 and a positive finite `signal_power` per case for a custom
+waveform with multiple nonzero magnitudes. This is expected received power
+in mW before random fading. For ideal BPSK at amplitude 0.1 set
+`"signal_power": 0.01`, even when the waveform has a long guard interval.
+Version 1 suites remain readable. Without this field the gate only infers
+power for a constant nonzero envelope (relative roundoff up to 1e-12).
+Variable envelopes including almost-silent padding return **not checked**
+and exit 2. Completely silent transmissions cannot pass either way.
+Report version 5 retains the selected reference in each case configuration.

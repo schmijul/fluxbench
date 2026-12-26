@@ -70,6 +70,33 @@ class PacketSnrTests(unittest.TestCase):
                         self.assertAlmostEqual(snr, control, delta=.1)
                     self.assertAlmostEqual(snr, 3, delta=.1)
 
+    def test_idle_leakage_requires_a_declared_reference(self):
+        doc = json.loads((ROOT / "examples/verification/bpsk-modem-suite.json").read_text())
+        case = doc["cases"][0]
+        case.update(snrDb=3, packetBits=256, trials=2500, minTrials=2500)
+        for level in (1e-9, 1e-3):
+            def leaking(bits):
+                return np.pad(bpsk(bits), (0, 768), constant_values=level)
+
+            for explicit in (False, True):
+                with self.subTest(level=level, explicit=explicit):
+                    doc["version"] = 2 if explicit else 1
+                    case.pop("signal_power", None)
+                    if explicit:
+                        case["signal_power"] = .01
+                    result = verify_modem_suite(doc, transmitter=leaking, receiver=decisions)
+                    entry = result["cases"][0]
+                    print(level, explicit, entry["status"], entry["observed"])
+                    if explicit:
+                        self.assertEqual(entry["status"], "failed")
+                        expected = .5 * math.erfc(math.sqrt(10**.3))
+                        self.assertAlmostEqual(entry["observed"], expected,
+                                               delta=5 * math.sqrt(expected*(1-expected)/640000))
+                    else:
+                        self.assertEqual(entry["status"], "not checked")
+                        self.assertIn("signal_power", entry["reason"])
+                    self.assertNotEqual(exit_code(result), 0)
+
     def test_silent_packet_cannot_be_verified(self):
         doc = json.loads((ROOT / "examples/verification/bpsk-modem-suite.json").read_text())
         doc["cases"][0].update(packetBits=256)

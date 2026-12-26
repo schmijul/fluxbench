@@ -110,7 +110,7 @@ class ModemReportTests(unittest.TestCase):
                  for channel in ("awgn", "TDL-E")]
         report = verify_modem_suite(dict(format="fluxbench-modem-verification",
                                          version=1, name="Short burst", cases=cases))
-        self.assertEqual(report["version"], 4)
+        self.assertEqual(report["version"], 5)
         self.assertEqual([x["filterLatencySamples"] for x in report["cases"]], [0, 64])
         self.assertEqual(exit_code(report), 2)
         for entry in report["cases"]:

@@ -59,7 +59,7 @@ class ProvenanceTests(unittest.TestCase):
         spec=json.loads(path.read_text())
         spec["cases"][0].update(trials=2,minTrials=2,packetBits=8)
         report=verify_modem_suite(spec,transmitter=tx,receiver=rx)
-        self.assertEqual(report["version"],4)
+        self.assertEqual(report["version"],5)
         self.assertEqual(report["snrReference"], "mean_active_signal_power")
         self.assertEqual(report["tools"],{"fluxbench":fluxbench.__version__,"python":platform.python_version(),"numpy":np.__version__})
         self.assertEqual(report["cases"][0]["modemSourceSha256"],expected_hash(tx,rx))

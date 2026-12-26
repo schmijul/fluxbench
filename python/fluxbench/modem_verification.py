@@ -32,7 +32,7 @@ def _number(value, name, minimum, maximum):
 def parse_modem_suite(doc):
     if not isinstance(doc, dict) or set(doc) != {"format", "version", "name", "cases"}:
         raise ValueError("Expected a modem verification suite with format, version, name and cases")
-    if doc["format"] != "fluxbench-modem-verification" or type(doc["version"]) is not int or doc["version"] != 1:
+    if doc["format"] != "fluxbench-modem-verification" or type(doc["version"]) is not int or doc["version"] not in (1, 2):
         raise ValueError("Unsupported modem suite format/version")
     if not isinstance(doc["name"], str) or not doc["name"].strip() or len(doc["name"]) > 160 or any(ord(c) < 32 for c in doc["name"]):
         raise ValueError("Invalid suite name")
@@ -40,9 +40,14 @@ def parse_modem_suite(doc):
         raise ValueError("Define between 1 and 32 modem cases")
     ids, cases, total = set(), [], 0
     required = {"id", "channel", "snrDb", "metric", "threshold", "trials", "minTrials", "packetBits", "seed"}
+    optional = {"minComparedBits"}
+    if doc["version"] == 2:
+        optional.add("signal_power")
     for case in doc["cases"]:
-        if not isinstance(case, dict) or not required <= set(case) or set(case) - required - {"minComparedBits"}:
+        if not isinstance(case, dict) or not required <= set(case) or set(case) - required - optional:
             raise ValueError("Each case must define the requested fields; arbitrary code/module fields are not supported")
+        if "signal_power" in case:
+            _number(case["signal_power"], "signal_power", math.nextafter(0., 1.), 1e308)
         ident = case["id"]
         if not isinstance(ident, str) or re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", ident) is None or ident in ids:
             raise ValueError("Each case must have a unique lowercase ID")
@@ -147,7 +152,9 @@ def verify_modem_suite(doc, *, transmitter=None, receiver=None):
             continue
         try:
             experiment = Experiment(transmitter=transmitter, receiver=receiver,
-                                    seed=case["seed"], packet_bits=case["packetBits"])
+                                    seed=case["seed"], packet_bits=case["packetBits"],
+                                    signal_power=case.get("signal_power"),
+                                    require_unambiguous_power=True)
             if entry["modemSourceSha256"] is None:
                 entry["reason"] = "Callback source text unavailable; provenance not checked"
                 continue
@@ -167,6 +174,8 @@ def verify_modem_suite(doc, *, transmitter=None, receiver=None):
                      bitErrors=row.bit_errors, packetErrors=row.packet_errors)
         if row.trial_errors or row.trials != case["trials"] or row.trials < case["minTrials"] or len(result.trials) != row.trials:
             entry["reason"] = "Incomplete or invalid RF World trials; cannot verify"
+            if any(t.error and "requires signal_power" in t.error for t in result.trials):
+                entry["reason"] = "Variable envelope or idle leakage requires signal_power in a v2 case"
             continue
         entry["filterLatencySamples"] = result.trials[0].filter_latency_samples
         if row.compared_bits != row.trials*case["packetBits"] or row.compared_bits < case["minComparedBits"]:
@@ -196,9 +205,9 @@ def verify_modem_suite(doc, *, transmitter=None, receiver=None):
     status = ("error" if any(c["status"] in ("unsupported","not checked") for c in cases)
               else "failed" if any(c["status"] == "failed" for c in cases) else "passed")
     return {
-        "format": "fluxbench-modem-verification-report", "version": 4, "name": spec["name"],
+        "format": "fluxbench-modem-verification-report", "version": 5, "name": spec["name"],
         "status": status, "confidence": 0.95, "confidenceScope": "per case, not simultaneous",
-        "snrReference": SNR_REFERENCE, **provenance,
+        "snrReference": ("per_case" if any("signal_power" in c for c in spec["cases"]) else SNR_REFERENCE), **provenance,
         "modem": "trusted-developer-callbacks" if custom else "coherent-bpsk",
         "manifestSha256": hashlib.sha256(json.dumps(doc, sort_keys=True, separators=(",",":"), allow_nan=False).encode()).hexdigest(),
         "cases": cases,

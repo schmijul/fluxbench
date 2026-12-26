@@ -288,6 +288,7 @@ class Experiment:
     def __init__(
         self, *, transmitter=None, receiver=None, seed=0, packet_bits=256,
         sample_rate=2_000_000, frequency=915_000_000, gain=0, confidence=0.95,
+        signal_power=None, require_unambiguous_power=False,
     ):
         for name, callback in (("transmitter", transmitter), ("receiver", receiver)):
             if callback is not None and not callable(callback):
@@ -299,6 +300,10 @@ class Experiment:
         self.sample_rate = _finite(sample_rate)
         self.frequency = _finite(frequency)
         self.gain = _finite(gain)
+        self.signal_power = None if signal_power is None else _finite(signal_power)
+        if self.signal_power is not None and self.signal_power <= 0:
+            raise ValueError("signal_power must be positive")
+        self.require_unambiguous_power = require_unambiguous_power
         self.confidence = _finite(confidence)
         if self.sample_rate <= 0 or self.frequency <= 0:
             raise ValueError("sample_rate and frequency must be positive")
@@ -377,6 +382,14 @@ class Experiment:
                 ticks = int(np.random.default_rng(start_seed).integers(max_ticks + 1))
             else:
                 ticks = 0
+            noise = getattr(model, "_noise", model)
+            if self.signal_power is not None:
+                noise.signal_power = self.signal_power
+            elif self.require_unambiguous_power:
+                magnitudes = np.abs(iq[iq != 0])
+                if magnitudes.size and not np.allclose(magnitudes, magnitudes[0], rtol=1e-12, atol=0):
+                    return TrialResult(point, trial, seed, None, 0,
+                                       "Variable envelope or idle leakage requires signal_power")
             world.connect(tx, rx, model)
             tx.send(iq, at=ticks/rx.rate)
             linked = world._links[-1].channel

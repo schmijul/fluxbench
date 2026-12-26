@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Modem suite v2 supports per-case `signal_power` in mW. Report v5 marks ambiguous envelopes without a reference as unchecked, including in v1 inputs.
+
 - RF World v4, Experiment schema v6 and modem report v4 use [mean active power per burst](docs/world-channels.md#active-burst-snr). This corrects non-unit AWGN levels, fading after quiet starts and false modem passes caused by idle padding. Silent packets cannot pass. Explicit received-power references and legacy v1–v3 world results are preserved. The input suite remains v1. Rerun padded waveforms before relying on old reports.
 
 - Standalone builds use self-contained classic workers so Chromium can start OFDM from a file URL. Windows archives preserve upstream notice bytes. The clean-install test resolves Windows temporary directory aliases before checking the wheel location.
