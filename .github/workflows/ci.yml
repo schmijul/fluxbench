@@ -80,6 +80,21 @@ jobs:
         run: node cli/fluxbench.mjs run dist/examples/fir.fluxbench.json --backend fpga
       - name: Test Python API including the real native FIR
         run: python3 -m unittest discover -s tests/python -v
+      - name: Fetch five pinned Menagerie references for import checks
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          repository: google-deepmind/mujoco_menagerie
+          ref: 0b8773ab17a2472e819ac366cd9f73d4df352435
+          path: menagerie
+          persist-credentials: false
+          sparse-checkout: |
+            hello_robot_stretch
+            robot_soccer_kit
+            dynamixel_2r
+            bitcraze_crazyflie_2
+            low_cost_robot_arm
+      - name: Verify native robot imports and individual licenses
+        run: PYTHONPATH=python FLUXBENCH_MENAGERIE=menagerie python3 tests/python/accept_robot_import.py
       - name: Test UHD CLI contracts without the optional native runtime
         run: env -u FLUXBENCH_UHD_RUNTIME python3 -m unittest discover -s tests/usrp -v
 
