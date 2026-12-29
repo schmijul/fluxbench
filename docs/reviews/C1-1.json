@@ -1,0 +1,21 @@
+{
+  "node": "C1",
+  "reviewer": "review_c1_1",
+  "commit": "39066db3b60f710dba1be61e55ded9cdb5d3c1b8",
+  "verdict": "accepted",
+  "cases": [
+    "AWGN BPSK at -3 dB Eb/N0. With g = linear Eb/N0, erfc(sqrt(g))/2 = 0.15836832. Observed 0.15814972, interval [0.15034008,0.16617394].",
+    "Rayleigh coherent orthogonal FSK at 3 dB. With u = sqrt(g/(2+g)), (1-u)/2 = 0.14665630. Observed 0.14620209, interval [0.13864724,0.15397901].",
+    "Nakagami m=2 BPSK at 2 dB. (1-u*(1+(1-u^2)/2))/2 = 0.07480818. Observed 0.07433319, interval [0.06877479,0.08015876].",
+    "At 1 MS/s RX, pass the amplitude 0.6 tone at signed 390 kHz, reject amplitude 0.4 carrier at signed 700 kHz. Expected power 0.36. TX rates 1, 0.8, 1.4 MS/s at signs +,-,+ produced 0.35998587, 0.35994036, 0.35993452. All within 0.001 dB. At 1.4 MS/s finite filter peak complex error 0.000101002 slightly exceeded an exploratory 0.0001 waveform tolerance. This is acceptable for the power criterion.",
+    "64-QAM with 92 of 128 bins and Eb/N0 -2 dB. Linear sample ratio 10^(-0.2)*6*92/128 gives 4.347291080813305 dB. Python and Studio agree within 2e-15 dB."
+  ],
+  "commands": [
+    "cd /workspace/C1 && . /workspace/scratch/graph-env",
+    "python3 -m unittest -v test_rf_catalog",
+    "node --test tests/studio/ber-theory.test.mjs tests/studio/ofdm.test.mjs",
+    "python3 - <<'PY'\nfrom math import erfc,sqrt\nimport numpy as np\nfrom rf_catalog import gains, CHANNELS, simulate, interval, reference\nfrom fluxbench import World,channels\nrng=np.random.default_rng(349)\nfor c,m,d in [('AWGN','BPSK',-3),('Rayleigh','FSK',3),('Nakagami','BPSK',2)]:\n    g=10**(d/10)\n    u=sqrt(g/(2+g))\n    exact={'AWGN':erfc(sqrt(g))/2,'Rayleigh':(1-u)/2,'Nakagami':(1-u*(1+(1-u*u)/2))/2}[c]\n    v=simulate(m,np.array([-1,1]),gains(CHANNELS[c],rng),d,rng)\n    a,b=interval(v)\n    print(c,d,exact,v,a,b)\n    assert a<=exact<=b and abs(reference(c,m,d)-exact)<1e-12\nfor rate,offset in [(1e6,7e5),(8e5,-7e5),(1.4e6,7e5)]:\n    w=World()\n    tx=w.add_radio(name='t',frequency=1e9+offset,sample_rate=rate)\n    rx=w.add_radio(name='r',frequency=1e9,sample_rate=1e6)\n    w.connect(tx,rx)\n    t=np.arange(int(rate*.02))/rate\n    f=np.sign(offset)*390000\n    tx.send(.6*np.exp(2j*np.pi*(f-offset)*t)+.4)\n    got=np.r_[rx.receive(77),rx.receive(19923)][200:-200]\n    want=.6*np.exp(2j*np.pi*f*np.arange(200,19800)/1e6)\n    print(rate,offset,np.mean(abs(got)**2),max(abs(got-want)))\n    assert abs(10*np.log10(np.mean(abs(got)**2)/.36))<.001\nprint(channels.convert_snr(-2,64,'ebn0','snr',128/92))\nPY",
+    "node --input-type=module -e \"import {displaySnr,internalSnr} from './dist/studio/ber-theory.mjs'; console.log(displaySnr(internalSnr(-2,64,'ebn0'),64,'snr',128/92),10*Math.log10(10**(-.2)*6*92/128))\" "
+  ],
+  "checks": "5 Python tests passed including all 56 catalog points. Both Studio files passed with zero skips."
+}

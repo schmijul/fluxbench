@@ -57,16 +57,21 @@
     "review": "docs/reviews/B1-1.json"
   },
   "C1": {
-    "status": "review",
+    "status": "accepted",
     "branch": "graph/C1",
     "commit": "39066db3b60f710dba1be61e55ded9cdb5d3c1b8",
     "review_rounds": 1,
-    "commands": [],
+    "commands": [
+      "python3 -m unittest test_rf_catalog test_world test_foundation_rf",
+      "node --test tests/studio/ber-theory.test.mjs tests/studio/ofdm.test.mjs",
+      "python3 tests/browser/studio_ber_theory.py --executable /usr/bin/chromium"
+    ],
     "open_problems": [],
     "needs": [
       "G0"
     ],
-    "builder": "build_c1"
+    "builder": "build_c1",
+    "review": "docs/reviews/C1-1.json"
   },
   "E1": {
     "status": "waiting",
