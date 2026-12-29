@@ -5,6 +5,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from copy import deepcopy
 import math
+from numbers import Integral, Real
 import os
 import re
 import shutil
@@ -14,6 +15,31 @@ import tempfile
 
 MODEL_FIELDS = frozenset({"version", "source", "parameters", "step_ns", "sha256"})
 OPTIONAL_FIELDS = frozenset({"minimum", "components"})
+
+
+def _native_scalar(value, *, boolean):
+    """Emit one finite real JSON number. Never discard axes or imaginary parts."""
+    if type(value) not in (int, float, bool):
+        import numpy as np
+
+        if isinstance(value, np.bool_):
+            value = bool(value)
+        elif isinstance(value, np.timedelta64):
+            raise RuntimeError("Expected a real engine output")
+    if type(value) is bool:
+        if not boolean:
+            raise RuntimeError("Boolean engine output requires unit bool")
+        return int(value)
+    if not isinstance(value, Real):
+        raise RuntimeError("Expected a real scalar engine output")
+    number = int(value) if isinstance(value, Integral) else float(value)
+    if not math.isfinite(number):
+        raise RuntimeError("Nonfinite engine output")
+    if boolean:
+        if number not in (0, 1):
+            raise RuntimeError("Expected binary engine output")
+        return int(number)
+    return number
 
 
 class Engine(ABC):
@@ -30,7 +56,12 @@ class Engine(ABC):
 
     @classmethod
     def accepts(cls, port, value):
-        return port in cls.input_ports and type(value) in (float, int) and -1e12 <= value <= 1e12
+        return (
+            port in cls.input_ports
+            and type(value) in (float, int)
+            and -1e12 <= value <= 1e12
+            and (getattr(cls, "parameter_units", {}).get(port) != "bool" or value in (0, 1))
+        )
 
     @classmethod
     def capabilities(cls):
@@ -78,9 +109,8 @@ class Engine(ABC):
     def step(self, until_ns):
         if type(until_ns) is not int or until_ns <= self.time_ns:
             raise ValueError("Engine time must advance")
-        value = self._advance(until_ns)
-        if not math.isfinite(value):
-            raise RuntimeError("Nonfinite engine output")
+        boolean = getattr(self, "output", (None, None))[1] == "bool"
+        value = _native_scalar(self._advance(until_ns), boolean=boolean)
         self.time_ns = until_ns
         return value
 

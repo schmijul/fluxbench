@@ -459,6 +459,7 @@ def run(project):
             except (
                 RuntimeError,
                 ValueError,
+                TypeError,
                 OSError,
                 ArithmeticError,
                 subprocess.SubprocessError,
@@ -494,7 +495,7 @@ def run(project):
         for dst, port, value in updates:
             try:
                 engines[dst].apply(port, value)
-            except (RuntimeError, ValueError, ArithmeticError) as exc:
+            except (RuntimeError, ValueError, TypeError, ArithmeticError) as exc:
                 fail(dst, str(exc))
         # Never leave a downstream engine running on stale inputs after a
         # source fails, including at initialization or in a feedback loop.

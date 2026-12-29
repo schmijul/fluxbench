@@ -235,7 +235,13 @@ must choose version 2 or later because version 1 describes inert models.
 Use `extra_fields` for additional required model fields validated by
 `validate`. These fields are local to the adapter. Only the envelope keys
 `version`, `source`, `parameters`, `step_ns`, `sha256`, `minimum` and
-`components` are reserved. The output is one scalar per adapter. Restore, snapshot and
+`components` are reserved. The output is one finite real scalar per adapter.
+Integer and floating-point scalars, including NumPy equivalents, become
+native Python numbers before gain multiplication and JSON encoding.
+Only a port with output unit `bool` may emit a Boolean. Its signal is
+encoded as numeric 0 or 1. Arrays, complex or nonfinite outputs leave
+the calculation unchecked. Input quantities still require JSON numbers.
+A writable `bool` input requires numeric 0 or 1. Restore, snapshot and
 reset are inherited for Python state. Override these methods for external
 solver state.
 
