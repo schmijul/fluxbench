@@ -1,6 +1,7 @@
 import { normalize, parseValue } from './circuit-solver.mjs';
 import { kinds, maxParts, modelId, modelOptions, terminals } from './circuit-models.mjs';
 
+const fullDiodeFields = ['cjo', 'm', 'tt', 'bv', 'ibv'];
 export const maxXmlBytes = 4 * 1024 * 1024;
 
 // KiCad's display values use SI notation, unlike SPICE where M means milli.
@@ -20,7 +21,8 @@ export function connections(components, networks) {
   const devices = new Map(),
     pinMaps = new Map(),
     issues = [];
-  for (const { ref, value, model, order, sheet, kp, ac, emission, rs } of components) {
+  for (const component of components) {
+    const { ref, value, model, order, sheet, kp, ac, emission, rs } = component;
     try {
       const k = ref[0]?.toUpperCase();
       if (!/^[RCLVIDEQMOU][a-z0-9_]{0,15}$/i.test(ref) || devices.has(ref))
@@ -40,6 +42,7 @@ export function connections(components, networks) {
         model,
         sheet,
         kp, emission, rs,
+        ...Object.fromEntries(fullDiodeFields.map(key => [key, component[key]])),
         ac,
         value: generic ? componentValue(k, value) : parseValue(value),
       });
@@ -96,9 +99,11 @@ export function importXML(xml) {
       ref: el.getAttribute('ref') || '',
       value: el.querySelector(':scope > value')?.textContent || '',
       model: field('Model'),
-      order: field('Pins'),
+      // Imported symbols have no implicit terminal order, even for sources.
+      order: field('Pins') ?? '',
       sheet: field('Sheet'),
       emission: field('N'), rs: field('RS'),
+      ...Object.fromEntries(fullDiodeFields.map(key => [key, field(key.toUpperCase())])),
       kp: field('KP'),
       ac: field('AC'),
     };
@@ -138,6 +143,8 @@ export function exportXML(input) {
       '</field>' +
       (sheet ? '<field name="Fluxbench.Sheet">' + sheet + '</field>' : '') +
       (p.emission !== undefined ? '<field name="Fluxbench.N">' + p.emission + '</field><field name="Fluxbench.RS">' + p.rs + '</field>' : '') +
+      (p.model === 'fb-d-full-1' ? fullDiodeFields.map(key =>
+        '<field name="Fluxbench.' + key.toUpperCase() + '">' + p[key] + '</field>').join('') : '') +
       (p.kp !== undefined ? '<field name="Fluxbench.KP">' + p.kp + '</field>' : '') +
       (p.ac !== undefined ? '<field name="Fluxbench.AC">' + p.ac + '</field>' : '') +
       '</fields>';
@@ -177,7 +184,9 @@ export function billOfMaterials(input) {
   const groups = new Map();
   for (const p of normalize(input)) {
     const [kind, unit] = kinds[p.id[0]];
-    const key = [p.model, (p.model === 'fb-q-pnp-1' ? 'PNP' : p.model === 'fb-m-pmos-1' ? 'PMOS' : kind) + (p.emission !== undefined ? ' (N=' + p.emission + ' RS=' + p.rs + ')' : '') + (p.kp !== undefined ? ' (KP=' + p.kp + ' A/V²)' : ''), p.value, p.model.startsWith('fb-d-is-') ? 'A IS' : unit].join(',');
+    const key = [p.model, (p.model === 'fb-q-pnp-1' ? 'PNP' : p.model === 'fb-m-pmos-1' ? 'PMOS' : kind) + (p.emission !== undefined ? ' (N=' + p.emission + ' RS=' + p.rs + ')' : '') +
+      (p.model === 'fb-d-full-1' ? ' (' + fullDiodeFields.map(k => k.toUpperCase() + '=' + p[k]).join(' ') + ')' : '') +
+      (p.kp !== undefined ? ' (KP=' + p.kp + ' A/V²)' : ''), p.value, p.model.startsWith('fb-d-is-') || p.model === 'fb-d-full-1' ? 'A IS' : unit].join(',');
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(p.id);
   }

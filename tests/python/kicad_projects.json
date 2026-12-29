@@ -1,0 +1,142 @@
+{
+  "complex_hierarchy/complex_hierarchy.kicad_pro": {
+    "license": "GPL-2.0-or-later",
+    "components": 68,
+    "nets": 52,
+    "pins": 164,
+    "sha256": "afb62d30effa171e41989cdc3852c7105b3f0498f251b885bc23eb07a1c4abb0"
+  },
+  "ecc83/ecc83-pp.kicad_pro": {
+    "license": "GPL-2.0-or-later",
+    "components": 15,
+    "nets": 13,
+    "pins": 33,
+    "sha256": "2e40f5170bdc3911575fd54829feef3a4ad02bfd3410ef9584dabcca9f46bcf8"
+  },
+  "flat_hierarchy/flat_hierarchy.kicad_pro": {
+    "license": "GPL-2.0-or-later",
+    "components": 64,
+    "nets": 117,
+    "pins": 244,
+    "sha256": "132d0c4c0685e1af2aedc0e5adf5d784c58111a8c774dadbbd557d0cf13c4bab"
+  },
+  "interf_u/interf_u.kicad_pro": {
+    "license": "GPL-2.0-or-later",
+    "components": 24,
+    "nets": 173,
+    "pins": 373,
+    "sha256": "2018e528eae7108720e82ddae4431594a82d0c87eaa8f82d824f0b8840af142d"
+  },
+  "kit-dev-coldfire-xilinx_5213/kit-dev-coldfire-xilinx_5213.kicad_pro": {
+    "license": "GPL-2.0-or-later",
+    "components": 160,
+    "nets": 278,
+    "pins": 803,
+    "sha256": "d2068d56cb4c1ef683fad8fac06c29f6b8673bbe01e9644ad9abe171e66f9f79"
+  },
+  "pic_programmer/pic_programmer.kicad_pro": {
+    "license": "GPL-2.0-or-later",
+    "components": 63,
+    "nets": 111,
+    "pins": 236,
+    "sha256": "cae7fc3381222d1825d06fdb349835f311f2fa4293b6e4e9c7d4c678f19d9fb6"
+  },
+  "simulation/analog-multiplier/a-multi.kicad_pro": {
+    "license": "GPL-2.0-or-later",
+    "components": 4,
+    "nets": 4,
+    "pins": 9,
+    "sha256": "5ab06593edd871846c6eca4257cb090246da55b8b115674ae412c023637048de"
+  },
+  "simulation/class-d/Class-D.kicad_pro": {
+    "license": "GPL-2.0-or-later",
+    "components": 39,
+    "nets": 23,
+    "pins": 87,
+    "sha256": "f7c2cdd67f0613e1dc942fd116710f14f3e6f380b1aada2ae578c45c6690de38"
+  },
+  "simulation/ibis/ibis.kicad_pro": {
+    "license": "GPL-2.0-or-later",
+    "components": 19,
+    "nets": 9,
+    "pins": 38,
+    "sha256": "05923759cb6357d97d3f13e76b0e2666e2bc361888f8d1ee3df6a9cc6894aa2f"
+  },
+  "simulation/laser_driver/laser_driver.kicad_pro": {
+    "license": "GPL-2.0-or-later",
+    "components": 13,
+    "nets": 9,
+    "pins": 30,
+    "sha256": "188864b51b81b230d49321d8dbb4f50a96863618c69cec140c7e8bba4fecd3cd"
+  },
+  "simulation/power_supplies/boost/smps-com.kicad_pro": {
+    "license": "GPL-2.0-or-later",
+    "components": 21,
+    "nets": 15,
+    "pins": 48,
+    "sha256": "309d21c8c5038386243177ee951db89b3e94c35d33de6c5d82a9e50ddc76e5d2"
+  },
+  "simulation/power_supplies/royer/royer1.kicad_pro": {
+    "license": "GPL-2.0-or-later",
+    "components": 17,
+    "nets": 10,
+    "pins": 36,
+    "sha256": "ac3d23c505aea93f4fb624e1589e877493816519162a8910eeb7b65c7c94510a"
+  },
+  "simulation/rectifier/rectifier.kicad_pro": {
+    "license": "GPL-2.0-or-later",
+    "components": 5,
+    "nets": 4,
+    "pins": 10,
+    "sha256": "98ddd03ed5d6405b4bce5908300dc9b5172724d0dfa148ac06ca0c1ef7d3f15f"
+  },
+  "simulation/subsheets/mainsheet.kicad_pro": {
+    "license": "GPL-2.0-or-later",
+    "components": 13,
+    "nets": 8,
+    "pins": 26,
+    "sha256": "b929657b3ffbe2f4eef23a6384b39937e3b42250d3bc44ff4b6c0b8d1ac74e44"
+  },
+  "sonde xilinx/sonde xilinx.kicad_pro": {
+    "license": "GPL-2.0-or-later",
+    "components": 25,
+    "nets": 42,
+    "pins": 108,
+    "sha256": "c25d6bf9e854069a3c4ca14dcb2eff3712700d28467d5eb0849809e72129486a"
+  },
+  "stickhub/StickHub.kicad_pro": {
+    "license": "GPL-2.0-or-later",
+    "components": 94,
+    "nets": 47,
+    "pins": 266,
+    "sha256": "a5a5c51bb580a2b578b1633fae41e6f87a0506bd8a11ad02bd801bad3d6600b3"
+  },
+  "test_xil_95108/carte_test.kicad_pro": {
+    "license": "GPL-2.0-or-later",
+    "components": 42,
+    "nets": 100,
+    "pins": 259,
+    "sha256": "aa4e0b74b8bff0974b7513b26ad484ed33940f49b9d431c3c41f4efe023f571d"
+  },
+  "tiny_tapeout/tinytapeout-demo.kicad_pro": {
+    "license": "Apache-2.0",
+    "components": 150,
+    "nets": 114,
+    "pins": 584,
+    "sha256": "b608fdb2789dffccd262aae7e88817eb62add8a0c84b2982ddc621aab8779ba3"
+  },
+  "video/video.kicad_pro": {
+    "license": "GPL-2.0-or-later",
+    "components": 189,
+    "nets": 588,
+    "pins": 2033,
+    "sha256": "7befa5532bf5010a77ca59a63ff1877ca6ff842118160b0de0ccb9c2a37fbd41"
+  },
+  "vme-wren/vme-wren.kicad_pro": {
+    "license": "GPL-2.0-or-later",
+    "components": 1507,
+    "nets": 1800,
+    "pins": 6811,
+    "sha256": "fde34515a900f1c90fbf91f27652ce4e4a32739c71843015ddb558bd8fbcd29e"
+  }
+}

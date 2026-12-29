@@ -1,5 +1,9 @@
 """Small original connectivity fixtures, independent of the KiCad installation."""
 import unittest
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
 from fluxbench.kicad import parse_netlist
 
@@ -38,9 +42,22 @@ class KiCad(unittest.TestCase):
             self.assertFalse(p["mapping"]["found"])
             self.assertNotIn("terminals", p["components"]["D1"])
 
+    def test_unwired_library_pin_prevents_assignment(self):
+        xml = XML.replace('<value>1N4148', '<libsource lib="Demo" part="D"/><value>1N4148')
+        library = """<libparts><libpart lib="Demo" part="D"><pins>
+            <pin num="1"/><pin num="2"/><pin num="3"/>
+            </pins></libpart></libparts>"""
+        project = parse_netlist(xml.replace("</export>", library + "</export>"))
+        self.assertIn("D1", project["mapping"]["similar"])
+        self.assertNotIn("terminals", project["components"]["D1"])
+
     def test_ambiguous_connectivity(self):
         for xml in (XML.replace("/ctrl/", "/Ctrl/"), XML.replace("A8", "A7"),
                     XML.replace('ref="U1" pin="A8"', 'ref="U2" pin="A8"'),
                     "<!DOCTYPE export>" + XML, "<export/>"):
             with self.assertRaises(ValueError):
                 parse_netlist(xml)
+
+
+if __name__ == "__main__":
+    unittest.main()
