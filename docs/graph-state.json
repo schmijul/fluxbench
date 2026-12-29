@@ -1,13 +1,14 @@
 {
   "G0": {
-    "status": "review",
+    "status": "building",
     "branch": "graph/G0",
     "commit": "56c855889f26fa1ea3586224eb6dd023501e00df",
     "review_rounds": 1,
     "commands": [],
     "open_problems": [],
     "needs": [],
-    "builder": "build_g0"
+    "builder": "build_g0",
+    "review": "docs/reviews/G0-1.json"
   },
   "A1": {
     "status": "waiting",

@@ -1,0 +1,40 @@
+{
+  "node": "G0",
+  "commit": "56c855889f26fa1ea3586224eb6dd023501e00df",
+  "reviewer": "review_g0_1",
+  "verdict": "rejected",
+  "cases": [
+    {
+      "inputs": "v3 ideal AWGN, seed 600, nominal amplitude 2 sqrt(mW), 6.020599913 dB, events 0, 0.5 and 2 at 0, 200 and 400 ms",
+      "reference": "Noise power 4/4 = 1 mW. Expected total power 1, 1.25, 5 mW.",
+      "outcome": "Pass. Measured 1.000829, 1.250396, 4.996822 mW."
+    },
+    {
+      "inputs": "Self-feedback, 8 V initial input, amplifier gain 2, return gain -0.25 V/V",
+      "reference": "First output 16 V. Each subsequent output equals -0.5 times the previous output.",
+      "outcome": "Pass. 16, -8, 4 V."
+    },
+    {
+      "inputs": "Same feedback with gain unit V/A",
+      "reference": "V/A times V gives V²/A, incompatible with a V input.",
+      "outcome": "Pass. Rejected with Expected quantity in unit V/V."
+    },
+    {
+      "inputs": "Registered filterbank declares extra_fields=('sections',), sections=[0.25,3], 2 V input, 1 V/V connection to gain.vin",
+      "reference": "2 × 0.25 × 3 = 1.5 V. Amplifier output should be 16, 3, 3 V.",
+      "outcome": "Fail. shared.seal raises KeyError: 'filterbank' at shared.py:378 because _output assumes the sections field means an archive, even for native adapters.",
+      "command": "A"
+    },
+    {
+      "inputs": "Same engine and signal with extra_fields=('world',), world=[0.25,3]",
+      "reference": "Same 1.5 V source and 16, 3, 3 V output. The declared extra field is a list of coefficients.",
+      "outcome": "Fail. shared.run raises AttributeError at engines.py:40. Engine.load assumes all world fields are RF dictionaries.",
+      "command": "B"
+    }
+  ],
+  "commands": {
+    "A": "cd /workspace/G0 && . /workspace/scratch/graph-env && python3 - <<'PY'\nfrom fluxbench import shared, engines\ndef q(v,u): return dict(value=v, unit=u)\ndef model(parameters,**fields):\n    return dict(version=1,source='review',step_ns=200000000,parameters=parameters,**fields)\ndef project(domains,connections=[],events=[]):\n    return shared.seal(dict(format=shared.FORMAT,name='review',seed=600,duration_ns=600000000,domains=domains,connections=connections,events=events))\nrf=model(dict(amplitude=q(2,'sqrt(mW)'),rate=q(1000000,'Hz'),frequency=q(915e6,'Hz'),snr=q(6.020599913,'dB')))\nev=[dict(domain='radio',port='amplitude',at_ns=i*200000000,input=q(x,'sqrt(mW)')) for i,x in enumerate([0,0.5,2])]\nprint('power', [r['value'] for r in shared.run(project(dict(radio=rf),events=ev))['results']])\n@engines.register_engine\nclass Gain(engines.Engine):\n    domain,name='gain','amp'\n    input_ports=('vin',)\n    parameter_units={'vin':'V'}\n    output=('vout','V')\n    def _advance(self,t): return self.params['vin']*2\np=project(dict(gain=model(dict(vin=q(8,'V')))),[{'from':'gain.vout','to':'gain.vin','gain':q(-0.25,'V/V')}])\nprint('negative feedback',[r['value'] for r in shared.run(p)['results']])\np['connections'][0]['gain']['unit']='V/A'\ntry: shared.load(p)\nexcept ValueError as exc: print('wrong unit',exc)\n@engines.register_engine\nclass Filter(Gain):\n    domain,name='filterbank','gain sections'\n    extra_fields=('sections',)\n    def _advance(self,t):\n        import math\n        return self.params['vin']*math.prod(self.model['sections'])\nf=model(dict(vin=q(2,'V')),sections=[0.25,3])\np=project(dict(filterbank=f,gain=model(dict(vin=q(8,'V')))),[{'from':'filterbank.vout','to':'gain.vin','gain':q(1,'V/V')}])\nprint(shared.run(p))\nPY",
+    "B": "cd /workspace/G0 && . /workspace/scratch/graph-env && python3 - <<'PY'\nfrom fluxbench import shared, engines\ndef q(v,u): return dict(value=v, unit=u)\ndef model(parameters,**fields):\n    return dict(version=1,source='review',step_ns=200000000,parameters=parameters,**fields)\ndef project(domains,connections=[],events=[]):\n    return shared.seal(dict(format=shared.FORMAT,name='review',seed=600,duration_ns=600000000,domains=domains,connections=connections,events=events))\nrf=model(dict(amplitude=q(2,'sqrt(mW)'),rate=q(1000000,'Hz'),frequency=q(915e6,'Hz'),snr=q(6.020599913,'dB')))\nev=[dict(domain='radio',port='amplitude',at_ns=i*200000000,input=q(x,'sqrt(mW)')) for i,x in enumerate([0,0.5,2])]\nprint('power', [r['value'] for r in shared.run(project(dict(radio=rf),events=ev))['results']])\n@engines.register_engine\nclass Gain(engines.Engine):\n    domain,name='gain','amp'\n    input_ports=('vin',)\n    parameter_units={'vin':'V'}\n    output=('vout','V')\n    def _advance(self,t): return self.params['vin']*2\np=project(dict(gain=model(dict(vin=q(8,'V')))),[{'from':'gain.vout','to':'gain.vin','gain':q(-0.25,'V/V')}])\nprint('negative feedback',[r['value'] for r in shared.run(p)['results']])\np['connections'][0]['gain']['unit']='V/A'\ntry: shared.load(p)\nexcept ValueError as exc: print('wrong unit',exc)\n@engines.register_engine\nclass Filter(Gain):\n    domain,name='filterbank','gain world'\n    extra_fields=('world',)\n    def _advance(self,t):\n        import math\n        return self.params['vin']*math.prod(self.model['world'])\nf=model(dict(vin=q(2,'V')),world=[0.25,3])\np=project(dict(filterbank=f,gain=model(dict(vin=q(8,'V')))),[{'from':'filterbank.vout','to':'gain.vin','gain':q(1,'V/V')}])\nprint(shared.run(p))\nPY"
+  },
+  "scope": "F-25 scope is documented correctly. Full parity remains partial as inventoried in docs/operation-gaps.md."
+}
