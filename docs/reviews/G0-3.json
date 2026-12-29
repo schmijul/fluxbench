@@ -1,0 +1,38 @@
+{
+  "node": "G0",
+  "commit": "2a9e4c8471aa04de20ed5972291465c718524c07",
+  "reviewer": "review_g0_3",
+  "verdict": "accepted",
+  "cases": [
+    {
+      "inputs": "AWGN, 0 dB path loss, 7 dB SNR, IQ (0.3,0.4), TX full scale -5 dBm plus 2 dB gain, nominal amplitude 0.8. Events at 0,150,300 ms select 0,0.8,0.08.",
+      "reference": "Complex additive variance = (0.5*0.8)^2 * 10^((-5+2-0-7)/10) = 0.016000000 mW at each amplitude. Constant carrier and zero Doppler allow mean subtraction.",
+      "outcome": "Passed within 1.5%. Measured [0.01610043, 0.01595843, 0.0161348] mW. First interval of shared.run also matched the silent noise floor."
+    },
+    {
+      "inputs": "Rayleigh, 6 dB path loss, 7 dB SNR, IQ (0.3,0.4), TX full scale -5 dBm plus 2 dB gain, nominal amplitude 0.8. Events at 0,150,300 ms select 0,0.8,0.08.",
+      "reference": "Complex additive variance = (0.5*0.8)^2 * 10^((-5+2-6-7)/10) = 0.004019018 mW at each amplitude. Constant carrier and zero Doppler allow mean subtraction.",
+      "outcome": "Passed within 1.5%. Measured [0.00404441, 0.0040086, 0.00405264] mW. First interval of shared.run also matched the silent noise floor."
+    },
+    {
+      "inputs": "Rician, 6 dB path loss, 7 dB SNR, IQ (0.3,0.4), TX full scale -5 dBm plus 2 dB gain, nominal amplitude 0.8. Events at 0,150,300 ms select 0,0.8,0.08.",
+      "reference": "Complex additive variance = (0.5*0.8)^2 * 10^((-5+2-6-7)/10) = 0.004019018 mW at each amplitude. Constant carrier and zero Doppler allow mean subtraction.",
+      "outcome": "Passed within 1.5%. Measured [0.00404441, 0.0040086, 0.00405264] mW. First interval of shared.run also matched the silent noise floor."
+    },
+    {
+      "inputs": "Two test-only adapters. Ramp t+u sampled every 4 ns with u changing from -3 to 2 at 5 ns. Both inputs to a 3 ns subtractor driven with gains 2 and -1, initial values 3 and 4.",
+      "reference": "Sample and hold with old inputs at each right boundary gives -1 until the first publication and 3 times the last published ramp thereafter.",
+      "outcome": "Exact match at 3,4,5,6,8,9,11 ns with -1,-1,3,6,6,30,30 V respectively."
+    },
+    {
+      "inputs": "Replace second gain unit with V/s for velocity driving voltage.",
+      "reference": "Declared contract requires V/m/s for destination V and source m/s.",
+      "outcome": "Correctly rejected before execution with Expected quantity in unit V/m/s."
+    }
+  ],
+  "scope": "G0 specifies F-25 scope. The inventory excludes viewing actions and retains open computation, import, export and check gaps. Full parity remains partial.",
+  "commands": [
+    "cd /workspace/G0 && . /workspace/scratch/graph-env && python3 -m unittest test_graph_contract && python3 -m unittest test_shared_core -k f25 && python3 -m unittest test_project_engines -k inventory",
+    "cd /workspace/G0 && . /workspace/scratch/graph-env && python3 - <<'PYTEST'\nfrom fluxbench import shared as s, engines as e, channels as c\nimport numpy as np\ndef q(v,u): return dict(value=v,unit=u)\ndef model(step,**p): return dict(source='review',version=1,step_ns=step,parameters=p)\ndef project(d,t,ev=[],con=[]): return s.seal(dict(name='independent',format=s.FORMAT,domains=d,seed=1485,duration_ns=t,events=ev,connections=con))\ndef ev(t,d,k,v,u):return dict(at_ns=t,domain=d,port=k,input=q(v,u))\ndef wire(a,b,g,u): return {'from':a,'to':b,'gain':q(g,u)}\nfor kind in [c.AWGN,c.Rayleigh,c.Rician]:\n    kw={} if kind==c.AWGN else {'path_loss_db':6}\n    ch=kind(snr_db=7,**kw)\n    w=dict(format=\"fluxbench.world.v4\",seed=1485,radios=dict(tx=dict(frequency=1e9,sample_rate=1e6,gain=2,tx_full_scale_dbm=-5),rx=dict(frequency=1e9,sample_rate=1e6)),links=[dict(tx=\"tx\",rx=\"rx\",channel=ch.to_dict())])\n    r=dict(model(150000000,amplitude=q(.8,'FS')),version=2,stimuli={'tx':[[.3,.4]]},receiver='rx',world=w)\n    p=project({'radio':r},450000000,[ev(t,'radio','amplitude',v,'FS') for t,v in [(0,0),(150000000,.8),(300000000,.08)]])\n    a=s.engine('radio',project_format=s.FORMAT)\n    a.load(p['domains']['radio'])\n    target=.16*10**((-10-kw.get('path_loss_db',0))/10)\n    vals=[]\n    for i,event in enumerate(p['events'],1):\n        a.apply('amplitude',event['input']['value'])\n        a.step(i*150000000)\n        vals.append(float(np.var(a.samples[100:])))\n    print(kind.__name__,target,vals)\n    np.testing.assert_allclose(vals,target,rtol=.015)\n    assert abs(s.run(p)['results'][0]['value']/target-1)<.015\n@e.register_engine\nclass Ramp(e.Engine):\n    domain=name='ramp'\n    input_ports=('u',)\n    parameter_units={'u':'m/s'}\n    output=('v','m/s')\n    def _advance(self,t):return np.int16(self.params['u']+t)\n@e.register_engine\nclass Diff(e.Engine):\n    domain=name='diff'\n    input_ports=('a','b')\n    parameter_units={'a':'V','b':'V'}\n    output=('z','V')\n    def _advance(self,t):return self.params['a']-self.params['b']\nd={'ramp':model(4,u=q(-3,'m/s')),'diff':model(3,a=q(3,'V'),b=q(4,'V'))}\ncon=[wire('ramp.v','diff.a',2,'V/m/s'),wire('ramp.v','diff.b',-1,'V/m/s')]\np=project(d,11,[ev(5,'ramp','u',2,'m/s')],con)\nout=[(o['time_ns'],o['value']) for o in s.run(p)['results'] if o['domain']=='diff']\nprint(out)\nassert out==[(3,-1),(4,-1),(5,3),(6,6),(8,6),(9,30),(11,30)]\ncon[1]['gain']['unit']='V/s'\ntry: project(d,11,[],con)\nexcept ValueError as ex: print(ex)\nelse: raise AssertionError\nPYTEST"
+  ]
+}

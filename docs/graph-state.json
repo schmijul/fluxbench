@@ -1,16 +1,16 @@
 {
   "G0": {
-    "status": "review",
+    "status": "accepted",
     "branch": "graph/G0",
     "commit": "2a9e4c8471aa04de20ed5972291465c718524c07",
     "review_rounds": 3,
-    "commands": [],
-    "open_problems": [
-      "Resolve findings in docs/reviews/G0-2.json"
+    "commands": [
+      "python3 -m unittest test_graph_contract test_shared_core test_project_engines test_graph_guard"
     ],
+    "open_problems": [],
     "needs": [],
     "builder": "build_g0",
-    "review": "docs/reviews/G0-2.json"
+    "review": "docs/reviews/G0-3.json"
   },
   "A1": {
     "status": "waiting",
