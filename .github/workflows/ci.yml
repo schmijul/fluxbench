@@ -70,7 +70,7 @@ jobs:
       - name: Install RF test tools
         run: |
           python3 -m venv "$RUNNER_TEMP/fluxbench-tests"
-          "$RUNNER_TEMP/fluxbench-tests/bin/python" -m pip install numpy onnx onnxruntime cocotb==2.0.1
+          "$RUNNER_TEMP/fluxbench-tests/bin/python" -m pip install numpy onnx onnxruntime cocotb==2.0.1 mujoco==3.3.7
           echo "$RUNNER_TEMP/fluxbench-tests/bin" >> "$GITHUB_PATH"
       - name: Run the complete Node suite including firmware
         run: node --test

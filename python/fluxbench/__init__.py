@@ -534,3 +534,6 @@ def __getattr__(name):
 
 def __dir__():
     return sorted(set(globals()).union(_WORLD_API))
+
+# Register the data-only adapter. Native bindings load on execution.
+from . import engine_mujoco

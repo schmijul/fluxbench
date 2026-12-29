@@ -12,6 +12,7 @@ requires-python = ">=3.9"
 packages = ["fluxbench"]
 
 [project.optional-dependencies]
+robotics = ["mujoco==3.3.7"]
 arrays = ["numpy>=1.23"]
 world = ["numpy>=1.23"]
 

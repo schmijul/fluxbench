@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Shared robotics v2 runs [MuJoCo](docs/engine-mujoco.md) with the optional robotics extra. Robotics v1 stays descriptive.
+
 - Shared v3 registers independent adapters and routes unit-checked signals. AWGN, Rayleigh and Rician keep a nominal noise reference as transmit amplitude changes. Reducing amplitude from 1 to 0.1 now takes 10 dB SNR to −10 dB. Shared v1 and v2 retain their original results. See [the adapter contract](docs/shared-core.md).
 
 - Shared project v2 runs stored RC circuits and RF Worlds, including voltage-driven transmitter amplitude. Result v2 reports supported calculations and exclusions for imported projects that previously returned only unsupported. Native v1 remains unchanged. See [the simulated example](docs/shared-core.md#shared-v2-and-result-v2) and [remaining operation gaps](docs/operation-gaps.md).
