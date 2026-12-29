@@ -36,16 +36,19 @@
     ]
   },
   "B1": {
-    "status": "review",
+    "status": "accepted",
     "branch": "graph/B1",
     "commit": "4622d2fd7bb4042762c706a79f46578e29eec93a",
     "review_rounds": 1,
-    "commands": [],
+    "commands": [
+      "python3 -m unittest test_engine_mujoco test_registered_robot test_graph_contract test_shared_core test_project_engines"
+    ],
     "open_problems": [],
     "needs": [
       "G0"
     ],
-    "builder": "build_b1"
+    "builder": "build_b1",
+    "review": "docs/reviews/B1-1.json"
   },
   "C1": {
     "status": "building",
