@@ -30,10 +30,10 @@
     "review": "docs/reviews/A1-1.json"
   },
   "A2": {
-    "status": "building",
+    "status": "review",
     "branch": "graph/A2",
-    "commit": null,
-    "review_rounds": 0,
+    "commit": "c8d2fd5665536b38bd74336946a1d7e68f5f201e",
+    "review_rounds": 1,
     "commands": [],
     "open_problems": [],
     "needs": [
