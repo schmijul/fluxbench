@@ -1,0 +1,123 @@
+{
+  "G0": {
+    "status": "building",
+    "branch": "graph/G0",
+    "commit": "45923cc",
+    "review_rounds": 0,
+    "commands": [],
+    "open_problems": [],
+    "needs": []
+  },
+  "A1": {
+    "status": "waiting",
+    "branch": "graph/A1",
+    "commit": null,
+    "review_rounds": 0,
+    "commands": [],
+    "open_problems": [],
+    "needs": [
+      "G0"
+    ]
+  },
+  "A2": {
+    "status": "waiting",
+    "branch": "graph/A2",
+    "commit": null,
+    "review_rounds": 0,
+    "commands": [],
+    "open_problems": [],
+    "needs": [
+      "A1"
+    ]
+  },
+  "B1": {
+    "status": "waiting",
+    "branch": "graph/B1",
+    "commit": null,
+    "review_rounds": 0,
+    "commands": [],
+    "open_problems": [],
+    "needs": [
+      "G0"
+    ]
+  },
+  "C1": {
+    "status": "waiting",
+    "branch": "graph/C1",
+    "commit": null,
+    "review_rounds": 0,
+    "commands": [],
+    "open_problems": [],
+    "needs": [
+      "G0"
+    ]
+  },
+  "E1": {
+    "status": "waiting",
+    "branch": "graph/E1",
+    "commit": null,
+    "review_rounds": 0,
+    "commands": [],
+    "open_problems": [],
+    "needs": [
+      "A1",
+      "B1",
+      "C1"
+    ]
+  },
+  "E2": {
+    "status": "waiting",
+    "branch": "graph/E2",
+    "commit": null,
+    "review_rounds": 0,
+    "commands": [],
+    "open_problems": [],
+    "needs": [
+      "E1"
+    ]
+  },
+  "D1": {
+    "status": "waiting",
+    "branch": "graph/D1",
+    "commit": null,
+    "review_rounds": 0,
+    "commands": [],
+    "open_problems": [],
+    "needs": [
+      "A1"
+    ]
+  },
+  "D2": {
+    "status": "waiting",
+    "branch": "graph/D2",
+    "commit": null,
+    "review_rounds": 0,
+    "commands": [],
+    "open_problems": [],
+    "needs": [
+      "D1"
+    ]
+  },
+  "B2": {
+    "status": "waiting",
+    "branch": "graph/B2",
+    "commit": null,
+    "review_rounds": 0,
+    "commands": [],
+    "open_problems": [],
+    "needs": [
+      "B1"
+    ]
+  },
+  "C2": {
+    "status": "waiting",
+    "branch": "graph/C2",
+    "commit": null,
+    "review_rounds": 0,
+    "commands": [],
+    "open_problems": [],
+    "needs": [
+      "C1"
+    ]
+  }
+}
