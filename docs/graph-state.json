@@ -6,7 +6,8 @@
     "review_rounds": 0,
     "commands": [],
     "open_problems": [],
-    "needs": []
+    "needs": [],
+    "builder": "build_g0"
   },
   "A1": {
     "status": "waiting",
