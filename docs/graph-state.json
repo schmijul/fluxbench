@@ -154,7 +154,7 @@
     "review": "docs/reviews/B2-2.json"
   },
   "C2": {
-    "status": "waiting",
+    "status": "building",
     "branch": "graph/C2",
     "commit": null,
     "review_rounds": 0,
@@ -162,6 +162,7 @@
     "open_problems": [],
     "needs": [
       "C1"
-    ]
+    ],
+    "builder": "build_c2"
   }
 }
