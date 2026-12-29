@@ -233,7 +233,9 @@ declared unit. Only `input_ports` accept events or connections. Override
 The model `version` defaults to 1. New firmware and robotics adapters
 must choose version 2 or later because version 1 describes inert models.
 Use `extra_fields` for additional required model fields validated by
-`validate`. The output is one scalar per adapter. Restore, snapshot and
+`validate`. These fields are local to the adapter. Only the envelope keys
+`version`, `source`, `parameters`, `step_ns`, `sha256`, `minimum` and
+`components` are reserved. The output is one scalar per adapter. Restore, snapshot and
 reset are inherited for Python state. Override these methods for external
 solver state.
 

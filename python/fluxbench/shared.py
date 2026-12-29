@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 import subprocess
 
-from .engines import ENGINES, engine
+from .engines import ENGINES, MODEL_FIELDS, OPTIONAL_FIELDS, engine
 
 FORMAT = "fluxbench.shared.v3"
 V2 = "fluxbench.shared.v2"
@@ -71,7 +71,7 @@ def _plugin(domain, model):
 
 def validate_model(domain, model):
     require((domain in UNITS or domain in ENGINES) and isinstance(model, dict), "Unknown domain")
-    keys = {"version", "source", "parameters", "step_ns", "sha256"}
+    keys = set(MODEL_FIELDS)
     from .project_models import circuit_inputs, radio_inputs
 
     plugin = _plugin(domain, model)
@@ -90,7 +90,7 @@ def validate_model(domain, model):
             units = {"amplitude": "FS"}
         else:
             raise ValueError("Expected circuit or RF World")
-    require(keys <= model.keys() <= keys | {"minimum", "components"}, "Invalid model fields")
+    require(keys <= model.keys() <= keys | OPTIONAL_FIELDS, "Invalid model fields")
     require(
         model["sha256"] == digest({k: v for k, v in model.items() if k != "sha256"}),
         "Model digest mismatch",
@@ -369,7 +369,9 @@ def _timeline(doc):
 
 def _output(name, model):
     plugin = _plugin(name, model)
-    if plugin and "sections" not in model:
+    # Only native models have the mandatory parameter envelope. All extra
+    # fields (including "sections") belong to the registered adapter.
+    if plugin and "parameters" in model:
         return plugin.output
     if name == "radio" and (
         "world" in model or ("sections" in model and model["source"].startswith("fluxbench.world."))
@@ -543,9 +545,10 @@ def execute(action, project):
                 ):
                     capabilities[name] = ["RF World probe"]
             else:
-                capabilities[name] = ENGINES[name].capabilities()
-                if not set(ENGINES[name].input_ports).intersection(model["parameters"]):
-                    capabilities[name].remove("apply")
+                writable = set(ENGINES[name].input_ports).intersection(model["parameters"])
+                capabilities[name] = [
+                    op for op in ENGINES[name].capabilities() if op != "apply" or writable
+                ]
         return dict(
             name=doc["name"], sha256=digest(doc), legacy="legacy" in doc, capabilities=capabilities
         )

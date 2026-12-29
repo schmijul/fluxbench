@@ -12,6 +12,10 @@ import subprocess
 import tempfile
 
 
+MODEL_FIELDS = frozenset({"version", "source", "parameters", "step_ns", "sha256"})
+OPTIONAL_FIELDS = frozenset({"minimum", "components"})
+
+
 class Engine(ABC):
     """Integer nanosecond clock. Snapshots are in-memory, never executable files."""
 
@@ -33,11 +37,16 @@ class Engine(ABC):
         return ["load", "seed", "step", "snapshot", "restore", "reset", "apply"]
 
     def load(self, model):
-        from .shared import validate_model
+        from .shared import _adapter, validate_model
 
         validate_model(self.domain, model)
+        if _adapter(self.domain, model) is None:
+            raise ValueError("Descriptive model has no executable adapter")
         self.model = deepcopy(model)
-        self.seed(model.get("world", {}).get("seed", 0))
+        self.seed(self._default_seed())
+
+    def _default_seed(self):
+        return 0
 
     def seed(self, seed):
         if type(seed) is not int or seed < 0:
@@ -147,6 +156,9 @@ class Link(_NonnegativeInput):
     input_ports = ("amplitude",)
     domain, port, name = "radio", "amplitude", "RF World"
 
+    def _default_seed(self):
+        return self.model.get("world", {}).get("seed", 0)
+
     def _world_config(self):
         """Pin the receiver reference before events, driver updates or interval splitting."""
         import numpy as np
@@ -255,6 +267,12 @@ def register_engine(cls):
         2 if domain in ("firmware", "robotics") else 1
     ):
         raise ValueError("Invalid or reserved model version")
+    if (
+        not isinstance(cls.extra_fields, (tuple, list, set, frozenset))
+        or not all(isinstance(field, str) and field for field in cls.extra_fields)
+        or (MODEL_FIELDS | OPTIONAL_FIELDS).intersection(cls.extra_fields)
+    ):
+        raise ValueError("Invalid or reserved model field")
     units = getattr(cls, "parameter_units", None)
     output = getattr(cls, "output", None)
     if (
