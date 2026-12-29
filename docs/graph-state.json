@@ -36,10 +36,10 @@
     ]
   },
   "B1": {
-    "status": "building",
+    "status": "review",
     "branch": "graph/B1",
-    "commit": null,
-    "review_rounds": 0,
+    "commit": "4622d2fd7bb4042762c706a79f46578e29eec93a",
+    "review_rounds": 1,
     "commands": [],
     "open_problems": [],
     "needs": [
