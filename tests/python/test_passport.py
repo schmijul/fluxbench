@@ -38,3 +38,65 @@ class Passport(unittest.TestCase):
         self.assertNotEqual(result["validation_rmse_V"], changed["validation_rmse_V"])
         self.assertEqual(passport.evaluate(result, .001, 27)["trust"], "V2")
         self.assertEqual(passport.evaluate(result, .01, 27)["trust"], "V0")
+
+    def test_shutdown(self):
+        for fault in ("nan", "0.91", "1.5", "-0.1"):
+            bench = passport.MockBench()
+            bench.voltmeter.query = lambda command: fault
+            with self.assertRaises(ValueError):
+                passport.acquire(bench)
+            self.assertEqual(bench.supply.commands[-1], "OUTP OFF")
+        bench = passport.MockBench()
+        def fail(command):
+            raise TimeoutError
+        bench.ammeter.query = fail
+        with self.assertRaises(TimeoutError):
+            passport.acquire(bench)
+        self.assertEqual(bench.supply.commands[-1], "OUTP OFF")
+
+    def test_limits(self):
+        for current, voltage in ((.005, 2.5), (.002, 2.6), (.002, float("nan")), (-1, 2)):
+            bench = passport.MockBench()
+            with self.assertRaises(ValueError):
+                passport.set_output(bench, current, voltage)
+            self.assertNotIn("OUTP ON", bench.supply.commands)
+
+    def test_bad_input(self):
+        from unittest.mock import patch
+        run = passport.synthetic()
+        with patch.object(passport.FILE.__class__, "read_bytes", return_value=b"{}"):
+            with self.assertRaises(ValueError):
+                passport.analyze(run)
+        for key in ("setup", "photo", "temperature_C", "instruments", "origin"):
+            with self.assertRaises(ValueError):
+                passport.analyze({k: v for k, v in run.items() if k != key})
+        with self.assertRaises(ValueError):
+            passport.analyze(dict(run, origin="measurement"))
+        run["points"].reverse()
+        with self.assertRaises(ValueError):
+            passport.analyze(run)
+
+    def test_numeric(self):
+        import math
+        run = passport.synthetic()
+        result = passport.analyze(run)
+        self.assertEqual(len(result["held_out"]), 6)
+        self.assertAlmostEqual(result["fit"]["slope_V"], .046, delta=.0001)
+        p = result["points"][0]
+        self.assertAlmostEqual(p["diode_A"], .0001, delta=1e-10)
+        self.assertAlmostEqual(p["u_V"], math.sqrt((.001**2+.0005**2+.0001138**2)/3),
+                               delta=1e-7)
+        self.assertEqual(result["trust"], "V2")
+        self.assertIsNone(passport.evaluate(result, .001, 28)["fit_V"])
+        self.assertLess(result["validation_rmse_V"], .001)
+        example = Path(__file__).resolve().parents[2] / "docs/lab/synthetic.json"
+        self.assertEqual(json.loads(example.read_bytes()), run)
+
+    def test_scpi(self):
+        bench = passport.MockBench()
+        passport.acquire(bench)
+        self.assertEqual(bench.supply.commands.count("OUTP ON"), 24)
+        self.assertEqual(bench.ammeter.commands.count("READ?"), 72)
+        self.assertEqual(bench.voltmeter.commands.count("READ?"), 72)
+        self.assertEqual(bench.delays, [2, 10] * 24)
+        self.assertEqual(bench.supply.commands[-1], "OUTP OFF")
