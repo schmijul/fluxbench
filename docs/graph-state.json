@@ -30,7 +30,7 @@
     "review": "docs/reviews/A1-1.json"
   },
   "A2": {
-    "status": "waiting",
+    "status": "building",
     "branch": "graph/A2",
     "commit": null,
     "review_rounds": 0,
@@ -38,7 +38,8 @@
     "open_problems": [],
     "needs": [
       "A1"
-    ]
+    ],
+    "builder": "build_a2"
   },
   "B1": {
     "status": "accepted",
