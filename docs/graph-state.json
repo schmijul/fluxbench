@@ -81,18 +81,21 @@
     "review": "docs/reviews/C1-1.json"
   },
   "E1": {
-    "status": "review",
+    "status": "building",
     "branch": "graph/E1",
     "commit": "93ccfa473ff90ea9629a689a8c26a171056ca256",
     "review_rounds": 1,
     "commands": [],
-    "open_problems": [],
+    "open_problems": [
+      "Resolve findings in docs/reviews/E1-1.json"
+    ],
     "needs": [
       "A1",
       "B1",
       "C1"
     ],
-    "builder": "build_e1"
+    "builder": "build_e1",
+    "review": "docs/reviews/E1-1.json"
   },
   "E2": {
     "status": "waiting",

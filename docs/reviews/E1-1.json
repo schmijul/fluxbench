@@ -1,0 +1,20 @@
+{
+  "node": "E1",
+  "reviewer": "review_e1_1",
+  "commit": "93ccfa473ff90ea9629a689a8c26a171056ca256",
+  "verdict": "rejected",
+  "cases": [
+    "Default simulated obstruction at 350 ms. E1 permits 1% change from elapsed time at each event. The supervisor reset falls at 361 ms versus 355.5 ms with every step and RF sample interval halved. Difference 5.5/361 = 1.52%, exceeding 1%. This edge is missing from test_fluxbot.events. The controller remains latched off.",
+    "Moving the same obstruction to 250 ms, after full duty, gives reset at 256 vs 253 ms and drive disabled at 257 vs 253.5 ms, differences 1.17% and 1.36%. Seven held-signal intervals from obstruction to disabled explain the 3.5 ms shift. Reset clears at 261 vs 255.5 ms.",
+    "At 2 A for 36 s on a 0.2 Ah simulated pack from half charge at 45 C, R = 0.34*0.8 = 0.272 ohm. Coulomb counting gives SOC 0.4, Joule heating gives 45.39168 C and loaded bus 3.48 - 2*0.272 = 2.936 V. All matched.",
+    "One ampere from a full 1 Ah pack for ten 360 s intervals consumes exactly 1 Ah. Expected disconnection at 3600 s. Observed SOC 1.38778e-16 and 2.695672 V because a positive rounding residual bypasses the zero check.",
+    "Regulator dropout 0.42 V with inputs 0.31, 3.41, 3.43, 3.8 V. Clipping bus minus dropout to [0,3.3] gives 0, 2.99, 3.01, 3.3 V. Supervisor threshold 3 V implies reset 1,1,0,0. Both match.",
+    "Simulated 1 mW RF at 1 m, receding at 2 m/s, floor 0.62 mW. Inverse square cutoff at (sqrt(1/0.62)-1)/2 seconds is between 125 and 150 ms. At 25 ms period plus 7 ms latency expected and observed pulses exactly 32,57,82,107,132 ms through 250 ms."
+  ],
+  "checks": "Six existing unit tests passed. All inspected coupled results carried simulated assumption labels. Reset release exceeds the E1 timing tolerance in the unmodified example.",
+  "commands": [
+    "cd /workspace/E1 && . /workspace/scratch/graph-env",
+    "python3 -m unittest -v test_fluxbot",
+    "python3 - <<'PY'\nfrom fluxbench import engine_firmware,shared\nbase=shared.load(\"examples/fluxbot-one-coupled.json\")\ndef model(name,**kwargs):\n    m=shared.load(base)\n    for k,v in kwargs.items():m['domains'][name]['parameters'][k]['value']=v\n    e=shared.engine(name)\n    e.load(shared.seal(m)['domains'][name])\n    return e\nb=model('battery',soc=.5,temperature=45,load=2,capacity=.2)\nprint('pack',b.step(36*10**9),b.params)\nb=model('battery',load=1)\nprint('depletion',[b.step(i*360*10**9) for i in range(1,11)],b.params)\nr=model('regulator',dropout=.42)\ns=model('supervisor')\nfor i,v in enumerate([.31,3.41,3.43,3.8],1):\n    r.apply('bus',v)\n    val=r.step(i)\n    s.apply('rail',val)\n    print('reg',v,val,s.step(i))\np=model('packets',period=25,latency=7,speed=2,power=1,floor=.62)\nprint('RF',[i for i in range(1,251) if p.step(i*10**6)])\nfor jam in [350,250]:\n for half in [False,True]:\n    d=shared.load(base)\n    d['events'][0]['at_ns']=jam*10**6\n    if half:\n        for m in d['domains'].values():m['step_ns']//=2\n        d['domains']['radio']['parameters']['rate']['value']*=2\n    rows=shared.run(shared.seal(d))['results']\n    assert all(r['value'] is not None and r['simulated'] and 'simulated assumption' in r['source'] for r in rows)\n    sup=[r['time_ns']/1e6 for r in rows if r['domain']=='supervisor' and r['value']]\n    print(jam,half,'reset on',min(sup),'reset off',next(r['time_ns']/1e6 for r in rows if r['domain']=='supervisor' and r['time_ns']/1e6>min(sup) and not r['value']),'disable',next(r['time_ns']/1e6 for r in rows if r['domain']=='firmware' and r['time_ns']>jam*10**6 and not r['value']))\nPY"
+  ]
+}
