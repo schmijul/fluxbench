@@ -298,6 +298,66 @@ class Contract(unittest.TestCase):
                     def _advance(self, t):
                         return 0
 
+    def test_scalar_output_normalization_and_faults(self):
+        @engines.register_engine
+        class Meter(engines.Engine):
+            domain,name="meter","sensor"
+            parameter_units={"bias":"V"}
+            output=("rms","V")
+            def _advance(self,t):
+                return compute(self.params["bias"])
+
+        @engines.register_engine
+        class Pump(engines.Engine):
+            domain,name="pump","water pump"
+            parameter_units={"speed":"rpm"}
+            input_ports=("speed",)
+            output=("flow","L/s")
+            def _advance(self,t):
+                return self.params["speed"]/60
+
+        def model(params,unit):
+            return dict(version=1,source="sim",step_ns=200000000,parameters=params,minimum=q(1,unit))
+        edge={"from":"meter.rms","to":"pump.speed","gain":q(30,"rpm/V")}
+        p=shared.seal(dict(format=shared.FORMAT,name="test",duration_ns=600000000,seed=192,
+            domains=dict(meter=model(dict(bias=q(-4.0,"V")),"V"),pump=model(dict(speed=q(60,"rpm")),"L/s")),
+            connections=[edge],events=[]))
+        for compute in (abs,np.abs,lambda v:np.float32(abs(v)),lambda v:np.int64(abs(v)),lambda v:np.uint64(abs(v))):
+            with self.subTest(compute=compute):
+                report=shared.run(p)
+                self.assertEqual(report["status"],"passed")
+                self.assertEqual([x["value"] for x in report["results"] if x["domain"]=="pump"],[1,2,2])
+                self.assertTrue(all(type(x["value"]) in (int,float) for x in report["results"]))
+                shared.encode(report)
+        for bad in (True,np.bool_(True),np.float32(np.nan),np.inf,1j,np.complex64(4+0j),[4],np.array([4]),"4",None):
+            with self.subTest(bad=bad):
+                compute=lambda v: bad
+                report=shared.run(p)
+                self.assertEqual(report["status"],"not checked")
+                self.assertIsNone(report["results"][0]["value"])
+                self.assertFalse(any(x["time_ns"]>200000000 for x in report["results"]))
+                shared.encode(report)
+
+    def test_boolean_port(self):
+        @engines.register_engine
+        class Alarm(engines.Engine):
+            domain,name="alarm","comparator"
+            parameter_units={"state":"bool"}
+            input_ports=("state",)
+            output=("on","bool")
+            def _advance(self,t):
+                return np.bool_(not self.params["state"])
+        m = dict(version=1,source="sim",step_ns=1,parameters={"state":q(0,"bool")})
+        p = shared.seal(dict(format=shared.FORMAT,name="test",seed=0,duration_ns=3,events=[],
+                             domains=dict(alarm=m),connections=[{"from":"alarm.on","to":"alarm.state","gain":q(1,"bool/bool")}]))
+        result=shared.run(p)
+        self.assertEqual([r["value"] for r in result["results"]],[1,0,1])
+        self.assertTrue(all(type(r["value"]) is int for r in result["results"]))
+        shared.encode(result)
+        with self.assertRaises(ValueError):
+            p["domains"]["alarm"]["parameters"]["state"]["value"]=True
+            shared.seal(p)
+
     def test_invalid_units_and_drivers(self):
         project = self.project()
         for field, bad in (
