@@ -208,6 +208,8 @@ class Contract(unittest.TestCase):
                 return 1
 
         legacy = shared.load(ROOT / "examples/fluxbot-one.json")
+        with self.assertRaises(ValueError):
+            shared.engine("firmware").load(legacy["domains"]["firmware"])
         self.assertEqual(shared.execute("inspect", legacy)["capabilities"]["firmware"], [])
         self.assertTrue(
             all(
@@ -216,6 +218,52 @@ class Contract(unittest.TestCase):
                 if r["domain"] == "firmware"
             )
         )
+
+    def test_plugin_configuration_fields_are_opaque(self):
+        @engines.register_engine
+        class Gain(engines.Engine):
+            domain,name="gain","amplifier"
+            input_ports=("vin",)
+            parameter_units={"vin":"V"}
+            output=("vout","V")
+            def _advance(self,t):
+                return self.params["vin"]*2
+
+        def model(vin,**kwargs):
+            return dict(version=1, source="simulated", step_ns=1,
+                        parameters={"vin":q(vin,"V")}, minimum=q(1,"V"), **kwargs)
+
+        for field in ("sections","world","circuit","legacy","receiver","stimuli"):
+            with self.subTest(field=field), patch.dict(engines.ENGINES):
+                @engines.register_engine
+                class Filter(Gain):
+                    domain="filterbank"
+                    extra_fields=(field,)
+                    def _advance(self,t):
+                        return self.params["vin"] * math.prod(self.model[field])
+
+                source=model(2, **{field:[.25,3]})
+                p=shared.seal(dict(format=shared.FORMAT,name="Filter",seed=0,duration_ns=3,
+                    domains=dict(filterbank=source,gain=model(8)),events=[],connections=[
+                    {"from":"filterbank.vout","to":"gain.vin","gain":q(1,"V/V")}]))
+                report=shared.run(p)
+                self.assertEqual(report["status"],"passed")
+                for name,expected in [("filterbank",[1.5]*3),("gain",[16,3,3])]:
+                    rows=[r for r in report["results"] if r["domain"]==name]
+                    self.assertEqual([r["value"] for r in rows],expected)
+                    self.assertTrue(all(r["unit"]=="V" and r["observable"]=="vout" for r in rows))
+
+    def test_extra_fields_cannot_redefine_envelope(self):
+        for field in ("version","source","parameters","step_ns","sha256","minimum","components"):
+            with self.subTest(field=field), patch.dict(engines.ENGINES), self.assertRaises(ValueError):
+                @engines.register_engine
+                class Invalid(engines.Engine):
+                    domain,name="collide","bad"
+                    extra_fields=(field,)
+                    parameter_units={}
+                    output=("out","V")
+                    def _advance(self,t):
+                        return 0
 
     def test_invalid_units_and_drivers(self):
         project = self.project()
