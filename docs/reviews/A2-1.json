@@ -1,0 +1,38 @@
+{
+  "node": "A2",
+  "commit": "c8d2fd5665536b38bd74336946a1d7e68f5f201e",
+  "reviewer": "review_a2_1",
+  "verdict": "accepted",
+  "scope": "Offline A2 software and protocol under FLUXBENCH_GRAPH.md. SCPI runs on mocks only. Owner prerequisites remain open for independent pre-acquisition publication of the hash, physical interlocks and PyVISA verification, actual measurement, calibrated uncertainty evidence and real passport publication. Git and supplied UTC times alone cannot attest acquisition chronology. No hardware or publication performed.",
+  "cases": [
+    {
+      "inputs": "24 parallel independent current-driven 1N4148 branches at the frozen targets, 27 °C.",
+      "reference": "Direct ngspice operating point, 0.4798870007413 to 0.6492638035446 V. A1 tolerance 1 mV.",
+      "outcome": "Pass. Maximum deviation 9.075e-8 V or less. All 24 unique points include 50 mV assumed planning uncertainty.",
+      "command": "independent"
+    },
+    {
+      "inputs": "Missing file, start one second before freeze, equal to freeze, and future date.",
+      "reference": "Git commit a027d33792b10d2145d649a6d617a900022835cc at 2026-12-29T21:37:07Z and SHA-256 from its prediction bytes. Require strict precedence.",
+      "outcome": "Pass. Pin matched Git bytes. All four invalid cases rejected and synthetic start one second later accepted.",
+      "command": "independent"
+    },
+    {
+      "inputs": "Mock readings 4.10001 mA, infinity, -10 µA. Settings 4.00001 mA, 2.500001 V and boolean voltage.",
+      "reference": "Protocol 4.10 mA readback, 4 mA and 2.5 V supply bounds. Worst-case indicated diode power 4.1 mA × 0.9 V = 3.69 mW. Resistor worst case 4.1 mA squared × 333.3 Ω < 6 mW.",
+      "outcome": "Pass. Unsafe current stops before voltage query and leaves output off. Invalid settings only issue OFF. Procedure covers wiring, timing, self-heating and both meter placement errors.",
+      "command": "independent"
+    },
+    {
+      "inputs": "1 MΩ voltmeter. First synthetic point set to 99.5, 100.6, 101.7 µA at 0.5, 0.6, 0.7 V.",
+      "reference": "Subtract V/R from paired currents to get 99, 100, 101 µA. Combine mean variance and rectangular contributions including voltage bounds through 1/R.",
+      "outcome": "Pass. Mean 100 µA, u(I) 1.2922849595451712 µA and u(V) 0.057738635245388324 V within 1e-12 relative. V2 and V0 outside temperature range.",
+      "command": "independent"
+    }
+  ],
+  "commands": {
+    "independent": "cd /workspace/A2 && . /workspace/scratch/graph-env && python3 - <<'PY'\nimport json, hashlib, subprocess, re, math\nfrom fluxbench import passport as p\nfrom unittest.mock import patch\nfreeze='a027d33792b10d2145d649a6d617a900022835cc'\nraw=subprocess.check_output(['git','show',freeze+':python/fluxbench/passport/prediction.json'])\nassert hashlib.sha256(raw).hexdigest()==p.DIGEST\nassert subprocess.check_output(['git','show','-s','--format=%cI',freeze],text=True).strip()=='2026-12-29T21:37:07Z'\npoints=json.loads(raw)['points']\nassert len(set(q['target_A'] for q in points))==24 and all(q['u_V']==.05 for q in points)\ndeck='Review\\n.temp 27\\n.model dref d(is=2.52n n=1.752 rs=.568 cjo=3p m=.4 tt=4n bv=100 ibv=100u)\\n'\nfor i,q in enumerate(points):\n    deck+=f\"I{i} 0 x{i} {q['target_A']}\\nD{i} x{i} 0 dref\\n\"\ndeck+='.control\\nset numdgt=12\\nop\\n'+''.join(f'print v(x{i})\\n' for i in range(24))+'.endc\\n.end\\n'\nout=subprocess.check_output(['ngspice','-b'],input=deck,text=True)\nref=[float(x) for x in re.findall(r'v\\(x\\d+\\) = (\\S+)',out)]\nassert len(ref)==24\nerr=max(abs(q['V']-v) for q,v in zip(points,ref))\nprint('ngspice',ref[0],ref[-1],err)\nassert err<.001\nrun=p.synthetic()\ndef refuse(fun,*args):\n    try: fun(*args)\n    except ValueError: return\n    raise AssertionError('accepted invalid input')\nfor when in ['2026-12-29T21:37:06Z','2026-12-29T21:37:07Z','2999-01-01T00:00:00Z']:\n    refuse(p.analyze,dict(run,started_utc=when))\nwith patch.object(type(p.FILE),'read_bytes',side_effect=FileNotFoundError):\n    refuse(p.analyze,run)\nfor val in [.00410001, float('inf'), -.00001]:\n    b=p.MockBench()\n    b.ammeter.values=[val]\n    refuse(p.acquire,b)\n    assert b.supply.commands[-1]=='OUTP OFF' and 'READ?' not in b.voltmeter.commands\nfor a,v in [(.00400001,2.5),(.004,2.500001),(.004,False)]:\n    b=p.MockBench()\n    refuse(p.set_output,b,a,v)\n    assert b.supply.commands==['OUTP OFF']\nrun['input_ohm']=1e6\nrun['points'][0].update(raw_A=[99.5e-6,100.6e-6,101.7e-6],raw_V=[.5,.6,.7])\nr=p.analyze(run)\nq=r['points'][0]\nprint('uncertainty',q)\nua=math.sqrt((1e-12+4e-12+1e-14+(1e-6+2.5e-7)*1e-12)/3)\nuv=math.sqrt((.01+1e-6+2.5e-7)/3)\nassert all(math.isclose(q[k],v,rel_tol=1e-12) for k,v in [('u_A',ua),('u_V',uv),('diode_A',.0001)])\nassert p.evaluate(r,.002,26.99)['trust']=='V0' and r['trust']=='V2'\nprint('ok')\nPY",
+    "suite": "cd /workspace/A2 && . /workspace/scratch/graph-env && sha256sum -c docs/lab/prediction.sha256 && python3 -m unittest test_passport test_diode && python3 -m fluxbench.passport verify"
+  },
+  "suite_result": "13 tests passed and prediction reproduced byte-for-byte."
+}

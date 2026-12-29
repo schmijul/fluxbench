@@ -30,16 +30,21 @@
     "review": "docs/reviews/A1-1.json"
   },
   "A2": {
-    "status": "review",
+    "status": "accepted",
     "branch": "graph/A2",
     "commit": "c8d2fd5665536b38bd74336946a1d7e68f5f201e",
     "review_rounds": 1,
-    "commands": [],
+    "commands": [
+      "python3 -m unittest test_passport test_diode",
+      "sha256sum -c docs/lab/prediction.sha256",
+      "python3 -m fluxbench.passport verify"
+    ],
     "open_problems": [],
     "needs": [
       "A1"
     ],
-    "builder": "build_a2"
+    "builder": "build_a2",
+    "review": "docs/reviews/A2-1.json"
   },
   "B1": {
     "status": "accepted",
