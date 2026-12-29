@@ -13,7 +13,7 @@
     "review": "docs/reviews/G0-3.json"
   },
   "A1": {
-    "status": "waiting",
+    "status": "building",
     "branch": "graph/A1",
     "commit": null,
     "review_rounds": 0,
@@ -21,7 +21,8 @@
     "open_problems": [],
     "needs": [
       "G0"
-    ]
+    ],
+    "builder": "build_a1"
   },
   "A2": {
     "status": "waiting",
