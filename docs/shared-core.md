@@ -170,3 +170,78 @@ does not implement that host. There is no reviewed reference FMU with
 redistribution and state support in this checkout. Reject FMU paths before
 opening archives. Reconsider after isolation, license review and a repeated
 restore test against an independent trajectory. No FMU was executed.
+
+## Shared project v3 and result v3
+
+Use `shared.FORMAT` (`fluxbench.shared.v3`) for new simulations. Updating
+the top-level format explicitly opts a native v1 or v2 project into these
+semantics. Existing files retain the original per-burst noise behavior.
+Converted archives are still batch jobs with the result v2 format.
+
+### Constant receiver noise
+
+In v3 the configured initial amplitude defines the nominal signal level.
+At 10 dB SNR, a 1 √mW ideal carrier sets a 0.1 mW noise floor. Reducing
+the amplitude to 0.1 √mW by event or connection gives −10 dB SNR. An
+event at time zero changes the first transmission, leaving the reference
+unchanged. For a silent startup, configure a positive nominal amplitude
+and apply a zero event at time zero.
+
+For a stored AWGN, Rayleigh or Rician path, set `channel.signal_power`
+to a positive reference in received mW. This is required for variable
+envelopes, including nonzero idle residue, and recommended for front-end
+distortions. With a constant active envelope (relative tolerance 1e-12),
+the default is the mean squared magnitude of all nonzero pairs in the
+complete repeating stimulus, multiplied by nominal amplitude squared and
+by `10 ** ((tx_full_scale_dbm + tx_gain_db - path_loss_db) / 10)`.
+This idealized reference ignores clipping, filtering and instantaneous
+fading. A missing positive reference makes the noisy run unchecked. The
+channel adds its noise before the RX front end. A v3 project does not
+change the embedded World on disk. Standalone adapter tests must pass
+`shared.engine("radio", project_format=shared.FORMAT)` for the v3 contract.
+Calling the factory without a project format retains the original
+standalone RF World behavior.
+
+### Registering an adapter
+
+Import a trusted Python module containing an engine class before loading
+the project. The JSON file cannot request a Python import. A test-only
+example also appears in `tests/python/test_graph_contract.py`.
+
+```python
+from fluxbench.engines import Engine, register_engine
+
+@register_engine
+class Resistor(Engine):
+    domain, name = "shunt", "Ideal shunt"
+    parameter_units = {"voltage": "V", "resistance": "ohm"}
+    input_ports = ("voltage",)
+    output = ("current", "A")
+
+    @classmethod
+    def validate(cls, model):
+        if model["parameters"]["resistance"]["value"] <= 0:
+            raise ValueError("Expected positive resistance")
+
+    def _advance(self, until_ns):
+        return self.params["voltage"] / self.params["resistance"]
+```
+
+All declared parameters are required. Each is a finite quantity with the
+declared unit. Only `input_ports` accept events or connections. Override
+`accepts(cls, port, value)` to constrain the default ±1e12 input range.
+The model `version` defaults to 1. New firmware and robotics adapters
+must choose version 2 or later because version 1 describes inert models.
+Use `extra_fields` for additional required model fields validated by
+`validate`. The output is one scalar per adapter. Restore, snapshot and
+reset are inherited for Python state. Override these methods for external
+solver state.
+
+A connection names a registered output and a writable input. Its gain
+unit must be the exact input unit followed by a slash and the output
+unit, for example `A/V` or `V/V`. Each input accepts at most one driver.
+A source clock boundary or event ends the current interval on every
+downstream adapter, including those in chains and cycles. Each adapter
+reports its result for the old inputs before new values are applied.
+Feedback therefore has one communication interval of delay. Failed
+sources invalidate subsequent downstream results.

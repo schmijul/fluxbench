@@ -10,7 +10,8 @@ import subprocess
 
 from .engines import ENGINES, engine
 
-FORMAT = "fluxbench.shared.v2"
+FORMAT = "fluxbench.shared.v3"
+V2 = "fluxbench.shared.v2"
 V1 = "fluxbench.shared.v1"
 ACTIONS = ("convert", "inspect", "run")
 UNITS = {
@@ -56,14 +57,29 @@ def quantity(q, unit):
     return value
 
 
+def _adapter(domain, model):
+    # Existing v1 descriptive models must stay inert after an optional adapter
+    # for the same domain has been installed.
+    if domain in ("firmware", "robotics") and model.get("version") == 1:
+        return None
+    return ENGINES.get(domain)
+
+
+def _plugin(domain, model):
+    return _adapter(domain, model) if domain not in ("electronics", "radio") else None
+
+
 def validate_model(domain, model):
-    require(domain in UNITS and isinstance(model, dict), "Unknown domain")
+    require((domain in UNITS or domain in ENGINES) and isinstance(model, dict), "Unknown domain")
     keys = {"version", "source", "parameters", "step_ns", "sha256"}
     from .project_models import circuit_inputs, radio_inputs
 
-    units = UNITS[domain]
+    plugin = _plugin(domain, model)
+    units = plugin.parameter_units if plugin else UNITS[domain]
     expanded = model.get("version") == 2
-    if expanded:
+    if plugin:
+        keys.update(plugin.extra_fields)
+    elif expanded:
         if domain == "electronics" and "circuit" in model:
             keys.add("circuit")
             circuit_inputs(model["circuit"])
@@ -79,8 +95,9 @@ def validate_model(domain, model):
         model["sha256"] == digest({k: v for k, v in model.items() if k != "sha256"}),
         "Model digest mismatch",
     )
+    versions = (plugin.version,) if plugin else (1, 2)
     require(
-        type(model["version"]) is int and model["version"] in (1, 2), "Unsupported model version"
+        type(model["version"]) is int and model["version"] in versions, "Unsupported model version"
     )
     require(
         isinstance(model["source"], str)
@@ -104,7 +121,10 @@ def validate_model(domain, model):
     )
     for key, q in params.items():
         value = quantity(q, units.get(key, "dB"))
-        if key == "snr":
+        if plugin:
+            if key in plugin.input_ports:
+                require(plugin.accepts(key, value), "Invalid initial input")
+        elif key == "snr":
             require(-40 <= value <= 100, "Invalid SNR")
         elif key == "rate":
             require(type(value) is int and value > 0, "Invalid sample rate")
@@ -112,6 +132,8 @@ def validate_model(domain, model):
             require(0 <= value <= 10000, "Invalid level")
         else:
             require(value > 0, "Expected positive parameter")
+    if plugin:
+        plugin.validate(model)
     if "minimum" in model:
         quantity(model["minimum"], _output(domain, model)[1])
 
@@ -198,6 +220,13 @@ def parse(text):
     return load(doc)
 
 
+def _endpoint(domains, endpoint):
+    require(isinstance(endpoint, str) and endpoint.count(".") == 1, "Expected domain.port")
+    name, port = endpoint.split(".")
+    require(name in domains and _adapter(name, domains[name]), "Unsupported signal endpoint")
+    return name, port
+
+
 def load(source):
     if isinstance(source, dict):
         doc = deepcopy(source)
@@ -214,7 +243,7 @@ def load(source):
     kind = doc["format"]
     if kind in LEGACY:
         return _migrate(doc)
-    require(kind in (V1, FORMAT), "Unsupported project format")
+    require(kind in (V1, V2, FORMAT), "Unsupported project format")
     if "legacy" in doc:
         require(
             isinstance(doc["legacy"], dict) and isinstance(doc["legacy"].get("data"), dict),
@@ -241,7 +270,8 @@ def load(source):
     ids = set()
     for name, model in domains.items():
         validate_model(name, model)
-        require(kind == FORMAT or model["version"] == 1, "New model requires shared v2")
+        require(kind != V1 or model["version"] == 1, "New model requires shared v2")
+        require(kind == FORMAT or not _plugin(name, model), "Registered model requires shared v3")
         require(duration // model["step_ns"] <= 1000, "Step budget exceeded")
         ids.update(name + "." + part for part in model.get("components", {}))
         if name == "radio" and "world" in model:
@@ -260,18 +290,19 @@ def load(source):
     driven = set()
     for edge in doc["connections"]:
         if isinstance(edge, dict):
+            require(kind != V1 and set(edge) == {"from", "to", "gain"}, "Invalid signal connection")
+            src, observable = _endpoint(domains, edge["from"])
+            dst, port = _endpoint(domains, edge["to"])
+            output, unit = _output(src, domains[src])
             require(
-                kind == FORMAT and set(edge) == {"from", "to", "gain"}, "Invalid signal connection"
-            )
-            require(
-                edge["from"] == "electronics.bus_voltage"
-                and edge["to"] == "radio.amplitude"
-                and {"electronics", "radio"} <= domains.keys(),
+                observable == output
+                and port in ENGINES[dst].input_ports
+                and port in domains[dst]["parameters"],
                 "Unsupported signal connection",
             )
             require(edge["to"] not in driven, "Multiple signal drivers")
             driven.add(edge["to"])
-            quantity(edge["gain"], domains["radio"]["parameters"]["amplitude"]["unit"] + "/V")
+            quantity(edge["gain"], domains[dst]["parameters"][port]["unit"] + "/" + unit)
             continue
         require(
             isinstance(edge, list) and len(edge) == 2 and all(x in ids for x in edge),
@@ -283,17 +314,30 @@ def load(source):
             isinstance(e, dict) and set(e) == {"at_ns", "domain", "port", "input"}, "Invalid event"
         )
         d = e["domain"]
-        require(d in domains and d in ENGINES and e["port"] == ENGINES[d].port, "Unsupported event")
+        require(
+            d in domains and _adapter(d, domains[d]) and e["port"] in ENGINES[d].input_ports,
+            "Unsupported event",
+        )
         require(
             e["port"] in domains[d]["parameters"] and d + "." + e["port"] not in driven,
             "Missing or driven input",
         )
         require(type(e["at_ns"]) is int and 0 <= e["at_ns"] < duration, "Invalid event time")
         require(
-            0 <= quantity(e["input"], domains[d]["parameters"][e["port"]]["unit"]) <= 10000,
+            ENGINES[d].accepts(
+                e["port"], quantity(e["input"], domains[d]["parameters"][e["port"]]["unit"])
+            ),
             "Invalid event value",
         )
     return doc
+
+
+def _connections(doc):
+    return [
+        (edge["from"].split(".")[0], *edge["to"].split("."), edge["gain"]["value"])
+        for edge in doc["connections"]
+        if isinstance(edge, dict)
+    ]
 
 
 def _timeline(doc):
@@ -301,21 +345,32 @@ def _timeline(doc):
     end = doc["duration_ns"]
     clock = {}
     for domain, model in doc["domains"].items():
-        if domain in ENGINES:
+        if _adapter(domain, model):
             for t in range(0, end, model["step_ns"]):
                 clock.setdefault(t, set()).add(domain)
         clock.setdefault(end, set()).add(domain)
     for event in doc["events"]:
         clock.setdefault(event["at_ns"], set()).add(event["domain"])
-    if any(isinstance(c, dict) for c in doc["connections"]):
-        for due in clock.values():
-            if "electronics" in due:
-                due.add("radio")
+    # End the old interval on every downstream engine before publishing
+    # any new values. The visited set also bounds cyclic networks.
+    downstream = {}
+    for src, dst, _, _ in _connections(doc):
+        downstream.setdefault(src, set()).add(dst)
+    for due in clock.values():
+        pending = list(due)
+        while pending:
+            for dst in downstream.get(pending.pop(), ()):
+                if dst not in due:
+                    due.add(dst)
+                    pending.append(dst)
     for tick in sorted(clock):
         yield tick, sorted(clock[tick])
 
 
 def _output(name, model):
+    plugin = _plugin(name, model)
+    if plugin and "sections" not in model:
+        return plugin.output
     if name == "radio" and (
         "world" in model or ("sections" in model and model["source"].startswith("fluxbench.world."))
     ):
@@ -346,7 +401,7 @@ def run(project):
     doc = load(project)
     results = []
     report = dict(
-        format="fluxbench.results.v2" if doc["format"] == FORMAT else "fluxbench.results.v1",
+        format=doc["format"].replace(".shared.", ".results."),
         project_sha256=digest(doc),
         seed=doc["seed"],
         results=results,
@@ -360,37 +415,52 @@ def run(project):
     engines = {}
     errors = set()
     for name, model in doc["domains"].items():
-        if name in ENGINES:
-            instance = engine(name)
+        adapter = _adapter(name, model)
+        if adapter:
             try:
+                instance = engine(name, project_format=doc["format"])
                 instance.load(model)
                 instance.seed(doc["seed"])
-            except (ImportError, ValueError, KeyError, TypeError, OverflowError, IndexError) as exc:
-                obs = _observation(name, model, 0, instance.name)
+            except (
+                ImportError,
+                ValueError,
+                KeyError,
+                TypeError,
+                ArithmeticError,
+                IndexError,
+                OSError,
+                RuntimeError,
+            ) as exc:
+                obs = _observation(name, model, 0, adapter.name)
                 obs.update(status="not checked", reason=str(exc))
                 results.append(obs)
                 errors.add(name)
             else:
                 engines[name] = instance
-    connection = next((c for c in doc["connections"] if isinstance(c, dict)), None)
+    connections = _connections(doc)
     for tick, due in _timeline(doc):
-        voltage = None
+        values = {}
         for name in due:
             if not tick or name in errors:
                 continue
             model = doc["domains"][name]
-            obs = _observation(name, model, tick, ENGINES[name].name if name in ENGINES else None)
+            obs = _observation(name, model, tick, engines[name].name if name in engines else None)
             results.append(obs)
             if name not in engines:
                 obs["reason"] = "Description only. No execution adapter"
                 continue
             try:
                 obs["value"] = engines[name].step(tick)
-                if name == "electronics":
-                    voltage = obs["value"]
-                    if "circuit" in model:
-                        obs["probe"] = model["circuit"]["probe"]
-            except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as exc:
+                values[name] = obs["value"]
+                if name == "electronics" and "circuit" in model:
+                    obs["probe"] = model["circuit"]["probe"]
+            except (
+                RuntimeError,
+                ValueError,
+                OSError,
+                ArithmeticError,
+                subprocess.SubprocessError,
+            ) as exc:
                 errors.add(name)
                 obs.update(status="not checked", reason=str(exc))
                 continue
@@ -399,24 +469,48 @@ def run(project):
                 obs["status"] = "passed" if obs["value"] >= obs["minimum"] else "failed"
             else:
                 obs.update(status="not checked", reason="No minimum specified")
-        # Sample and hold: propagate only after both previous intervals finish.
-        if (
-            connection
-            and 0 < tick < doc["duration_ns"]
-            and "electronics" in due
-            and "radio" not in errors
-        ):
+        # Sample and hold. Feedback sees previous-interval outputs only.
+        if tick == doc["duration_ns"]:
+            continue
+        updates = [
+            (dst, port, values[src] * gain)
+            for src, dst, port, gain in connections
+            if src in values and dst not in errors
+        ]
+        updates.extend(
+            (e["domain"], e["port"], e["input"]["value"])
+            for e in doc["events"]
+            if e["at_ns"] == tick and e["domain"] not in errors
+        )
+
+        def fail(name, reason):
+            errors.add(name)
+            obs = _observation(name, doc["domains"][name], tick, ENGINES[name].name)
+            obs.update(status="not checked", reason=reason)
+            results.append(obs)
+
+        for dst, port, value in updates:
             try:
-                require(voltage is not None, "Missing driving voltage")
-                engines["radio"].apply("amplitude", voltage * connection["gain"]["value"])
-            except ValueError as exc:
-                errors.add("radio")
-                obs = _observation("radio", doc["domains"]["radio"], tick, "RF World")
-                obs.update(status="not checked", reason=str(exc))
-                results.append(obs)
-        for event in doc["events"]:
-            if event["at_ns"] == tick and event["domain"] in engines:
-                engines[event["domain"]].apply(event["port"], event["input"]["value"])
+                engines[dst].apply(port, value)
+            except (RuntimeError, ValueError, ArithmeticError) as exc:
+                fail(dst, str(exc))
+        # Never leave a downstream engine running on stale inputs after a
+        # source fails, including at initialization or in a feedback loop.
+        if errors:
+            pending = list(errors)
+            while pending:
+                failed = pending.pop()
+                for src, dst, port, _ in connections:
+                    if src == failed and dst not in errors:
+                        fail(
+                            dst,
+                            (
+                                "Missing driving voltage"
+                                if src == "electronics"
+                                else f"Missing output from {src} for {dst}.{port}"
+                            ),
+                        )
+                        pending.append(dst)
     statuses = {r["status"] for r in results}
     report["status"] = next(
         s for s in ("failed", "not checked", "unsupported", "passed") if s in statuses
@@ -432,7 +526,7 @@ def execute(action, project):
         capabilities = {}
         for name, model in doc["domains"].items():
             capabilities[name] = []
-            if name not in ENGINES:
+            if not _adapter(name, model):
                 continue
             if "legacy" in doc:
                 # Archived configurations are batch inputs, not editable live states.
@@ -450,7 +544,7 @@ def execute(action, project):
                     capabilities[name] = ["RF World probe"]
             else:
                 capabilities[name] = ENGINES[name].capabilities()
-                if ENGINES[name].port not in model["parameters"]:
+                if not set(ENGINES[name].input_ports).intersection(model["parameters"]):
                     capabilities[name].remove("apply")
         return dict(
             name=doc["name"], sha256=digest(doc), legacy="legacy" in doc, capabilities=capabilities

@@ -1,4 +1,5 @@
 """Simulated shared project tests using absolute power and independent algebra."""
+
 import math
 from pathlib import Path
 import sys
@@ -11,112 +12,227 @@ import numpy as np
 from fluxbench import channels, engines, shared
 
 
-def q(value,unit):
-    return dict(value=value,unit=unit)
+def q(value, unit):
+    return dict(value=value, unit=unit)
 
 
 def fade(radio, unit, fmt=shared.FORMAT):
-    return shared.seal(dict(format=fmt,domains={"radio":radio},seed=71,name="two levels",duration_ns=800_000_000,connections=[],events=[dict(at_ns=400_000_000,domain="radio",port="amplitude",input=q(0.1,unit))]))
+    return shared.seal(
+        dict(
+            format=fmt,
+            domains={"radio": radio},
+            seed=71,
+            name="two levels",
+            duration_ns=800_000_000,
+            connections=[],
+            events=[dict(at_ns=400_000_000, domain="radio", port="amplitude", input=q(0.1, unit))],
+        )
+    )
 
 
 def stored(channel):
-    return dict(version=2,source="simulated",step_ns=400_000_000,parameters=dict(amplitude=q(1,"FS")),stimuli=dict(tx=[[1,0]]),receiver="rx",world=dict(format="fluxbench.world.v4",seed=71,radios={n:dict(sample_rate=1_000_000,frequency=915e6) for n in ("rx","tx")},links=[dict(tx="tx",rx="rx",channel=channel.to_dict())]))
+    return dict(
+        version=2,
+        source="simulated",
+        step_ns=400_000_000,
+        parameters=dict(amplitude=q(1, "FS")),
+        stimuli=dict(tx=[[1, 0]]),
+        receiver="rx",
+        world=dict(
+            format="fluxbench.world.v4",
+            seed=71,
+            radios={n: dict(sample_rate=1_000_000, frequency=915e6) for n in ("rx", "tx")},
+            links=[dict(tx="tx", rx="rx", channel=channel.to_dict())],
+        ),
+    )
 
 
 class SharedNoise(unittest.TestCase):
     def test_carrier_is_referenced_to_nominal_power(self):
-        radio=dict(version=1,source="simulated",step_ns=400_000_000,parameters=dict(amplitude=q(1,"sqrt(mW)"),snr=q(10,"dB"),rate=q(1_000_000,"Hz"),frequency=q(915e6,"Hz")))
-        for fmt,target in (("fluxbench.shared.v1",10),("fluxbench.shared.v2",10),(shared.FORMAT,-10)):
+        radio = dict(
+            version=1,
+            source="simulated",
+            step_ns=400_000_000,
+            parameters=dict(
+                amplitude=q(1, "sqrt(mW)"),
+                snr=q(10, "dB"),
+                rate=q(1_000_000, "Hz"),
+                frequency=q(915e6, "Hz"),
+            ),
+        )
+        for fmt, target in (
+            ("fluxbench.shared.v1", 10),
+            ("fluxbench.shared.v2", 10),
+            (shared.FORMAT, -10),
+        ):
             with self.subTest(format=fmt):
-                report=shared.run(fade(radio,"sqrt(mW)",fmt))
-                for row,s,t in zip(report["results"],(1,.01),(10,target),strict=True):
-                    self.assertAlmostEqual(10*math.log10(s/(row["value"]-s)),t,delta=.1)
+                report = shared.run(fade(radio, "sqrt(mW)", fmt))
+                for row, s, t in zip(report["results"], (1, 0.01), (10, target), strict=True):
+                    self.assertAlmostEqual(10 * math.log10(s / (row["value"] - s)), t, delta=0.1)
 
     def test_world_noise_floor_across_amplitude_events(self):
         for kind in (channels.AWGN, channels.Rayleigh, channels.Rician):
             with self.subTest(channel=kind.__name__):
                 # Explicit received power is the nominal channel gain for a unit TX.
                 # Check the same seed against the stored power override.
-                kw={} if kind is channels.AWGN else dict(path_loss_db=10)
-                gain=10**(-kw.get('path_loss_db',0)/10)
-                p=fade(stored(kind(snr_db=10,**kw)),"FS")
-                a=shared.engine("radio",project_format=p["format"])
+                kw = {} if kind is channels.AWGN else dict(path_loss_db=10)
+                gain = 10 ** (-kw.get("path_loss_db", 0) / 10)
+                p = fade(stored(kind(snr_db=10, **kw)), "FS")
+                a = shared.engine("radio", project_format=p["format"])
                 a.load(p["domains"]["radio"])
-                ref=kind(signal_power=gain,snr_db=10,**kw)
-                ref_p=fade(stored(ref),"FS","fluxbench.shared.v2")
-                actual=shared.run(p)
-                explicit=shared.run(ref_p)
-                self.assertEqual([x["value"] for x in actual["results"]],[x["value"] for x in explicit["results"]])
-                for i,amplitude in enumerate([1,.1],1):
-                    a.apply("amplitude",amplitude)
-                    a.step(i*400_000_000)
+                ref = kind(signal_power=gain, snr_db=10, **kw)
+                ref_p = fade(stored(ref), "FS", "fluxbench.shared.v2")
+                actual = shared.run(p)
+                explicit = shared.run(ref_p)
+                self.assertEqual(
+                    [x["value"] for x in actual["results"]],
+                    [x["value"] for x in explicit["results"]],
+                )
+                for i, amplitude in enumerate([1, 0.1], 1):
+                    a.apply("amplitude", amplitude)
+                    a.step(i * 400_000_000)
                     # Flat, zero-Doppler, constant input. Removing the sample
                     # mean gives an unbiased estimate of additive variance.
-                    snr=10*math.log10(amplitude**2*gain/np.var(a.samples[64:],ddof=1))
-                    self.assertAlmostEqual(snr,10 if i==1 else -10,delta=.1)
+                    snr = 10 * math.log10(amplitude**2 * gain / np.var(a.samples[64:], ddof=1))
+                    self.assertAlmostEqual(snr, 10 if i == 1 else -10, delta=0.1)
+
+    def test_idle_residue_requires_explicit_signal_power(self):
+        for kind in (channels.AWGN, channels.Rayleigh, channels.Rician):
+            for residue in (1e-9, 1e-3):
+                with self.subTest(kind=kind.__name__, residue=residue):
+                    radio = stored(kind(snr_db=3))
+                    radio["stimuli"]["tx"] = [[1, 0]] * 256 + [[residue, 0]] * 768
+                    radio["minimum"] = q(0, "FS^2")
+                    p = fade(radio, "FS")
+                    report = shared.run(p)
+                    self.assertEqual(report["status"], "not checked")
+                    self.assertIn("signal_power", report["results"][0]["reason"])
+                    radio["world"]["links"][0]["channel"]["signal_power"] = 1
+                    self.assertEqual(shared.run(fade(radio, "FS"))["status"], "passed")
 
     def test_independent_explicit_reference(self):
-        p=fade(stored(channels.AWGN(snr_db=10,signal_power=.05)),"FS")
-        self.assertAlmostEqual(shared.run(p)["results"][-1]["value"],.015,delta=.00015)
+        p = fade(stored(channels.AWGN(snr_db=10, signal_power=0.05)), "FS")
+        self.assertAlmostEqual(shared.run(p)["results"][-1]["value"], 0.015, delta=0.00015)
 
 
 class Contract(unittest.TestCase):
     def setUp(self):
-        registries=patch.dict(engines.ENGINES)
+        registries = patch.dict(engines.ENGINES)
         registries.start()
         self.addCleanup(registries.stop)
 
     def project(self):
         @engines.register_engine
         class Generator(engines.Engine):
-            domain,name="generator","Linear test source"
-            parameter_units={"bias":"V"}
-            input_ports=("bias",)
-            output=("potential","V")
-            def _advance(self,until_ns):
-                return until_ns+self.params["bias"]
+            domain, name = "generator", "Linear test source"
+            parameter_units = {"bias": "V"}
+            input_ports = ("bias",)
+            output = ("potential", "V")
+
+            def _advance(self, until_ns):
+                return until_ns + self.params["bias"]
 
         @engines.register_engine
         class Sink(engines.Engine):
-            domain,name="sink","Test load"
-            parameter_units={"drive":"A","offset":"A"}
-            input_ports=("drive","offset")
-            output=("current","A")
-            def _advance(self,until_ns):
-                return self.params["drive"]+self.params["offset"]
+            domain, name = "sink", "Test load"
+            parameter_units = {"drive": "A", "offset": "A"}
+            input_ports = ("drive", "offset")
+            output = ("current", "A")
+
+            def _advance(self, until_ns):
+                return self.params["drive"] + self.params["offset"]
 
         @engines.register_engine
         class Meter(Sink):
-            domain,name="meter","Test monitor"
+            domain, name = "meter", "Test monitor"
 
-        def model(step,**params):
-            return dict(version=1,source="simulated",step_ns=step,parameters=params)
-        return dict(format=shared.FORMAT,name="linear",seed=2,duration_ns=8,domains=dict(generator=model(3,bias=q(1,"V")),sink=model(5,drive=q(0,"A"),offset=q(1,"A")),meter=model(8,drive=q(0,"A"),offset=q(0,"A"))),events=[dict(at_ns=2,domain="generator",port="bias",input=q(-1,"V"))],connections=[
-            {"from":"generator.potential","to":"sink.drive","gain":q(2,"A/V")},
-            {"from":"sink.current","to":"meter.drive","gain":q(1,"A/A")},
-            {"from":"generator.potential","to":"meter.offset","gain":q(-1,"A/V")}])
+        def model(step, **params):
+            return dict(version=1, source="simulated", step_ns=step, parameters=params)
+
+        return dict(
+            format=shared.FORMAT,
+            name="linear",
+            seed=2,
+            duration_ns=8,
+            domains=dict(
+                generator=model(3, bias=q(1, "V")),
+                sink=model(5, drive=q(0, "A"), offset=q(1, "A")),
+                meter=model(8, drive=q(0, "A"), offset=q(0, "A")),
+            ),
+            events=[dict(at_ns=2, domain="generator", port="bias", input=q(-1, "V"))],
+            connections=[
+                {"from": "generator.potential", "to": "sink.drive", "gain": q(2, "A/V")},
+                {"from": "sink.current", "to": "meter.drive", "gain": q(1, "A/A")},
+                {"from": "generator.potential", "to": "meter.offset", "gain": q(-1, "A/V")},
+            ],
+        )
 
     def test_external_registry_fan_out_and_chain(self):
-        project=shared.seal(self.project())
-        report=shared.run(project)
-        self.assertEqual(shared.encode(report),shared.encode(shared.run(project)))
-        self.assertEqual(shared.execute("inspect",project)["capabilities"]["meter"],engines.Engine.capabilities())
-        self.assertEqual([(r["time_ns"],r["value"]) for r in report["results"] if r["domain"]=="meter"],[(2,0),(3,-2),(5,5),(6,3),(8,0)])
-        self.assertEqual(report["status"],"not checked")
+        project = shared.seal(self.project())
+        report = shared.run(project)
+        self.assertEqual(shared.encode(report), shared.encode(shared.run(project)))
+        self.assertEqual(
+            shared.execute("inspect", project)["capabilities"]["meter"],
+            engines.Engine.capabilities(),
+        )
+        self.assertEqual(
+            [(r["time_ns"], r["value"]) for r in report["results"] if r["domain"] == "meter"],
+            [(2, 0), (3, -2), (5, 5), (6, 3), (8, 0)],
+        )
+        self.assertEqual(report["status"], "not checked")
         with self.assertRaises(ValueError):
             engines.register_engine(engines.ENGINES["meter"])
 
+    def test_feedback_and_inert_legacy_models(self):
+        p = self.project()
+        p["events"] = []
+        p["connections"].append(
+            {"from": "sink.current", "to": "generator.bias", "gain": q(1, "V/A")}
+        )
+        report = shared.run(shared.seal(p))
+        # tick 3 gives generator 4, sink 1. At tick 5 feedback changes
+        # generator to 5+1, and sink observes 2*4+1. Tick 6 sees 6+9.
+        self.assertEqual(
+            [row["value"] for row in report["results"] if row["domain"] == "generator"],
+            [4, 6, 15, 21],
+        )
+
+        @engines.register_engine
+        class Firmware(engines.Engine):
+            domain, name = "firmware", "Local stand-in"
+            version = 2
+            parameter_units = {}
+            output = ("ok", "bool")
+
+            def _advance(self, until_ns):
+                return 1
+
+        legacy = shared.load(ROOT / "examples/fluxbot-one.json")
+        self.assertEqual(shared.execute("inspect", legacy)["capabilities"]["firmware"], [])
+        self.assertTrue(
+            all(
+                r["status"] == "unsupported"
+                for r in shared.run(legacy)["results"]
+                if r["domain"] == "firmware"
+            )
+        )
+
     def test_invalid_units_and_drivers(self):
-        project=self.project()
-        for field,bad in (("from","generator.not_an_output"),("to","meter.drive"),("gain",q(1,"V/A")),("to","sink.unknown")):
-            with self.subTest(field=field),patch.dict(project["connections"][0],{field:bad}):
+        project = self.project()
+        for field, bad in (
+            ("from", "generator.not_an_output"),
+            ("to", "meter.drive"),
+            ("gain", q(1, "V/A")),
+            ("to", "sink.unknown"),
+        ):
+            with self.subTest(field=field), patch.dict(project["connections"][0], {field: bad}):
                 with self.assertRaises(ValueError):
                     shared.seal(project)
-        project["domains"]["meter"]["parameters"]["offset"]["unit"]="mA"
+        project["domains"]["meter"]["parameters"]["offset"]["unit"] = "mA"
         with self.assertRaises(ValueError):
             shared.seal(project)
 
     def test_scope(self):
-        text=(ROOT/"docs/operation-gaps.md").read_text()
-        self.assertIn("computation, import, export and checks",text)
-        self.assertIn("out of scope",text)
+        text = (ROOT / "docs/operation-gaps.md").read_text()
+        self.assertIn("computation, import, export and checks", text)
+        self.assertIn("out of scope", text)
