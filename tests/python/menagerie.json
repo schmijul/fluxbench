@@ -1,0 +1,58 @@
+{
+  "repository": "https://github.com/google-deepmind/mujoco_menagerie",
+  "revision": "0b8773ab17a2472e819ac366cd9f73d4df352435",
+  "models": [
+    {
+      "file": "robot_soccer_kit/robot_soccer_kit.xml",
+      "sha256": "a1199aac15f36098a4bf5ce021b9077a49c0660cccf80ae1d5e2e95a55aadc71",
+      "license": "MIT",
+      "license_sha256": "005f3704400afe3493e3755a658cdec13ec14468d08616a032684d41ee4cf8bd",
+      "nbody": 66,
+      "njnt": 65,
+      "wheels": [
+        "wheel1_speed",
+        "wheel2_speed",
+        "wheel3_speed"
+      ]
+    },
+    {
+      "file": "hello_robot_stretch/stretch.xml",
+      "sha256": "4f33408242b90acbe4ca0f4b544ca5efae4f423c92ef71358f0977ec0b03a316",
+      "license": "BSD-3-Clause-Clear",
+      "license_sha256": "bcc1dc8fcec14cbef3dc8f10b6f6d2fd2d81c0fb5c0e3657e43e34d3d38f9072",
+      "nbody": 27,
+      "njnt": 18,
+      "wheels": [
+        "joint_right_wheel",
+        "joint_left_wheel"
+      ]
+    },
+    {
+      "file": "bitcraze_crazyflie_2/cf2.xml",
+      "sha256": "c1260dd47cded49edd5c1c02226529a5452a73f70000515f83bf223814037933",
+      "license": "MIT",
+      "license_sha256": "fc2e3286b47f415c0724d1f82047501d738ef60cff3779b2f3998ea75d8aae99",
+      "nbody": 2,
+      "njnt": 1,
+      "wheels": []
+    },
+    {
+      "file": "dynamixel_2r/dynamixel_2r.xml",
+      "sha256": "14c7abc024d5855b2c7f6f2d6b24d81e044a5e1f3f11633adeb97a8715037ec3",
+      "license": "MIT",
+      "license_sha256": "6dcdd8a1a0e6bc2c26604a3bdb413cb87ca27fd337c0c1065678217ede334aeb",
+      "nbody": 4,
+      "njnt": 2,
+      "wheels": []
+    },
+    {
+      "file": "low_cost_robot_arm/low_cost_robot_arm.xml",
+      "sha256": "30a8641f3187e3633b0251d71d1589913a5a3bd8464ae29d21ef0398b8cf3649",
+      "license": "Apache-2.0",
+      "license_sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+      "nbody": 8,
+      "njnt": 6,
+      "wheels": []
+    }
+  ]
+}
