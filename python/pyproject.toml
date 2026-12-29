@@ -9,7 +9,7 @@ description = "Local Python integration for Fluxbench Studio and Workbench"
 requires-python = ">=3.9"
 
 [tool.setuptools]
-packages = ["fluxbench"]
+packages = ["fluxbench", "fluxbench.passport"]
 
 [project.optional-dependencies]
 robotics = ["mujoco==3.3.7"]
@@ -23,3 +23,4 @@ fluxbench-local = "fluxbench.runtime:main"
 
 [tool.setuptools.package-data]
 fluxbench = ["_runtime/**/*"]
+"fluxbench.passport" = ["prediction.json"]
