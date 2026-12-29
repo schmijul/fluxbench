@@ -267,12 +267,17 @@ def load(source):
     require(type(doc["seed"]) is int and 0 <= doc["seed"] < 2**53, "Invalid seed")
     domains = doc["domains"]
     require(isinstance(domains, dict) and domains, "Missing domains")
+    require(isinstance(doc["connections"], list), "Expected connections")
+    coupled = kind == FORMAT and any(isinstance(c, dict) for c in doc["connections"])
     ids = set()
     for name, model in domains.items():
         validate_model(name, model)
         require(kind != V1 or model["version"] == 1, "New model requires shared v2")
         require(kind == FORMAT or not _plugin(name, model), "Registered model requires shared v3")
-        require(duration // model["step_ns"] <= 1000, "Step budget exceeded")
+        if coupled:
+            require(duration <= 5000 * model["step_ns"], "Step budget exceeded")
+        else:
+            require(duration // model["step_ns"] <= 1000, "Step budget exceeded")
         ids.update(name + "." + part for part in model.get("components", {}))
         if name == "radio" and "world" in model:
             for settings in model["world"]["radios"].values():
@@ -286,7 +291,6 @@ def load(source):
                 duration * model["parameters"]["rate"]["value"] <= 2_000_000 * 10**9,
                 "RF budget exceeded",
             )
-    require(isinstance(doc["connections"], list), "Expected connections")
     driven = set()
     for edge in doc["connections"]:
         if isinstance(edge, dict):
