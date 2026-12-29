@@ -1,0 +1,43 @@
+{
+  "node": "G0",
+  "commit": "de2389dfe39a1857700a4ac1393f5ff12d51cb49",
+  "reviewer": "review_g0_2",
+  "verdict": "rejected",
+  "cases": [
+    {
+      "inputs": "Stored AWGN, 10 dB SNR, IQ (0.3,0.4), TX full scale 7 dBm, gain 3 dB, amplitudes 0.5, 0, 0.05",
+      "reference": "Nominal power 0.25 × 0.5² × 10 = 0.625 mW. Adding 0.0625 mW noise to each interval gives 0.6875, 0.0625, 0.06875.",
+      "outcome": "Pass. 0.686428, 0.062451, 0.068551."
+    },
+    {
+      "inputs": "Rayleigh and Rician under the same settings, plus 10 dB path loss",
+      "reference": "A silent middle interval with tenfold path attenuation should measure 0.00625 mW of noise.",
+      "outcome": "Pass. Both measured 0.006245 after rounding."
+    },
+    {
+      "inputs": "Registered meter output abs(-4.0) V drives pump through 30 rpm/V. Initial speed 60 rpm. Pump reports speed/60.",
+      "reference": "First sample 1 L/s. Held speed 120 rpm then gives 2, 2 L/s.",
+      "outcome": "Pass. 1, 2, 2 L/s."
+    },
+    {
+      "inputs": "Same coupling with gain unit rpm/A",
+      "reference": "Multiplying by V would not yield rpm.",
+      "outcome": "Pass. Expected quantity in unit rpm/V."
+    },
+    {
+      "inputs": "Meter uses numpy.abs(-4.0) as its scalar output instead of abs(-4.0).",
+      "reference": "The finite scalar is exactly 4.0 V, so pump should still report 1, 2, 2 L/s.",
+      "outcome": "Fail. Meter passes but pump stops at 200 ms with Invalid event input. Engine.step passes through numpy.float64 and Engine.accepts rejects it after multiplication."
+    },
+    {
+      "inputs": "Meter returns numpy.float32(4.0).",
+      "reference": "4.0 is exactly representable. Same pump trajectory and JSON result expected.",
+      "outcome": "Fail. Pump stops at 200 ms. shared.encode also raises TypeError: Object of type float32 is not JSON serializable."
+    }
+  ],
+  "commands": [
+    "cd /workspace/G0 && . /workspace/scratch/graph-env && python3 -m unittest test_graph_contract",
+    "cd /workspace/G0 && . /workspace/scratch/graph-env && python3 - <<'PY'\nimport numpy as np\nfrom fluxbench import engines, shared, channels\ndef q(v,u):return dict(unit=u,value=v)\ndef model(params,**kw):return dict(version=kw.pop('version',1),source=\"sim\",step_ns=200000000,parameters=params,**kw)\ndef project(domains,edges=[],events=[]):return shared.seal(dict(format=shared.FORMAT,name='test',duration_ns=600000000,seed=192,domains=domains,connections=edges,events=events))\nfor ch in (channels.AWGN(snr_db=10),channels.Rayleigh(snr_db=10,path_loss_db=10),channels.Rician(snr_db=10,path_loss_db=10)):\n    world=dict(format=\"fluxbench.world.v4\",seed=192,radios=dict(tx=dict(sample_rate=1e6,frequency=1e9,gain=3,tx_full_scale_dbm=7),rx=dict(sample_rate=1e6,frequency=1e9)),links=[dict(tx=\"tx\",rx=\"rx\",channel=ch.to_dict())])\n    rf=model(dict(amplitude=q(0.5,\"FS\")),version=2,receiver=\"rx\",stimuli=dict(tx=[[0.3,0.4]]),world=world)\n    events=[dict(domain=\"radio\",port=\"amplitude\",input=q(0,\"FS\"),at_ns=200000000),dict(domain=\"radio\",port=\"amplitude\",input=q(.05,\"FS\"),at_ns=400000000)]\n    p=project(dict(radio=rf),events=events)\n    print(type(ch).__name__,[(x['value'],x.get('reason')) for x in shared.run(p)['results']])\n@engines.register_engine\nclass Meter(engines.Engine):\n    domain,name=\"meter\",\"sensor\"\n    parameter_units={\"bias\":\"V\"}\n    output=(\"rms\",\"V\")\n    def _advance(self,t):return compute(self.params[\"bias\"])\n@engines.register_engine\nclass Pump(engines.Engine):\n    domain,name=\"pump\",\"water pump\"\n    parameter_units={\"speed\":\"rpm\"}\n    input_ports=(\"speed\",)\n    output=(\"flow\",\"L/s\")\n    def _advance(self,t):return self.params[\"speed\"]/60\nedge={\"from\":\"meter.rms\",\"to\":\"pump.speed\",\"gain\":q(30,\"rpm/V\")}\nfor compute in (abs, np.abs, lambda v: np.float32(abs(v))):\n    p=project(dict(meter=model(dict(bias=q(-4.0,\"V\")),minimum=q(1,\"V\")),pump=model(dict(speed=q(60,\"rpm\")),minimum=q(1,\"L/s\"))),[edge])\n    r=shared.run(p); print(compute,[(x[\"value\"],x.get(\"reason\")) for x in r[\"results\"] if x[\"domain\"]==\"pump\"]);\n    try:shared.encode(r)\n    except TypeError as e: print(e)\nedge[\"gain\"][\"unit\"]=\"rpm/A\"\ntry:project(p[\"domains\"],[edge])\nexcept ValueError as e: print(e)\nPY"
+  ],
+  "notes": "All ten contract tests pass. F-25 inventory states the graph scope and retains partial status. Normalize finite real engine outputs to JSON-compatible Python numbers before reporting and applying gains. Keep input quantity validation strict."
+}
