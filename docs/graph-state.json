@@ -1,9 +1,9 @@
 {
   "G0": {
-    "status": "building",
+    "status": "review",
     "branch": "graph/G0",
-    "commit": "56c855889f26fa1ea3586224eb6dd023501e00df",
-    "review_rounds": 1,
+    "commit": "de2389dfe39a1857700a4ac1393f5ff12d51cb49",
+    "review_rounds": 2,
     "commands": [],
     "open_problems": [
       "Resolve findings in docs/reviews/G0-1.json"
