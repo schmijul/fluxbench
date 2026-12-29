@@ -74,7 +74,7 @@
     "review": "docs/reviews/C1-1.json"
   },
   "E1": {
-    "status": "waiting",
+    "status": "building",
     "branch": "graph/E1",
     "commit": null,
     "review_rounds": 0,
@@ -84,7 +84,8 @@
       "A1",
       "B1",
       "C1"
-    ]
+    ],
+    "builder": "build_e1"
   },
   "E2": {
     "status": "waiting",
