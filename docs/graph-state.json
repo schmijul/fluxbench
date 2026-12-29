@@ -121,10 +121,10 @@
     ]
   },
   "B2": {
-    "status": "building",
+    "status": "review",
     "branch": "graph/B2",
-    "commit": "d5c55760b5846ea4b9f3e2fc0564819942a1e9a7",
-    "review_rounds": 1,
+    "commit": "4fd05a237b331278298b4a5ecba42ef7650d834e",
+    "review_rounds": 2,
     "commands": [],
     "open_problems": [
       "Resolve findings in docs/reviews/B2-1.json"
