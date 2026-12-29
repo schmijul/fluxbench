@@ -1,7 +1,8 @@
 # Changelog
 
 ## Unreleased
-\n- Shared and Studio circuits support full numeric diode cards, including junction charge, breakdown and temperature, through ngspice. See [the simulated 1N4148 example](docs/spice.md).
+
+- Shared and Studio circuits support full numeric diode cards, including junction charge, breakdown and temperature, through ngspice. See [the simulated 1N4148 example](docs/spice.md).
 
 - Shared robotics v2 runs [MuJoCo](docs/engine-mujoco.md) with the optional robotics extra. Robotics v1 stays descriptive.
 
