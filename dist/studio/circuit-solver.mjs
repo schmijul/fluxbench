@@ -32,7 +32,7 @@ const netName = (s) => (s.toLowerCase() === 'gnd' ? '0' : s.toLowerCase());
 export function normalize(parts) {
   if (!Array.isArray(parts) || parts.length > maxParts) throw Error('Use up to ' + maxParts + ' components.');
   const names = new Set();
-  return parts.map(({ id, a, b, c, d, value, x, y, vertical, model, sheet, kp, ac, emission, rs }) => {
+  return parts.map(({ id, a, b, c, d, value, x, y, vertical, model, sheet, kp, ac, emission, rs, cjo, m, tt, bv, ibv }) => {
     if (typeof id !== 'string' || !/^[RVILCDEQMOU][a-z0-9_]{0,15}$/i.test(id) || names.has(id.toUpperCase()))
       throw Error('Use unique R, C, L, V, I, D, Q, M, O, U or E names.');
     id = id.toUpperCase();
@@ -50,7 +50,18 @@ export function normalize(parts) {
       ac = parseValue(ac ?? 0);
       if (Math.abs(ac) > 1e6) throw Error('Use an AC source amplitude between −1meg and 1meg.');
     } else if (ac !== undefined) throw Error('AC amplitude is only supported on independent sources.');
-    if (model === 'fb-d-is-custom-1') {
+    const full = model === 'fb-d-full-1';
+    if (full) {
+      Object.assign(extra, { cjo: parseValue(cjo), m: parseValue(m), tt: parseValue(tt),
+        bv: parseValue(bv), ibv: parseValue(ibv) });
+      if (extra.cjo < 0 || extra.cjo > 1 || extra.m < 0 || extra.m >= 1 ||
+          extra.tt < 0 || extra.tt > 1 || extra.bv <= 0 || extra.bv > 1e6 ||
+          extra.ibv <= 0 || extra.ibv > 1e6 || emission == null || rs == null)
+        throw Error('Invalid full diode model. Check N, RS, CJO, M, TT, BV and IBV.');
+    } else if ([cjo, m, tt, bv, ibv].some(x => x !== undefined)) {
+      throw Error('Use the full diode model for CJO, M, TT, BV and IBV.');
+    }
+    if (full || model === 'fb-d-is-custom-1') {
       extra.emission = parseValue(emission ?? 1);
       extra.rs = parseValue(rs ?? 0);
       if (extra.emission < 1 || extra.emission > 4 || extra.rs < 0 || extra.rs > 1e6)
@@ -141,7 +152,14 @@ export function deck(parts) {
       );
     } else if (k === 'E') lines.push([p.id, p.a, p.b, p.c, p.d, v].join(' '));
     else lines.push([p.id, p.a, p.b, v].join(' '));
-    if (k === 'D') lines.push('.model ' + (p.model === 'fb-d-1' ? 'led_' : 'diode_') + p.id + ' D(IS=' + (p.model === 'fb-d-1' ? sat(p.value) : p.value) + ' N=' + (p.emission ?? (p.model === 'fb-d-is-n1-1' ? 1 : 2)) + (p.rs ? ' RS=' + p.rs : '') + ')');
+    if (k === 'D') {
+      const current = p.model === 'fb-d-1' ? sat(p.value) : p.value;
+      const n = p.emission ?? (p.model === 'fb-d-is-n1-1' ? 1 : 2);
+      const params = p.model === 'fb-d-full-1'
+        ? ` RS=${p.rs} CJO=${p.cjo} M=${p.m} TT=${p.tt} BV=${p.bv} IBV=${p.ibv}`
+        : p.rs ? ' RS=' + p.rs : '';
+      lines.push(`.model ${v} D(IS=${current} N=${n}${params})`);
+    }
   }
   return [...lines, '.op', '.end', ''].join('\n');
 }
@@ -183,6 +201,11 @@ export function parseDeck(text) {
       }
       const exact = (...keys) => params.size === keys.length && keys.every(k => params.has(k));
       const v = k => params.get(k);
+      if (type === 'D' && exact('IS','N','RS','CJO','M','TT','BV','IBV')) {
+        models.set(key, { kind: 'D', model: 'fb-d-full-1', value: v('IS'), emission: v('N'),
+          rs: v('RS'), cjo: v('CJO'), m: v('M'), tt: v('TT'), bv: v('BV'), ibv: v('IBV') });
+        continue;
+      }
       if (type === 'D' && !params.has('N')) params.set('N', 1);
       if (type === 'D' && (exact('IS', 'N') || exact('IS', 'N', 'RS')) && v('IS') > 0) {
         const custom = ![1,2].includes(v('N')) || !!v('RS');
@@ -251,7 +274,10 @@ export function parseDeck(text) {
 function preview(parts) {
   if (parts?.length > previewParts)
     throw Error('The browser preview supports up to 32 parts. Run this design with local ngspice.');
-  return normalize(parts);
+  const devices = normalize(parts);
+  if (devices.some(p => p.model === 'fb-d-full-1'))
+    throw Error('Use local ngspice for full diode models.');
+  return devices;
 }
 
 function linear(A, b) {

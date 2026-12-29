@@ -6,9 +6,13 @@ core, see Debian ngspice copyright). No model file is imported or redistributed.
 """
 
 import os
+from pathlib import Path
 import re
 import subprocess
+import sys
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
 from fluxbench import shared, run_circuit
 from fluxbench.project_models import circuit_inputs
@@ -51,7 +55,7 @@ def circuit(temp, source, mode):
 
 def engine(c):
     model = dict(version=2, source="simulated 1N4148 v1", step_ns=1,
-                 parameters={}, circuit=c)
+                 parameters={"load": {"unit": "A", "value": 0}} if "load" in c else {}, circuit=c)
     project = shared.seal(dict(format="fluxbench.shared.v2", name="reference",
                                domains={"electronics": model}, seed=1,
                                events=[], connections=[], duration_ns=20))
@@ -86,6 +90,18 @@ class Diode(unittest.TestCase):
                 self.assertAlmostEqual(actual, volts, delta=.001)
                 adapter.restore(checkpoint)
                 self.assertEqual(actual, adapter.step(t))
+
+    def test_load_reversal(self):
+        for temp in TEMPS:
+            c = circuit(temp, 5, "transient")
+            c["parts"].append(dict(id="I1", a="out", b="0", value=0))
+            c["load"] = "I1"
+            a = engine(c)
+            a.step(10)
+            a.apply("load", .01)
+            expected, = direct(temp, "5\nIload out 0 PWL(0 0 10n 0 10.00001n 10m)",
+                               "tran 1p 17n 0 1p uic\nmeas tran result find v(out) at=16n")
+            self.assertAlmostEqual(a.step(16), expected, delta=.001)
 
     def test_studio_switching(self):
         times = range(1, 129)

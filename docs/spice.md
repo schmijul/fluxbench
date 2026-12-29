@@ -139,7 +139,31 @@ M1 out gate 0 0 sample W=1u L=1u
 .op
 ```
 
-PMOS uses negative VTO on its imported SPICE card but a positive threshold magnitude in the editor. The body must be tied to the source, aspect ratio fixed at 1, and the only allowed MOS model parameters are LEVEL=1, KP and VTO. Diodes accept numerical IS, N from 1 to 4 (default 1), and RS from 0 to 1 MΩ (default 0). For example, `.model 1N4148 D(IS=2.52n N=1.752 RS=0.568)` describes a simplified DC model. Capacitance, breakdown and transit-time parameters remain unsupported. BJTs accept the fixed IS=1e-14, BR=1 and positive BF. Unsupported model parameters, arbitrary behavioral source code, directives such as `.include` and `.control`, duplicate names and malformed values are rejected rather than ignored. Native comparisons regenerate normalized decks; no raw imported model code executes. These models omit body diode, capacitance, channel-length modulation and package parasitics. The original named vendor part is not retained by normalizing a numeric model; this is not calibrated manufacturer fidelity.
+PMOS uses negative VTO on its imported SPICE card but a positive threshold magnitude in the editor. The body must be tied to the source, aspect ratio fixed at 1, and the only allowed MOS model parameters are LEVEL=1, KP and VTO. Diodes accept numerical IS, N from 1 to 4 (default 1), and RS from 0 to 1 MΩ (default 0). For example, `.model 1N4148 D(IS=2.52n N=1.752 RS=0.568)` describes a simplified DC model. For capacitance, breakdown and transit time, supply the complete card below. BJTs accept the fixed IS=1e-14, BR=1 and positive BF. Unsupported model parameters, arbitrary behavioral source code, directives such as `.include` and `.control`, duplicate names and malformed values are rejected rather than ignored. Native comparisons regenerate normalized decks; no raw imported model code executes. The simplified MOS models omit body diode, capacitance, channel-length modulation and package parasitics. The original named vendor part is not retained by normalizing a numeric model; this is not calibrated manufacturer fidelity.
+
+### Full diode in local ngspice
+
+The **Full diode (ngspice)** inspector defaults are the FluxBench 1N4148 simulation fixture v1. IS, N and RS come from the project’s existing DC example above. CJO, M, TT, BV and IBV are original simulation assumptions. No third-party model file or measurement is used. No separate vendor license applies. The project’s licensing decision remains open. FluxBench invokes the installed ngspice executable separately (Debian ngspice 44.2, BSD-3-Clause core, individual exceptions in `/usr/share/doc/ngspice/copyright`).
+
+Paste or import this numeric circuit, then select **Run with ngspice**. The browser preview cannot model the junction charge or reverse breakdown and refuses this model. SPICE export preserves the eight values. The exported circuit does not contain analysis settings such as the temperature.
+
+```spice
+V1 in 0 5
+R1 in out 1k
+D1 out 0 1N4148
+.model 1N4148 D(IS=2.52n N=1.752 RS=0.568 CJO=3p M=.4 TT=4n BV=100 IBV=100u)
+.op
+```
+
+Set `temperature_c` in the Studio request or shared v2 circuit (−100 to 200 °C, default 27 °C). The Studio temperature sweep uses its own −40 to 125 °C range. Shared v2 uses the following part with anode `a` and cathode `b`. Studio normalized parts also include `"model": "fb-d-full-1"`.
+
+```json
+{"id":"D1","a":"out","b":"0","value":2.52e-9,"emission":1.752,"rs":0.568,"cjo":3e-12,"m":0.4,"tt":4e-9,"bv":100,"ibv":0.0001}
+```
+
+Use SI units. `value` is IS in amperes and `emission` is N. RS is in ohms, CJO in farads, TT in seconds, BV in volts and IBV in amperes. M is dimensionless. During shared transients, FluxBench puts RS in series with the junction and saves both junction node voltages for the next interval. This preserves the charge state during load changes and snapshot restore.
+
+The simulator cross-check is `python3 -m unittest discover -s tests/python -p test_diode.py` with ngspice and Node installed. It exercises forward bias, leakage, breakdown and switching at −20, 27 and 85 °C. These are simulator comparisons only. The reverse-bias cases are simulation inputs and are unsuitable as lab instructions.
 
 ### AC source format v2
 Independent voltage/current sources now have a separate signed numeric `ac` field (0 by default). SPICE cards support `DC <value> AC <magnitude> [0|180]`; other phases are unsupported. Saved legacy Studio projects with exactly one source and no AC fields retain its former signed excitation when opened; multi-source legacy projects require explicitly choosing excitation. Imported plain SPICE or KiCad sources without explicit AC fields remain zero. DC, transient drive and noise analysis do not use AC as bias.
