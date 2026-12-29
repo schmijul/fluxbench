@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- New RF Worlds filter partially overlapping transmitters. Saved worlds without the spectral overlap flag retain legacy behavior. Studio and Python distinguish sample SNR, Es/N0 and Eb/N0. See the [simulated RF reference catalog](docs/rf-catalog.md).
+
 - Shared and Studio circuits support full numeric diode cards, including junction charge, breakdown and temperature, through ngspice. See [the simulated 1N4148 example](docs/spice.md).
 
 - Shared robotics v2 runs [MuJoCo](docs/engine-mujoco.md) with the optional robotics extra. Robotics v1 stays descriptive.
