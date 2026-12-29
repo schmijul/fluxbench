@@ -60,8 +60,24 @@ def _active_power(iq, source=None):
     return float(np.mean(np.abs(values) ** 2)) if values.size else 0.0
 
 
+def convert_snr(db, modulation, source, target, samples_per_symbol=1):
+    """Convert dB between complex sample SNR, Es/N0 and modulation-bit Eb/N0.
+
+    For OFDM use FFT size / number of active bins as samples_per_symbol,
+    excluding CP and training overhead. Use log2(M) coded bits per symbol.
+    """
+    if (isinstance(modulation, bool) or not isinstance(modulation, (int, np.integer))
+            or modulation < 2 or bin(int(modulation)).count("1") != 1):
+        raise ValueError("modulation must be a power of two >= 2")
+    factors = {"esn0": 1, "ebn0": int(modulation).bit_length() - 1,
+               "snr": _positive(samples_per_symbol, "samples_per_symbol")}
+    if source not in factors or target not in factors:
+        raise ValueError("energy units must be snr, esn0 or ebn0")
+    return _finite(db, "db") + 10 * np.log10(factors[source]) - 10 * np.log10(factors[target])
+
+
 class AWGN(_Channel):
-    """Add circular complex Gaussian noise with the requested power SNR."""
+    """Add circular complex Gaussian noise with the requested complex sample power SNR."""
 
     def __init__(self, snr_db=30.0, *, signal_power=None, snr_mode="active"):
         self.snr_db = _finite(snr_db, "snr_db")

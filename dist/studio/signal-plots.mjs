@@ -102,7 +102,7 @@ export function traces(
       const rows = sweepRows(data, berUnit);
       const points = key => rows.map(row=>[row.displayDb,row[key]]);
       return {
-        x: berUnit==='ebn0' ? 'Eb/N0 (dB)' : 'Es/N0 (dB)',
+        x: berUnit==='snr' ? 'Sample SNR (dB)' : berUnit==='ebn0' ? 'Eb/N0 (dB)' : 'Es/N0 (dB)',
         y: 'BER', logY: true,
         lines: [
           series('Observed',points('positive')),

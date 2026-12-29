@@ -17,6 +17,14 @@ from . import channels, devices
 from .mobility import MovingLink
 
 
+def _band_kernel(distance, band):
+    """Integral of exp(2πifd) over the overlapping frequency range."""
+    low, high = band
+    width = high - low
+    return (width * np.sinc(width * distance) * np.kaiser(distance.shape[-1], 8)
+            * np.exp(1j * np.pi * (low + high) * distance))
+
+
 class Channel(Protocol):
     """Streaming filter on the receiver's sample grid, in square-root milliwatts."""
 
@@ -160,16 +168,65 @@ class VirtualRadio:
 
     def _sample(self, receiver, count):
         """Interpolate queued TX onto RX; unqueued samples are zero."""
+        offset = self.frequency - receiver.frequency
+        if self.world.spectral_overlap:
+            # Intersect bands in TX coordinates before sampling on the RX grid.
+            low = max(-.5, (-receiver.rate / 2 - offset) / self.rate)
+            high = min(.5, (receiver.rate / 2 - offset) / self.rate)
+            if high <= low:
+                return np.zeros(count, dtype=complex)
+            if high - low < 1:
+                if self.rate == receiver.rate:
+                    return self._sample_band(receiver, count, (low, high))
+                return self._sample_sinc(receiver, count, (low, high))
         if self.rate != receiver.rate and self.world.resampling == "sinc":
             return self._sample_sinc(receiver, count)
         return self._sample_linear(receiver, count)
 
-    def _sample_sinc(self, receiver, count):
+    def _sample_band(self, receiver, count, band):
+        """Filter contiguous transmissions on a common clock, retaining exact silence."""
+        radius = 64
+        first = receiver._cursor
+        taps = _band_kernel(np.arange(-radius, radius+1), band)
+        low, high = band
+        # Exact response to a constant envelope away from the transition band.
+        if min(abs(low), abs(high)) > 2/radius:
+            taps[radius] += float(low < 0 < high) - taps.sum()
+        result = np.zeros(count, dtype=complex)
+
+        def filter_span(start, chunks):
+            data = np.concatenate(chunks)
+            begin, end = max(first, start), min(first+count, start+len(data))
+            if begin < end:
+                filtered = np.convolve(np.pad(data, radius, mode="edge"), taps, mode="valid")
+                result[begin-first:end-first] = filtered[begin-start:end-start]
+
+        chunks = []
+        for tick, data in self._bursts:
+            if tick >= first+count+radius:
+                break
+            left = max(tick, first-radius)
+            right = min(tick+len(data), first+count+radius)
+            if right <= left:
+                continue
+            if chunks and left != previous_end:
+                filter_span(start, chunks)
+                chunks = []
+            if not chunks:
+                start = left
+            chunks.append(data[left-tick:right-tick])
+            previous_end = right
+        if chunks:
+            filter_span(start, chunks)
+        offset = (self.frequency - receiver.frequency) / receiver.rate
+        return result * np.exp(2j*np.pi*offset*np.arange(first, first+count))
+
+    def _sample_sinc(self, receiver, count, band=None):
         from .streaming import _fractional_weights
         radius = 64
         result = np.zeros(count, dtype=complex)
         offset = self.frequency - receiver.frequency
-        if abs(offset) >= receiver.rate / 2:
+        if band is None and abs(offset) >= receiver.rate / 2:
             return result
         ratio = self.rate / receiver.rate
         taps = np.arange(-radius, radius + 1)
@@ -178,7 +235,10 @@ class VirtualRadio:
             clocks = np.arange(receiver._cursor + begin, receiver._cursor + stop)
             positions = clocks * ratio
             base = np.rint(positions).astype(np.int64)
-            weights = _fractional_weights(np, positions-base, radius)
+            if band is None:
+                weights = _fractional_weights(np, positions-base, radius)
+            else:
+                weights = _band_kernel((positions-base)[:, None] - taps, band)
             indices = base[:, None] + taps
             samples = np.zeros(indices.shape, dtype=complex)
             for start, data in self._bursts:
@@ -264,13 +324,16 @@ class VirtualRadio:
 class World:
     """Virtual radios, directional links and independent deterministic clocks."""
 
-    def __init__(self, seed=0, *, trace_samples=16384, realtime=False, resampling="sinc"):
+    def __init__(self, seed=0, *, trace_samples=16384, realtime=False, resampling="sinc", spectral_overlap=True):
         self.seed = _integer(seed, "seed")
         self.trace_samples = _integer(trace_samples, "trace_samples")
         self.realtime = realtime
         if resampling not in ("sinc", "linear"):
             raise ValueError("resampling must be sinc or linear")
         self.resampling = resampling
+        if not isinstance(spectral_overlap, bool):
+            raise ValueError("spectral_overlap must be boolean")
+        self.spectral_overlap = spectral_overlap
         self._radios = {}
         self._links = []
         self.reset()
@@ -365,8 +428,11 @@ class World:
             while tx._bursts:
                 start, data = tx._bursts[0]
                 # Retain finite interpolation support behind each receiver.
-                history = 64 if self.resampling == "sinc" and any(
-                    link.tx is tx and link.rx.rate != tx.rate for link in self._links) else 0
+                history = 64 if any(
+                    link.tx is tx and ((self.resampling == "sinc" and link.rx.rate != tx.rate)
+                                       or (self.spectral_overlap and
+                                           (link.rx.frequency != tx.frequency or tx.rate > link.rx.rate)))
+                    for link in self._links) else 0
                 if start + len(data) + history > limit * tx.rate:
                     break
                 tx._bursts.popleft()
@@ -462,6 +528,8 @@ class World:
         scenario = dict(format=version, seed=self.seed, resampling=self.resampling,
                         radios={r.name: r._device.to_dict() for r in self._radios.values()},
                         links=links)
+        if self.spectral_overlap:
+            scenario["spectral_overlap"] = True
         path = Path(path)
         path.write_text(json.dumps(scenario, indent=2, allow_nan=False) + "\n", encoding="utf-8")
         return path
@@ -479,6 +547,7 @@ class World:
             raise ValueError("Unsupported RF World format")
         legacy = scenario["format"] == "fluxbench.world.v1"
         options.setdefault("resampling", scenario.get("resampling", "linear" if legacy else "sinc"))
+        options.setdefault("spectral_overlap", scenario.get("spectral_overlap", False))
         world = cls(seed=scenario["seed"], **options)
         world._loaded_v3 = scenario["format"] == "fluxbench.world.v3"
         for name, config in scenario["radios"].items():

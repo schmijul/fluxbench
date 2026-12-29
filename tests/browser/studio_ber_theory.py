@@ -15,6 +15,8 @@ def run(page,base):
     fields=page.locator('.sg-range input')
     for slot,value in enumerate(('0','20','10')):
         fields.nth(slot).fill(value)
+    page.locator('.sg-ber-unit').select_option('snr')
+    assert abs(float(fields.nth(0).input_value()) - 10*math.log10(204/256))<1e-8
     page.locator('.sg-ber-unit').select_option('ebn0')
     assert abs(float(fields.nth(0).input_value()) + 10*math.log10(2))<1e-8
     page.locator('.sg-sweep').click()
