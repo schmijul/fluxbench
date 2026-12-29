@@ -1,9 +1,20 @@
+import { samplesPerSymbol } from './ofdm.mjs';
 import { zeroErrorBound } from './assessment.mjs';
 
 // Energy per modulation bit (coded-bit energy when FEC is used).
 export const ebOffset = modulation => 10 * Math.log10(Math.log2(modulation));
-export const displaySnr = (es, modulation, unit) => unit === 'ebn0' ? es - ebOffset(modulation) : es;
-export const internalSnr = (value, modulation, unit) => unit === 'ebn0' ? value + ebOffset(modulation) : value;
+// OFDM samples per modulation symbol = FFT length / active bins (pilots
+// included). Exclude training and cyclic prefix overhead.
+function offset(modulation, unit, samples) {
+  if (!Number.isInteger(Math.log2(modulation)) || modulation < 2 ||
+      !Number.isFinite(samples) || samples <= 0) throw new RangeError('Invalid modulation or symbol length');
+  if (unit === 'snr') return 10 * Math.log10(samples);
+  if (unit === 'esn0') return 0;
+  if (unit === 'ebn0') return ebOffset(modulation);
+  throw new RangeError('Expected snr, esn0 or ebn0');
+}
+export const displaySnr = (es, modulation, unit, samples=1) => es - offset(modulation, unit, samples);
+export const internalSnr = (value, modulation, unit, samples=1) => value + offset(modulation, unit, samples);
 
 // erfc for x>=0 (Numerical Recipes rational exponential approximation,
 // absolute error < 1.2e-7). Coherent Gray BPSK/QPSK: Pb = erfc(sqrt(Eb/N0))/2.
@@ -22,6 +33,7 @@ export function theorySupported(data) {
 
 export function sweepRows(data, unit='esn0') {
   const theory = theorySupported(data);
+  const samples = unit === 'snr' ? samplesPerSymbol(data.config) : 1;
   return data.sweep.map(row => {
     const actual = Number.isFinite(row.ber) && row.ber > 0 ? row.ber : null;
     const upper = row.errors===0 && Number.isSafeInteger(row.bits) && row.bits > 0 ? zeroErrorBound(row.bits) : null;
@@ -38,7 +50,7 @@ export function sweepRows(data, unit='esn0') {
       loss=row.snr-(lo+hi)/2;
     }
     const reference=theory ? awgnTheory(row.snr,data.config.modulation) : null;
-    return {...row,displayDb:displaySnr(row.snr,data.config.modulation,unit),
+    return {...row,displayDb:displaySnr(row.snr,data.config.modulation,unit,samples),
       ebN0Db:displaySnr(row.snr,data.config.modulation,'ebn0'), positive:actual,upper,
       theory:reference>0 ? reference : null,loss};
   });

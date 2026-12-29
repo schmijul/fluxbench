@@ -153,6 +153,10 @@ function random(seed) {
   };
 }
 
+export function samplesPerSymbol(c) {
+  return c.fft / allocation(c).active.length;
+}
+
 function allocation(c) {
   const edge = Math.min(c.fft / 2 - 1, Math.floor(c.fft * (0.5 - c.guard)));
   const carriers = [],

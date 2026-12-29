@@ -1,4 +1,4 @@
-import { defaults, limits, choices } from './ofdm.mjs';
+import { defaults, limits, choices, samplesPerSymbol } from './ofdm.mjs';
 import { encodeCapture } from './stream-files.mjs';
 import { zeroErrorBound } from './assessment.mjs';
 import { risingEdge } from './signal-instruments.mjs';
@@ -31,7 +31,7 @@ const names = {
   sampleRate: 'Rate · MS/s',
   seed: 'Seed',
   channel: 'Model',
-  snr: 'SNR · dB',
+  snr: 'Es/N0 · dB',
   cfo: 'Carrier offset · Hz',
   correctCfo: 'Correct offset',
   timing: 'Lead-in · samples',
@@ -244,7 +244,7 @@ function template() {
           </div>
           <details><summary>SNR sweep</summary>
             <p>Reuse one seed across noise levels. Zero errors appear as an independent-bit 95% upper limit, not a measured zero on the logarithmic plot.</p>
-            <label class="field">Energy reference<select class="sg-ber-unit" aria-label="BER sweep energy reference"><option value="esn0">Es/N0 · symbol energy (dB)</option><option value="ebn0">Eb/N0 · modulation-bit energy (dB)</option></select></label>
+            <label class="field">Energy reference<select class="sg-ber-unit" aria-label="BER sweep energy reference"><option value="esn0">Es/N0 · symbol energy (dB)</option><option value="ebn0">Eb/N0 · modulation-bit energy (dB)</option><option value="snr">Sample SNR (dB)</option></select></label>
             <p>Eb/N0 is per modulation bit (before accounting for coding rate). AWGN theory is available for uncoded BPSK/QPSK on the undistorted baseband path. Select the coherent theory receiver to compare against it with known channel and timing.</p>
             <div class="sg-range">${['Start', 'End', 'Step'].map((l, i) => `<label class="field">${l}<input type="number" value="${[0, 36, 3][i]}" step="any" required></label>`).join('')}</div>
             <button class="sg-sweep">Sweep SNR</button>
@@ -454,7 +454,7 @@ export function mount(root, api) {
         [
           display('modulation', c.modulation),
           display('channel', c.channel),
-          m.snr != null ? m.snr + ' dB' : '',
+          m.snr != null ? m.snr + ' dB Es/N0' : '',
         ]
           .filter(Boolean)
           .join(' · ')) +
@@ -792,18 +792,18 @@ export function mount(root, api) {
   $('.sg-load').onclick = () => pickCapture(false);
   $('.sg-pin-load').onclick = () => pickCapture(true);
   $('.sg-ber-unit').onchange = e => {
-    const next = e.target.value;
+    const next = e.target.value, samples = samplesPerSymbol(config);
     for (const field of all('.sg-range input').slice(0,2)) {
       if(Number.isFinite(field.valueAsNumber))
-        field.value=+(displaySnr(internalSnr(field.valueAsNumber,config.modulation,berUnit),config.modulation,next).toFixed(10));
+        field.value=+(displaySnr(internalSnr(field.valueAsNumber,config.modulation,berUnit,samples),config.modulation,next,samples).toFixed(10));
     }
     berUnit=next;
     chartSlots.forEach(slot=>slot.render());
   };
   $('.sg-sweep').onclick = () => {
     let [start,end,step] = all('.sg-range input').map(f=>f.valueAsNumber);
-    start=internalSnr(start,config.modulation,berUnit);
-    end=internalSnr(end,config.modulation,berUnit);
+    start=internalSnr(start,config.modulation,berUnit,samplesPerSymbol(config));
+    end=internalSnr(end,config.modulation,berUnit,samplesPerSymbol(config));
     const length = Math.floor((end - start) / step + 1e-8) + 1;
     if (config.channel === 'ideal') return fail('Choose a noisy channel for the SNR sweep.');
     if (
@@ -814,7 +814,7 @@ export function mount(root, api) {
       length < 2 ||
       length > 128
     )
-      return fail('Choose 2–128 increasing SNR values within −30 to 180 dB.');
+      return fail('Choose 2–128 increasing SNR values within −30 to 180 dB Es/N0.');
     run({ snrs: Array.from({ length }, (_, i) => +(start + i * step).toFixed(10)) });
   };
   const resize = new ResizeObserver(() => chartSlots.forEach((s) => s.render()));
