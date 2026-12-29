@@ -35,9 +35,10 @@ def traces(doc):
     return rows
 
 
-def events(rows):
+def events(rows, jam=350_000_000):
     def first(domain, predicate):
-        return next(t for t, v in rows[domain].items() if t > 350_000_000 and predicate(v))
+        return next(t for t, v in rows[domain].items() if t > jam and predicate(v))
+    reset_on = first("supervisor", bool)
     return [
         next(t for t, v in rows["packets"].items() if v),
         next(t for t, v in rows["firmware"].items() if v),
@@ -48,6 +49,7 @@ def events(rows):
         first("regulator", lambda x: x < 3),
         first("supervisor", bool),
         first("firmware", lambda x: not x),
+        next(t for t, v in rows["supervisor"].items() if t > reset_on and not v),
         first("chassis", lambda x: abs(x) < .01),
     ]
 
@@ -103,7 +105,7 @@ class FluxBot(unittest.TestCase):
         accepted = []
         speed = 0.
         for t, v in r["chassis"].items():
-            distance += speed / 1000
+            distance += speed * doc["domains"]["chassis"]["step_ns"] / 1e9
             speed = v
             if t % 40_000_000 == 0 and distance <= (1 / .7) ** .5:
                 accepted.append(t + 15_000_000)
@@ -142,3 +144,50 @@ class FluxBot(unittest.TestCase):
         self.assertEqual(controller.step(1_000_000), 0)
         self.assertEqual(controller.fault, "brownout")
         self.assertIsNone(controller.armed_ns)
+
+    def test_all_edges_early_and_default(self):
+        def transitions(rows):
+            checks = dict(supervisor=bool, packets=bool, firmware=bool,
+                          battery=lambda x: x < 3.6, regulator=lambda x: x < 3,
+                          left_motor=lambda x: x > 1, left_wheel=lambda x: x >= .05,
+                          chassis=lambda x: abs(x) >= .01)
+            edges = []
+            for name, check in checks.items():
+                previous = False
+                for t, v in rows[name].items():
+                    if check(v) != previous:
+                        previous = check(v)
+                        edges.append((name, previous, t))
+            return edges
+
+        for jam_ms in (350, 250, 205, 0):
+            with self.subTest(jam_ms=jam_ms):
+                pair = []
+                for half in (False, True):
+                    doc = scenario(half=half)
+                    doc["events"][0]["at_ns"] = jam_ms * 1_000_000
+                    r = traces(doc)
+                    if jam_ms:
+                        times = events(r, jam_ms * 1_000_000)
+                        self.assertEqual(times, sorted(set(times)))
+                    self.assertTrue(any(r["supervisor"].values()))
+                    self.assertFalse(r["supervisor"][500_000_000])
+                    self.assertEqual(r["firmware"][500_000_000], 0)
+                    pair.append(transitions(r))
+                for (domain, level, a), (other, state, b) in zip(*pair, strict=True):
+                    self.assertEqual((domain, level), (other, state))
+                    self.assertLessEqual(abs(a - b) / a, .01, (domain, level, a, b))
+
+    def test_pack_exact_depletion_and_replay(self):
+        pack = shared.engine("battery")
+        pack.load(scenario()["domains"]["battery"])
+        pack.apply("load", 1)
+        for i in range(1, 10):
+            self.assertGreater(pack.step(i * 360 * 10**9), 0)
+        state = pack.snapshot()
+        for _ in range(2):
+            pack.restore(state)
+            self.assertEqual(pack.step(3600 * 10**9), 0)
+            self.assertEqual(pack.params["soc"], 0)
+            pack.apply("load", 0)
+            self.assertEqual(pack.step(3601 * 10**9), 0)
