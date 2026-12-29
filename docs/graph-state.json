@@ -1,9 +1,9 @@
 {
   "G0": {
-    "status": "building",
+    "status": "review",
     "branch": "graph/G0",
-    "commit": "45923cc",
-    "review_rounds": 0,
+    "commit": "56c855889f26fa1ea3586224eb6dd023501e00df",
+    "review_rounds": 1,
     "commands": [],
     "open_problems": [],
     "needs": [],
