@@ -13,10 +13,10 @@
     "review": "docs/reviews/G0-3.json"
   },
   "A1": {
-    "status": "building",
+    "status": "review",
     "branch": "graph/A1",
-    "commit": null,
-    "review_rounds": 0,
+    "commit": "5870408d3ba4f86ce1181b0d904c7e00ab307ba1",
+    "review_rounds": 1,
     "commands": [],
     "open_problems": [],
     "needs": [
