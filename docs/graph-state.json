@@ -126,7 +126,7 @@
     "review": "docs/reviews/D1-1.json"
   },
   "D2": {
-    "status": "waiting",
+    "status": "building",
     "branch": "graph/D2",
     "commit": null,
     "review_rounds": 0,
@@ -134,7 +134,8 @@
     "open_problems": [],
     "needs": [
       "D1"
-    ]
+    ],
+    "builder": "build_d2"
   },
   "B2": {
     "status": "accepted",
