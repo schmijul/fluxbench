@@ -51,10 +51,10 @@
     "review": "docs/reviews/B1-1.json"
   },
   "C1": {
-    "status": "building",
+    "status": "review",
     "branch": "graph/C1",
-    "commit": null,
-    "review_rounds": 0,
+    "commit": "39066db3b60f710dba1be61e55ded9cdb5d3c1b8",
+    "review_rounds": 1,
     "commands": [],
     "open_problems": [],
     "needs": [
