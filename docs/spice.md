@@ -70,7 +70,7 @@ The first Lab Arduino sketch drives a voltage source between 0 and its nominal v
 
 - **SPICE** accepts up to 2 MiB, 32,768 lines and 4,096 expanded components. Use 1–14 letters, numbers or underscores for nets. Net names are case insensitive. Ground is `0` or `GND`. Use `1meg` for one million and `1M` for one milli. Include a DC value for each independent source.
 - **Subcircuits** support numeric parameters, mapping up to 32 pins, private nets and nested instances. Net `0` is global. The importer accepts eight levels and 4,096 instances. Functions, calculations, circular references and arbitrary directives are rejected.
-- **KiCad XML** exchanges up to 4,096 parts in a 4 MiB connectivity netlist. A leading slash is removed from net labels and `data[2]` becomes `data_2`. R/C/L/V/I default to pins 1 and 2. Those values use SI notation, where `1M` means one million. All other symbols need explicit model and pin fields and a numeric model parameter. DTDs, footprints, geometry and drawing data are outside this exchange.
+- **KiCad XML** exchanges up to 4,096 parts in a 4 MiB connectivity netlist. A leading slash is removed from net labels and `data[2]` becomes `data_2`. For direct projects with original labels use [KiCad import](kicad.md). Studio XML requires explicit Fluxbench.Pins even on R/C/L/V/I. Those values use SI notation, where `1M` means one million. All other symbols need explicit model and pin fields and a numeric model parameter. DTDs, footprints, geometry and drawing data are outside this exchange.
 
 ### Device models and pin mapping
 

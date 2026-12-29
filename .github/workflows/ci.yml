@@ -16,6 +16,25 @@ env:
   NODE_VERSION: '22.22.0'
 
 jobs:
+  kicad-projects:
+    name: Open KiCad project references
+    runs-on: ubuntu-24.04
+    container: debian:trixie-slim
+    timeout-minutes: 15
+    steps:
+      - name: Install KiCad and its reference projects
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git ca-certificates python3 python3-numpy kicad kicad-demos=9.0.2+dfsg-1
+          kicad-cli version
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Check original projects without simulation
+        env:
+          FLUXBENCH_KICAD_DEMOS: /usr/share/kicad/demos
+        run: python3 tests/python/accept_kicad.py
+
   python-world-wheel:
     name: Ubuntu Python World wheel
     runs-on: ubuntu-24.04
