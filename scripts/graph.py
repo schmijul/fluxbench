@@ -37,7 +37,10 @@ rounds = row["review_rounds"]
 require(args and all(arg.strip() for arg in args), "missing evidence or argument")
 require(action == "accept" or len(args) == 1, "expected one argument")
 if action == "block":
-    require(status not in ("accepted", "blocked"), "already closed")
+    require(status != "blocked", "already blocked")
+    if status == "accepted":
+        require(not any(node in r["needs"] and r["status"] in ("building", "review", "accepted")
+                        for r in graph.values()), "resolve active dependents first")
     row.update(status="blocked", open_problems=args)
 elif action == "review":
     require(status == "building", "not building")

@@ -80,6 +80,19 @@ class GraphGuard(unittest.TestCase):
         self.assertEqual(row["commands"], ["python3 check.py"])
         self.assertEqual(row["review_rounds"], 1)
 
+    def test_external_block_keeps_reviewed_leaf_evidence(self):
+        graph = json.loads(self.state.read_text())
+        graph["A2"].update(status="accepted", commands=["python3 check.py"], review="A2-1.json")
+        graph["A1"].update(status="accepted")
+        self.state.write_text(json.dumps(graph))
+        self.guard("block", "A1", "Has an active dependent", ok=False)
+        self.guard("block", "A2", "Awaiting bench readings")
+        row = json.loads(self.state.read_text())["A2"]
+        self.assertEqual(row["status"], "blocked")
+        self.assertEqual(row["commands"], ["python3 check.py"])
+        self.assertEqual(row["review"], "A2-1.json")
+        self.assertEqual(row["open_problems"], ["Awaiting bench readings"])
+
     def test_three_rejections_end_builds(self):
         self.guard("start", "G0", "builder")
         for i in range(1, 4):
