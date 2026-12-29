@@ -1,0 +1,38 @@
+{
+  "node": "B2",
+  "reviewer": "review_b2_2",
+  "commit": "4fd05a237b331278298b4a5ecba42ef7650d834e",
+  "verdict": "accepted",
+  "cases": [
+    {
+      "inputs": "MJCF box of half lengths 1,2,3 at density .25, centered y hinge",
+      "reference": "Volume 48 gives mass 12. The cuboid formula gives moments 52,40,20 and hinge inertia 40.",
+      "outcome": "Pass. Native and imported values matched."
+    },
+    {
+      "inputs": "Two spheres with masses -3 and 5, boundmass=.1",
+      "reference": "Positive sum cannot legitimize negative constituent mass. Native MuJoCo rejects.",
+      "outcome": "Pass. Importer identified the -3 mass."
+    },
+    {
+      "inputs": "MJCF fullinertia 4 5 4 0 3 0 with balanceinertia enabled",
+      "reference": "The xz block has eigenvalues 4±3, so 7 exceeds 1+5. Native MuJoCo repairs to three equal 13/3 moments.",
+      "outcome": "Pass. Importer reported triangle inequality violation before repair."
+    },
+    {
+      "inputs": "Three centered hinges on the box with x, y and either x, x+z or x+y+z axes",
+      "reference": "Repeated x makes the initial inertia singular with NaN direct inverse weights. The two independent alternatives give third diagonal 36 and 112/3 by projecting the tensor.",
+      "outcome": "Pass. Rejected repeated x and matched both finite controls."
+    },
+    {
+      "inputs": "URDF x hinge with inertia (5,5,6), COM offset (0,3,0) and mass -7.5 or 2.5",
+      "reference": "Negative mass is impossible. The parallel axis theorem gives 5 + 2.5×9 = 27.5 for the valid case.",
+      "outcome": "Pass. Negative mass identified and valid hinge inertia matched theory and MuJoCo."
+    }
+  ],
+  "commands": [
+    "cd /workspace/B2 && . /workspace/scratch/graph-env && cd /workspace/scratch && python -B ../B2/tests/python/test_robot_import.py && python -B ../B2/tests/python/accept_robot_import.py",
+    "cd /workspace/B2 && . /workspace/scratch/graph-env && cd /workspace/scratch && python -B - <<'PY'\nfrom pathlib import Path\nimport mujoco as m\nfrom fluxbench.robot_import import import_robot\np=Path(\"rb22.xml\")\ndef run(xml):\n p.write_text(xml)\n for fn in [lambda:m.MjModel.from_xml_path(str(p)),lambda:import_robot(p,license_text='fixture').model]:\n  try:\n   a=fn()\n   d=m.MjData(a)\n   m.mj_forward(a,d)\n   print(a.body_mass,a.body_inertia[-1],a.dof_invweight0,d.qM,d.qacc)\n  except Exception as e: print(str(e)[:100])\nfor geom in ['<geom type=\"box\" size=\"1 2 3\" density=\".25\"/>','<geom size=\".1\" mass=\"-3\"/><geom size=\".2\" mass=\"5\"/>','<inertial pos=\"0 0 0\" mass=\"1\" fullinertia=\"4 5 4 0 3 0\"/>']:\n run(f'<mujoco><compiler balanceinertia=\"true\" boundmass=\".1\"/><worldbody><body><joint axis=\"0 1 0\"/>{geom}</body></worldbody></mujoco>')\nfor angle in [\"1 0 0\",\"1 0 1\",\"1 1 1\"]:\n run(f'<mujoco><worldbody><body><joint axis=\"1 0 0\"/><joint axis=\"0 1 0\"/><joint axis=\"{angle}\"/><geom type=\"box\" size=\"1 2 3\" density=\".25\"/></body></worldbody></mujoco>')\nfor mass in ['-7.5','2.5']:\n run(f'<robot name=\"unit\"><link name=\"base\"/><link name=\"end\"><inertial><origin xyz=\"0 3 0\"/><mass value=\"{mass}\"/><inertia ixx=\"5\" iyy=\"5\" izz=\"6\" ixy=\"0\" ixz=\"0\" iyz=\"0\"/></inertial></link><joint name=\"j\" type=\"continuous\"><parent link=\"base\"/><child link=\"end\"/><axis xyz=\"1 0 0\"/></joint></robot>')\nPY"
+  ],
+  "scope": "Eight local tests and all five licensed Menagerie models passed, including wheel checks on Robot Soccer Kit and Stretch. Import is limited to trusted single-document models and reference configuration checks."
+}

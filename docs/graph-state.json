@@ -121,19 +121,20 @@
     ]
   },
   "B2": {
-    "status": "review",
+    "status": "accepted",
     "branch": "graph/B2",
     "commit": "4fd05a237b331278298b4a5ecba42ef7650d834e",
     "review_rounds": 2,
-    "commands": [],
-    "open_problems": [
-      "Resolve findings in docs/reviews/B2-1.json"
+    "commands": [
+      "python3 -m unittest test_robot_import test_engine_mujoco",
+      "python3 tests/python/accept_robot_import.py"
     ],
+    "open_problems": [],
     "needs": [
       "B1"
     ],
     "builder": "build_b2",
-    "review": "docs/reviews/B2-1.json"
+    "review": "docs/reviews/B2-2.json"
   },
   "C2": {
     "status": "waiting",
