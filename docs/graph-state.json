@@ -13,16 +13,21 @@
     "review": "docs/reviews/G0-3.json"
   },
   "A1": {
-    "status": "review",
+    "status": "accepted",
     "branch": "graph/A1",
     "commit": "5870408d3ba4f86ce1181b0d904c7e00ab307ba1",
     "review_rounds": 1,
-    "commands": [],
+    "commands": [
+      "python3 -m unittest test_diode test_project_engines",
+      "node --test tests/studio/circuit-full-diode.test.mjs",
+      "python3 tests/browser/circuit_local.py --executable /usr/bin/chromium"
+    ],
     "open_problems": [],
     "needs": [
       "G0"
     ],
-    "builder": "build_a1"
+    "builder": "build_a1",
+    "review": "docs/reviews/A1-1.json"
   },
   "A2": {
     "status": "waiting",
