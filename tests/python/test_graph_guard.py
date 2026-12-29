@@ -87,5 +87,7 @@ class GraphGuard(unittest.TestCase):
             record = dict(node="G0", commit=self.sha, reviewer=f"reviewer-{i}", verdict="rejected")
             (self.root / f"docs/reviews/G0-{i}.json").write_text(json.dumps(record))
             self.guard("start", "G0", "builder", ok=i < 3)
+            if i < 3:
+                self.assertIn(f"G0-{i}.json", json.loads(self.state.read_text())["G0"]["open_problems"][0])
         self.guard("block", "G0", "Three rejected rounds")
         self.assertEqual(self.guard("ready"), "")

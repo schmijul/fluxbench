@@ -5,7 +5,9 @@
     "commit": "56c855889f26fa1ea3586224eb6dd023501e00df",
     "review_rounds": 1,
     "commands": [],
-    "open_problems": [],
+    "open_problems": [
+      "Resolve findings in docs/reviews/G0-1.json"
+    ],
     "needs": [],
     "builder": "build_g0",
     "review": "docs/reviews/G0-1.json"

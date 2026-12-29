@@ -58,6 +58,8 @@ else:
                 (status == "review" and review["verdict"] == "rejected" and rounds < 3)),
                 "not ready to build")
         require(sum(r["status"] == "building" for r in graph.values()) < 3, "three builders busy")
+        if status == "review":
+            row["open_problems"] = [f"Resolve findings in {record}"]
         row.update(status="building", builder=args[0])
     else:
         require(status == "review" and review["verdict"] == "accepted"
