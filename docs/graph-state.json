@@ -116,16 +116,19 @@
     ]
   },
   "B2": {
-    "status": "review",
+    "status": "building",
     "branch": "graph/B2",
     "commit": "d5c55760b5846ea4b9f3e2fc0564819942a1e9a7",
     "review_rounds": 1,
     "commands": [],
-    "open_problems": [],
+    "open_problems": [
+      "Resolve findings in docs/reviews/B2-1.json"
+    ],
     "needs": [
       "B1"
     ],
-    "builder": "build_b2"
+    "builder": "build_b2",
+    "review": "docs/reviews/B2-1.json"
   },
   "C2": {
     "status": "waiting",
