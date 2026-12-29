@@ -30,7 +30,7 @@
     "review": "docs/reviews/A1-1.json"
   },
   "A2": {
-    "status": "accepted",
+    "status": "blocked",
     "branch": "graph/A2",
     "commit": "c8d2fd5665536b38bd74336946a1d7e68f5f201e",
     "review_rounds": 1,
@@ -39,7 +39,9 @@
       "sha256sum -c docs/lab/prediction.sha256",
       "python3 -m fluxbench.passport verify"
     ],
-    "open_problems": [],
+    "open_problems": [
+      "Offline V2 software and protocol reviewed. Owner must independently timestamp the frozen hash before acquisition, validate hardware limits and PyVISA commands, acquire the calibrated 1N4148 sweep and authorize publication of the real passport. Synthetic readings do not satisfy M-02, M-13 or M-20."
+    ],
     "needs": [
       "A1"
     ],
