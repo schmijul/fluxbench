@@ -109,16 +109,21 @@
     ]
   },
   "D1": {
-    "status": "review",
+    "status": "accepted",
     "branch": "graph/D1",
     "commit": "0f249c39c7385f85c92b46e7ef7ba709f59ff978",
     "review_rounds": 1,
-    "commands": [],
+    "commands": [
+      "python3 -m unittest test_kicad",
+      "python3 tests/python/accept_kicad.py",
+      "node --test tests/studio/circuit-kicad.test.mjs tests/studio/circuit-full-diode.test.mjs"
+    ],
     "open_problems": [],
     "needs": [
       "A1"
     ],
-    "builder": "build_d1"
+    "builder": "build_d1",
+    "review": "docs/reviews/D1-1.json"
   },
   "D2": {
     "status": "waiting",
