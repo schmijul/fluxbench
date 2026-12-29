@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 
+import mujoco as mj
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
@@ -97,6 +98,35 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(self.load(xml).model.body("car").mass[0], 16)
         with self.assertRaisesRegex(ValueError, "density"):
             self.load(xml.replace('density="2"', 'density="-2"'))
+
+    def test_armature_inertia(self):
+        sphere = """<mujoco>{defaults}<worldbody><body><joint name="j" {joint}/>
+          <geom type="sphere" size=".5" mass="5"/>
+          </body></worldbody>{tendon}</mujoco>"""
+        for value in ("-1", "nan", "inf", "0", ".25"):
+            attr = f'armature="{value}"'
+            for kind, defaults, joint, tendon, ratio in [
+                ("hinge", "", attr, "", 1),
+                ("default", f"<default><joint {attr}/></default>", "", "", 1),
+                ("tendon", "", "", f'<tendon><fixed {attr}><joint joint="j" coef="2"/>'
+                 '</fixed></tendon>', 2),
+            ]:
+                with self.subTest(kind=kind, value=value):
+                    xml = sphere.format(defaults=defaults, joint=joint, tendon=tendon)
+                    if value in ("-1", "nan", "inf"):
+                        with self.assertRaisesRegex(ValueError, "armature"):
+                            self.load(xml)
+                    else:
+                        model = self.load(xml).model
+                        data = mj.MjData(model)
+                        mj.mj_forward(model, data)
+                        # Sphere inertia + armature reflected through the transmission.
+                        self.assertAlmostEqual(data.qM[0], .5 + ratio**2 * float(value))
+
+    def test_invalid_reference_inertia(self):
+        for joint in ('<joint ref="nan"/>', '<joint axis="1 nan 0"/>', '<joint/><joint/>'):
+            with self.subTest(joint=joint), self.assertRaisesRegex(ValueError, "inertia"):
+                self.load(MJCF.replace('<joint name="travel" type="slide"/>', joint))
 
     def test_no_plugin_or_callback(self):
         for tag in ('<extension><plugin plugin="foo"/></extension>',

@@ -28,7 +28,10 @@ nonempty declaration and does not determine legal rights.
 Explicit inertial data are checked before compiler repairs and link fusion.
 Full tensors are tested via principal moments. Mass and principal moments must
 be finite and positive, and the largest moment cannot exceed the sum of the
-other two. The compiled bodies are checked again, including inferred inertia.
+other two. Joint and tendon armatures must be finite and nonnegative. The importer
+checks the compiled armatures, reference inertia and inverse weight of each
+degree of freedom, and compiled body masses and moments including inferred
+inertia. These reference checks cover the initial configuration only.
 The world, massless welded frames and zero-mass visual geometry are allowed.
 Compiler defaults can supply missing physical data. These checks do not
 establish whether a model matches the real robot.

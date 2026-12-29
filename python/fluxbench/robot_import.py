@@ -35,6 +35,12 @@ def _mass(value, *, allow_zero=False):
         raise ValueError(f"Impossible mass or density: {value!r}")
 
 
+def _armature(value):
+    inertia = float(value)
+    if not math.isfinite(inertia) or inertia < 0:
+        raise ValueError(f"Impossible armature inertia: {value!r}")
+
+
 def _moments(values):
     a, b, c = sorted(values)
     if not all(math.isfinite(x) for x in (a, b, c)) or a <= 0:
@@ -65,6 +71,12 @@ def _check_source(root):
             node.get(key, "").strip() == "user" for key in ("dyntype", "gaintype", "biastype")
         ):
             raise ValueError(f"Unsupported robot element or callback: {node.tag}")
+        if "armature" in node.attrib:
+            _armature(node.get("armature"))
+        if node.tag in ("joint", "inertial"):
+            for key in ("ref", "axis", "pos", "quat"):
+                if not all(math.isfinite(float(x)) for x in node.get(key, "").split()):
+                    raise ValueError(f"Nonfinite inertia reference: {key}")
         if node.tag == "geom":
             # Visual/collision geoms can make no contribution to body mass.
             for field in ("mass", "density"):
@@ -111,6 +123,15 @@ def import_robot(path, *, license_text: str, source: str = None) -> ImportedRobo
     model = mj.MjModel.from_xml_path(str(path))
     if model.nplugin:
         raise ValueError("Unsupported robot plugin")
+    # Include inherited defaults and tendon transmissions. MuJoCo accepts
+    # negative armature and can compile a singular or nonfinite mass matrix.
+    for values in (model.dof_armature, model.tendon_armature):
+        for value in values:
+            _armature(value)
+    for values in (model.dof_M0, model.dof_invweight0):
+        for index, value in enumerate(values):
+            if not math.isfinite(value) or value <= 0:
+                raise ValueError(f"Invalid reference inertia for degree of freedom {index}")
     for index in range(1, model.nbody):  # body 0 is the world
         body = model.body(index)
         if not body.jntnum[0] and body.mass[0] == 0 and not any(body.inertia):
