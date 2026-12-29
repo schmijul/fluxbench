@@ -36,7 +36,7 @@
     ]
   },
   "B1": {
-    "status": "waiting",
+    "status": "building",
     "branch": "graph/B1",
     "commit": null,
     "review_rounds": 0,
@@ -44,7 +44,8 @@
     "open_problems": [],
     "needs": [
       "G0"
-    ]
+    ],
+    "builder": "build_b1"
   },
   "C1": {
     "status": "waiting",
