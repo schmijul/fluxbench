@@ -157,7 +157,7 @@
     "review": "docs/reviews/B2-2.json"
   },
   "C2": {
-    "status": "accepted",
+    "status": "blocked",
     "branch": "graph/C2",
     "commit": "73b6b7a84102bd30af73eba0855373ac25a63a11",
     "review_rounds": 1,
@@ -165,7 +165,9 @@
       "python3 -m unittest test_rf_hardware test_frontend test_snr_channels test_world_devices test_world_rf_correctness test_world test_world_channels",
       "python3 examples/python/benchmark_clocked_awgn.py"
     ],
-    "open_problems": [],
+    "open_problems": [
+      "R-04 and benchmark software reviewed. R-05 throughput target unmet: 0.261 MS/s on integration, 0.129 in independent cloud review versus 20 MS/s required. An ordinary laptop measurement is also outstanding."
+    ],
     "needs": [
       "C1"
     ],
