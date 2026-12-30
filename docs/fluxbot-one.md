@@ -23,7 +23,7 @@ for dropout in (0.65, 0.15):
                   if r["domain"] == "supervisor" and r["value"]), None)
     print("Simulated assumptions, dropout V", dropout, "first reset ms", reset)
     for r in rows:
-        if r["time_ns"] in (350000000, 356000000, 500000000):
+        if r["time_ns"] in (350000000, 351200000, 500000000):
             print(r["time_ns"], r["domain"], r["observable"], r["value"], r["unit"])
 PY
 PYTHONPATH=python:tests/python python -m unittest -v test_fluxbot
@@ -38,26 +38,32 @@ the control runs.
 ## What changes at the obstruction
 
 Only the left wheel's brake engages at 350 ms. Its speed falls, reducing motor
-back EMF. The simulated winding current rises from 0.301 A at 350 ms to 1.969 A
-at 352 ms. The pack falls from 3.979 V to 3.404 V by 356 ms. The undersized
+back EMF. The simulated winding current rises from 0.303 A at 350 ms to 1.985 A
+at 350.4 ms. The pack falls from 3.976 V to 3.404 V by 351.2 ms. The undersized
 regulator needs 0.65 V of headroom to supply the controller. With a 0.15 V
 dropout regulator the same sag keeps the rail above 3 V, so there is no reset.
 The free wheel keeps turning in that control run.
 
-| Simulated event | 1 ms steps | 0.5 ms steps |
+| Simulated event | 0.2 ms steps | 0.1 ms steps |
 |---|---:|---:|
 | First heartbeat | 55 ms | 55 ms |
-| First nonzero duty | 56 ms | 55.5 ms |
+| First nonzero duty | 55.2 ms | 55.1 ms |
 | Full duty | 205 ms | 205 ms |
-| Left speed below 0.05 m/s after obstruction | 351 ms | 350.5 ms |
-| Left current above 1 A | 352 ms | 351 ms |
-| Pack below 3.6 V | 354 ms | 352 ms |
-| Controller rail below 3 V | 355 ms | 352.5 ms |
-| Supervisor asserts reset | 356 ms | 353 ms |
-| Controller disables drive | 357 ms | 353.5 ms |
-| Absolute chassis speed below 0.01 m/s | 449 ms | 447 ms |
+| Left speed below 0.05 m/s after obstruction | 350.2 ms | 350.1 ms |
+| Left current above 1 A | 350.4 ms | 350.2 ms |
+| Pack below 3.6 V | 350.8 ms | 350.4 ms |
+| Controller rail below 3 V | 351 ms | 350.5 ms |
+| Supervisor asserts reset | 351.2 ms | 350.6 ms |
+| Controller disables drive | 351.4 ms | 350.7 ms |
+| Supervisor releases reset, drive still latched off | 352.2 ms | 351.1 ms |
+| Absolute chassis speed below 0.01 m/s | 445.8 ms | 445.5 ms |
 
-The largest change is 3.5 / 357 = 0.98% of elapsed simulation time.
+The largest change in this table is 1.1 / 352.2 = 0.31% of elapsed simulation time.
+The tests also compare rising and falling edges for obstructions at 250 ms,
+205 ms and power-on. Coupled v3 projects with signal connections allow 5,000
+scheduled steps per engine. This 500 ms project uses 2,500 steps and 5,000
+in the refined run. The blocked joint uses four MuJoCo substeps per interval
+to resolve the stiff brake.
 All engine steps and the RF sampling interval are halved together. Packet
 period, latency and physical constants stay fixed. Signal edges hold the previous
 interval's value. This contributes a step of delay per edge. Short latencies
@@ -80,7 +86,7 @@ hardware response times.
   inductance is modeled.
 - The existing ngspice adapter solves the pack operating point. Open-circuit
   voltage varies linearly with remaining charge (1 mV resolution). Charge is
-  counted in Ah. The simulated cell heats adiabatically by `I² R dt / C`,
+  integrated exactly in ampere-nanoseconds from decimal inputs. The simulated cell heats adiabatically by `I² R dt / C`,
   with linear resistance dependence on temperature (1 µΩ resolution).
   Empty charge disconnects the pack. The linear regulator supplies the lower
   of nominal voltage and available headroom, bounded below by zero.

@@ -7,7 +7,7 @@
     "firmware": {
       "version": 2,
       "source": "FluxBot One simulated assumptions only, see docs/fluxbot-one.md",
-      "step_ns": 1000000,
+      "step_ns": 200000,
       "parameters": {
         "reset": {
           "value": 0,
@@ -26,12 +26,12 @@
           "unit": "ms"
         }
       },
-      "sha256": "b7c1f92581ddfa7f92bf506e1a5ff1a38f7b49e9804b4eabf9d25dcc83421362"
+      "sha256": "3818378f3be72ae56d5ae3a4f524c6196444f96d695f0e6f0b15e692ccd4d976"
     },
     "battery": {
       "version": 1,
       "source": "FluxBot One simulated assumptions only, see docs/fluxbot-one.md",
-      "step_ns": 1000000,
+      "step_ns": 200000,
       "parameters": {
         "load": {
           "value": 0.05,
@@ -70,12 +70,12 @@
           "unit": "1/K"
         }
       },
-      "sha256": "85a99ba025f9b77fd78052f43eb3411451d985e285f82ec1bd4586b7e61ba25c"
+      "sha256": "a879534eee4a42cc0e9e9784374f38418017e1ab34097ad2425ea3d3ca21f1e2"
     },
     "regulator": {
       "version": 1,
       "source": "FluxBot One simulated assumptions only, see docs/fluxbot-one.md",
-      "step_ns": 1000000,
+      "step_ns": 200000,
       "parameters": {
         "bus": {
           "value": 4.2,
@@ -90,12 +90,12 @@
           "unit": "V"
         }
       },
-      "sha256": "c604fbe46d6473789e2b2f837b8aa6f4aa7ad56ef8b7656c547de640fdd62a83"
+      "sha256": "98a70a1b7e07327b8e1bf20372ffebef1342dd1516aa703af3bf7baf63b544d7"
     },
     "supervisor": {
       "version": 1,
       "source": "FluxBot One simulated assumptions only, see docs/fluxbot-one.md",
-      "step_ns": 1000000,
+      "step_ns": 200000,
       "parameters": {
         "rail": {
           "value": 3.3,
@@ -106,12 +106,12 @@
           "unit": "V"
         }
       },
-      "sha256": "75c34dbc6ebda0e56d99902dc99433ed29069a9490984caba541485666bcc6d2"
+      "sha256": "6abf12f7e034613e7cd6e37fcda64bacfe6761575026aad113a5a36fe4c05270"
     },
     "bridge": {
       "version": 1,
       "source": "FluxBot One simulated assumptions only, see docs/fluxbot-one.md",
-      "step_ns": 1000000,
+      "step_ns": 200000,
       "parameters": {
         "left": {
           "value": 0,
@@ -130,12 +130,12 @@
           "unit": "A"
         }
       },
-      "sha256": "da96b7fe11b9ba26b1b56089b47292ec86a7a9810f83e31ee34beb71b9a37f57"
+      "sha256": "1299fdac6172abeb47e42c9ebe74b04ef4aba27c1f5f03f83118dc384a4379e8"
     },
     "radio": {
       "version": 1,
       "source": "FluxBot One simulated assumptions only, see docs/fluxbot-one.md",
-      "step_ns": 1000000,
+      "step_ns": 200000,
       "parameters": {
         "rate": {
           "value": 100000,
@@ -150,12 +150,12 @@
           "unit": "sqrt(mW)"
         }
       },
-      "sha256": "47264e899a248f3731209a049a64c4074f8d8f99a47f6bfdf3fab2de01dbba85"
+      "sha256": "ee5ae57188577b266a573ecd03f7e00a3da513d59db708e1d88c8ba466635495"
     },
     "packets": {
       "version": 1,
       "source": "FluxBot One simulated assumptions only, see docs/fluxbot-one.md",
-      "step_ns": 1000000,
+      "step_ns": 200000,
       "parameters": {
         "power": {
           "value": 0,
@@ -182,12 +182,12 @@
           "unit": "ms"
         }
       },
-      "sha256": "17e990736d41e0e97fb6e248562e363d2fd3dc70a493746cafa0db4726c39c4c"
+      "sha256": "e0a3d7a53cf24f569fc154f7ed19309e8bcd52b4896aa171dabde9d543342a6c"
     },
     "chassis": {
       "version": 1,
       "source": "FluxBot One simulated assumptions only, see docs/fluxbot-one.md",
-      "step_ns": 1000000,
+      "step_ns": 200000,
       "parameters": {
         "left": {
           "value": 0,
@@ -198,12 +198,12 @@
           "unit": "m/s"
         }
       },
-      "sha256": "0fd35b755722ab88ff0a481d05e0c7af6b611b15164bebc54153a0065a81631d"
+      "sha256": "d786bada2ce81a51a11a924fe8d30cdddea304dc26df4c33d5dee382c49de558"
     },
     "left_motor": {
       "version": 1,
       "source": "FluxBot One simulated assumptions only, see docs/fluxbot-one.md",
-      "step_ns": 1000000,
+      "step_ns": 200000,
       "parameters": {
         "bus": {
           "value": 4.2,
@@ -230,12 +230,12 @@
           "unit": "A"
         }
       },
-      "sha256": "283d9b33562bd13d16f3509111964a03ab5ac8bd5e1f1764c58834de18bdef84"
+      "sha256": "7865a512c0e367939a55494db7717c9fc5b278d1a9dd2244aff970f33a4f4617"
     },
     "left_wheel": {
       "version": 2,
       "source": "FluxBot One simulated assumptions only, see docs/fluxbot-one.md",
-      "step_ns": 1000000,
+      "step_ns": 200000,
       "parameters": {
         "drive": {
           "value": 0,
@@ -252,12 +252,12 @@
       },
       "speed_joint": "tread",
       "mjcf": "<mujoco><worldbody><body><joint name=\"tread\" type=\"slide\" axis=\"1 0 0\" damping=\"0.8\"/><geom type=\"sphere\" size=\".03\" mass=\".125\"/></body></worldbody><actuator><motor joint=\"tread\" gear=\"7.5\"/></actuator></mujoco>",
-      "sha256": "a236a247b6172afaeadf5680d94b91c28f08254f0523882b24db3b4bd0a15595"
+      "sha256": "7d69e1b4ace70d85f0e77db237feaeb64eb8b14cb875e05f4027d761ed9805bb"
     },
     "right_motor": {
       "version": 1,
       "source": "FluxBot One simulated assumptions only, see docs/fluxbot-one.md",
-      "step_ns": 1000000,
+      "step_ns": 200000,
       "parameters": {
         "bus": {
           "value": 4.2,
@@ -284,12 +284,12 @@
           "unit": "A"
         }
       },
-      "sha256": "283d9b33562bd13d16f3509111964a03ab5ac8bd5e1f1764c58834de18bdef84"
+      "sha256": "7865a512c0e367939a55494db7717c9fc5b278d1a9dd2244aff970f33a4f4617"
     },
     "right_wheel": {
       "version": 2,
       "source": "FluxBot One simulated assumptions only, see docs/fluxbot-one.md",
-      "step_ns": 1000000,
+      "step_ns": 200000,
       "parameters": {
         "drive": {
           "value": 0,
@@ -306,7 +306,7 @@
       },
       "speed_joint": "tread",
       "mjcf": "<mujoco><worldbody><body><joint name=\"tread\" type=\"slide\" axis=\"1 0 0\" damping=\"0.8\"/><geom type=\"sphere\" size=\".03\" mass=\".125\"/></body></worldbody><actuator><motor joint=\"tread\" gear=\"7.5\"/></actuator></mujoco>",
-      "sha256": "a236a247b6172afaeadf5680d94b91c28f08254f0523882b24db3b4bd0a15595"
+      "sha256": "7d69e1b4ace70d85f0e77db237feaeb64eb8b14cb875e05f4027d761ed9805bb"
     }
   },
   "connections": [
