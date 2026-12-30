@@ -157,15 +157,19 @@
     "review": "docs/reviews/B2-2.json"
   },
   "C2": {
-    "status": "review",
+    "status": "accepted",
     "branch": "graph/C2",
     "commit": "73b6b7a84102bd30af73eba0855373ac25a63a11",
     "review_rounds": 1,
-    "commands": [],
+    "commands": [
+      "python3 -m unittest test_rf_hardware test_frontend test_snr_channels test_world_devices test_world_rf_correctness test_world test_world_channels",
+      "python3 examples/python/benchmark_clocked_awgn.py"
+    ],
     "open_problems": [],
     "needs": [
       "C1"
     ],
-    "builder": "build_c2"
+    "builder": "build_c2",
+    "review": "docs/reviews/C2-1.json"
   }
 }
