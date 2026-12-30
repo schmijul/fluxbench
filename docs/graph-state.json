@@ -98,10 +98,10 @@
     "review": "docs/reviews/E1-3.json"
   },
   "E2": {
-    "status": "building",
+    "status": "review",
     "branch": "graph/E2",
-    "commit": null,
-    "review_rounds": 0,
+    "commit": "b67de6ea1980d6b8e1e22caf656d97202312906a",
+    "review_rounds": 1,
     "commands": [],
     "open_problems": [],
     "needs": [
