@@ -81,10 +81,10 @@
     "review": "docs/reviews/C1-1.json"
   },
   "E1": {
-    "status": "building",
+    "status": "review",
     "branch": "graph/E1",
-    "commit": "3509e30e983e3a3eb89b3897e617b803c9dbf758",
-    "review_rounds": 3,
+    "commit": "858dbbb1d159c188860bb82f4b7201cffcff4e0c",
+    "review_rounds": 4,
     "commands": [
       "python3 -m unittest test_fluxbot test_coupled_budget test_graph_contract test_registered_robot test_shared_core"
     ],
