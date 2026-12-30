@@ -1,4 +1,5 @@
 """Checked import and fixed-IS, fixed-RS forward DC regression."""
+from decimal import Decimal
 from datetime import datetime, timezone
 from math import hypot, log1p, sqrt
 from statistics import mean, stdev
@@ -82,9 +83,10 @@ def analyze(run):
 
     decision = {}
     if protocol:
-        peak = max(abs(row["error_V"]) for row in rows)
-        decision = dict(verdict="passed" if peak <= frozen["max_error_V"] else "failed",
-                        peak_error_V=peak, limit_V=frozen["max_error_V"],
+        # Compare decimal meter values without cancellation at the inclusive limit.
+        peak = max(abs(Decimal(str(row["observed_V"])) - Decimal(str(row["predicted_V"]))) for row in rows)
+        decision = dict(verdict="passed" if peak <= Decimal(str(frozen["max_error_V"])) else "failed",
+                        peak_error_V=float(peak), limit_V=frozen["max_error_V"],
                         model_half_width_V=frozen["model_half_width_V"])
     train = [i for i, row in enumerate(rows) if row["split"] == "train"]
     held = [i for i, row in enumerate(rows) if row["split"] == "held_out"]

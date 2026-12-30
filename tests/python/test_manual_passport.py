@@ -59,3 +59,13 @@ class Manual(unittest.TestCase):
                 bad = p.synthetic()
                 bad["points"][0][field] = value
                 p.analyze(bad)
+
+    def test_inclusive_decimal_boundary(self):
+        for delta in (.04,-.04,.040001,-.040001):
+            run = p.synthetic()
+            for row, prediction in zip(run["points"],p.verify()["points"]):
+                v = round(prediction["grid_V"][9][1]+delta, 8)
+                row["raw_V"] = [v]*3
+                row["raw_A"] = [row["target_A"]+v/run["input_ohm"]]*3
+            expected = "passed" if abs(delta)==.04 else "failed"
+            self.assertEqual(p.analyze(run)["verdict"],expected)
