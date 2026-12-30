@@ -1,0 +1,20 @@
+{
+  "node": "E2",
+  "reviewer": "review_e2_1",
+  "commit": "b67de6ea1980d6b8e1e22caf656d97202312906a",
+  "verdict": "accepted",
+  "cases": [
+    "Recomputed seeds 0 through 999 from heartbeat arrival times with a scalar implicit damping equation independent of MuJoCo. Duty ramps over 150 ms until the final heartbeat plus 45 ms. Five 0.2 ms steps per ms update v from momentum plus applied impulse divided by mass plus damping times step. All stop times matched, maximum distance discrepancy 2.66e-15 m or less. Maximum 155 ms and 0.0797276370196362 m satisfy 165 ms and 0.085 m.",
+    "Seed 139 cuts at 101 ms while still ramping. Final heartbeat implies trip at 142 ms. Scalar model and replay agree on 147 ms to stop and 0.053506495710 m.",
+    "Seed 525 loses 13 frames before cut at 312 ms. Expected and observed watchdog at 351 ms, stop after 150 ms, travel 0.073765466523 m.",
+    "Seed 854 cuts at 335 ms, watchdog expected and observed at 379 ms. Worst travel case stops after 155 ms. For all three selected seeds replay exactly matched CLI results. Inclusive time and distance limits passed at equality. Reducing either by 0.001 ms or one floating point step in distance respectively failed as required.",
+    "Counting pre-cut sends minus losses and delivered frames gives 453 held commands in addition to 1000 synthetic stale probes. All were rejected with zero duty. Fresh duty matched the first ramp step 1/150. Across 100 reconnects, every previous session with sequence 10^18 was rejected, as were duplicates, reordered and future packets. Current increasing sequences 0,3,4 succeeded."
+  ],
+  "checks": "All three link_loss unit tests passed. Evidence covers the simulated fixed-supply local bench only.",
+  "commands": [
+    "cd /workspace/E2 && . /workspace/scratch/graph-env",
+    "python3 -m unittest -v test_link_loss",
+    "python3 -m fluxbench.link_loss --count 1000 > /workspace/scratch/rev-e21.jsonl",
+    "python3 - <<'PY'\nimport json,math\nfrom fluxbench.link_loss import simulate,Receiver\nfrom dataclasses import asdict\nrows=list(map(json.loads,open('/workspace/scratch/rev-e21.jsonl')))\nassert [r['seed'] for r in rows]==list(range(1000))\nerror=held=0\nfor r in rows:\n    a=r['accepted_ms']\n    cut=r['cut_ms']\n    trip=a[-1]+45\n    assert a[0]==0 and max(a)<cut<trip==r['trip_ms']\n    assert all(0<y-x<45 for x,y in zip(a,a[1:]))\n    expected=(cut-1)//10-r['lost']-(len(a)-1)\n    held+=expected\n    assert expected in (0,1) and r['rejected_stale']==expected+1\n    assert r['stale_duty']==0 and r['fresh_duty']==1/150\n    v=s=0.\n    h=.0002\n    for t in range(r['resume_ms']):\n        d=min(t/150,1) if t<trip else 0\n        force=1.5*(4.2*d-3*v)\n        if t==cut: assert abs(v-r['initial_m_s'])<1e-12\n        if t>=cut and v>=.01: stop=t-cut+1\n        for _ in range(5):\n            v=(.125*v+h*force)/(.125+.8*h)\n            if t>=cut: s+=abs(v)*h\n    error=max(error,abs(s-r['travel_m']))\n    assert v<.01 and stop==r['stop_ms']<=165 and s<=.085 and r['passed']\nassert error<1e-12\nprint('max error, held',error,held)\nfor r in [min(rows,key=lambda x:x['cut_ms']),max(rows,key=lambda x:x['lost']),max(rows,key=lambda x:x['travel_m'])]:\n    i=r['seed']\n    print(i,r['cut_ms'],r['lost'],r['trip_ms'],r['stop_ms'],r['travel_m'])\n    assert json.loads(json.dumps(asdict(simulate(i))))==r\n    assert simulate(i,max_ms=r['stop_ms'],max_m=r['travel_m']).passed\n    assert not simulate(i,max_ms=r['stop_ms']-.001).passed\n    assert not simulate(i,max_m=math.nextafter(r['travel_m'],0)).passed\nrx=Receiver()\nfor e in range(1,101):\n    rx.reconnect()\n    assert not any(rx.accept(old,10**18) for old in range(e))\n    assert rx.accept(e,0) and rx.accept(e,3)\n    assert not any(rx.accept(*p) for p in [(e,2),(e,3),(e+1,4),(0,100)])\n    assert rx.accept(e,4)\nprint('max stop',max(r['stop_ms'] for r in rows))\nPY"
+  ]
+}
