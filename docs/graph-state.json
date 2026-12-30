@@ -154,10 +154,10 @@
     "review": "docs/reviews/B2-2.json"
   },
   "C2": {
-    "status": "building",
+    "status": "review",
     "branch": "graph/C2",
-    "commit": null,
-    "review_rounds": 0,
+    "commit": "73b6b7a84102bd30af73eba0855373ac25a63a11",
+    "review_rounds": 1,
     "commands": [],
     "open_problems": [],
     "needs": [
