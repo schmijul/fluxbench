@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The [local link-loss test](docs/graph-run.md) exercises the simulated FluxBot One watchdog and rejects commands from previous sessions.
+
 - The [simulated FluxBot One bench](docs/fluxbot-one.md) couples wheel load, motor current, pack voltage, regulator headroom, RF heartbeat and reset. The original descriptive project remains available.
 
 - RF World adds optional [amplifier memory](docs/world-devices.md). The default remains instantaneous.

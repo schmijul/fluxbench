@@ -82,3 +82,16 @@ python3 tests/python/accept_kicad.py
   measured. The [second review](reviews/E1-2.json) found heating after
   disconnect. The fixed 1 mAh example stays at 25.02448 °C instead of
   reaching 25.04896 °C at 3.6 s.
+- [E2](reviews/E2-1.json) simulates 1,000 local outages. The worst stop
+  was 155 ms versus a 165 ms limit. Maximum travel was 79.728 mm versus
+  85 mm. The controller rejected 453 delayed commands and 1,000 additional
+  stale probes. The simulation assumes a fixed 4.2 V supply, symmetric
+  straight motion and a local stand-in controller. It does not validate
+  a cloud service or physical stopping distance.
+
+From the checkout, replay the longest simulated travel or run all seeds.
+
+```sh
+python3 -m fluxbench.link_loss --seed 854
+python3 -m fluxbench.link_loss --count 1000 > outages.jsonl
+```
