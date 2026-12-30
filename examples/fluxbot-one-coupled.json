@@ -1,0 +1,485 @@
+{
+  "format": "fluxbench.shared.v3",
+  "name": "FluxBot One \u2014 simulated assumptions only",
+  "seed": 42,
+  "duration_ns": 500000000,
+  "domains": {
+    "firmware": {
+      "version": 2,
+      "source": "FluxBot One simulated assumptions only, see docs/fluxbot-one.md",
+      "step_ns": 200000,
+      "parameters": {
+        "reset": {
+          "value": 0,
+          "unit": "bool"
+        },
+        "heartbeat": {
+          "value": 0,
+          "unit": "bool"
+        },
+        "watchdog": {
+          "value": 45,
+          "unit": "ms"
+        },
+        "ramp": {
+          "value": 150,
+          "unit": "ms"
+        }
+      },
+      "sha256": "3818378f3be72ae56d5ae3a4f524c6196444f96d695f0e6f0b15e692ccd4d976"
+    },
+    "battery": {
+      "version": 1,
+      "source": "FluxBot One simulated assumptions only, see docs/fluxbot-one.md",
+      "step_ns": 200000,
+      "parameters": {
+        "load": {
+          "value": 0.05,
+          "unit": "A"
+        },
+        "full": {
+          "value": 4.2,
+          "unit": "V"
+        },
+        "empty": {
+          "value": 3,
+          "unit": "V"
+        },
+        "capacity": {
+          "value": 1,
+          "unit": "Ah"
+        },
+        "soc": {
+          "value": 1,
+          "unit": "1"
+        },
+        "resistance_25": {
+          "value": 0.34,
+          "unit": "ohm"
+        },
+        "temperature": {
+          "value": 25,
+          "unit": "degC"
+        },
+        "heat_capacity": {
+          "value": 100,
+          "unit": "J/K"
+        },
+        "coefficient": {
+          "value": -0.01,
+          "unit": "1/K"
+        }
+      },
+      "sha256": "a879534eee4a42cc0e9e9784374f38418017e1ab34097ad2425ea3d3ca21f1e2"
+    },
+    "regulator": {
+      "version": 1,
+      "source": "FluxBot One simulated assumptions only, see docs/fluxbot-one.md",
+      "step_ns": 200000,
+      "parameters": {
+        "bus": {
+          "value": 4.2,
+          "unit": "V"
+        },
+        "nominal": {
+          "value": 3.3,
+          "unit": "V"
+        },
+        "dropout": {
+          "value": 0.65,
+          "unit": "V"
+        }
+      },
+      "sha256": "98a70a1b7e07327b8e1bf20372ffebef1342dd1516aa703af3bf7baf63b544d7"
+    },
+    "supervisor": {
+      "version": 1,
+      "source": "FluxBot One simulated assumptions only, see docs/fluxbot-one.md",
+      "step_ns": 200000,
+      "parameters": {
+        "rail": {
+          "value": 3.3,
+          "unit": "V"
+        },
+        "threshold": {
+          "value": 3,
+          "unit": "V"
+        }
+      },
+      "sha256": "6abf12f7e034613e7cd6e37fcda64bacfe6761575026aad113a5a36fe4c05270"
+    },
+    "bridge": {
+      "version": 1,
+      "source": "FluxBot One simulated assumptions only, see docs/fluxbot-one.md",
+      "step_ns": 200000,
+      "parameters": {
+        "left": {
+          "value": 0,
+          "unit": "A"
+        },
+        "right": {
+          "value": 0,
+          "unit": "A"
+        },
+        "duty": {
+          "value": 0,
+          "unit": "1"
+        },
+        "idle": {
+          "value": 0.05,
+          "unit": "A"
+        }
+      },
+      "sha256": "1299fdac6172abeb47e42c9ebe74b04ef4aba27c1f5f03f83118dc384a4379e8"
+    },
+    "radio": {
+      "version": 1,
+      "source": "FluxBot One simulated assumptions only, see docs/fluxbot-one.md",
+      "step_ns": 200000,
+      "parameters": {
+        "rate": {
+          "value": 100000,
+          "unit": "Hz"
+        },
+        "frequency": {
+          "value": 2400000000,
+          "unit": "Hz"
+        },
+        "amplitude": {
+          "value": 1,
+          "unit": "sqrt(mW)"
+        }
+      },
+      "sha256": "ee5ae57188577b266a573ecd03f7e00a3da513d59db708e1d88c8ba466635495"
+    },
+    "packets": {
+      "version": 1,
+      "source": "FluxBot One simulated assumptions only, see docs/fluxbot-one.md",
+      "step_ns": 200000,
+      "parameters": {
+        "power": {
+          "value": 0,
+          "unit": "mW"
+        },
+        "speed": {
+          "value": 0,
+          "unit": "m/s"
+        },
+        "range_m": {
+          "value": 1,
+          "unit": "m"
+        },
+        "floor": {
+          "value": 0.4,
+          "unit": "mW"
+        },
+        "period": {
+          "value": 40,
+          "unit": "ms"
+        },
+        "latency": {
+          "value": 15,
+          "unit": "ms"
+        }
+      },
+      "sha256": "e0a3d7a53cf24f569fc154f7ed19309e8bcd52b4896aa171dabde9d543342a6c"
+    },
+    "chassis": {
+      "version": 1,
+      "source": "FluxBot One simulated assumptions only, see docs/fluxbot-one.md",
+      "step_ns": 200000,
+      "parameters": {
+        "left": {
+          "value": 0,
+          "unit": "m/s"
+        },
+        "right": {
+          "value": 0,
+          "unit": "m/s"
+        }
+      },
+      "sha256": "d786bada2ce81a51a11a924fe8d30cdddea304dc26df4c33d5dee382c49de558"
+    },
+    "left_motor": {
+      "version": 1,
+      "source": "FluxBot One simulated assumptions only, see docs/fluxbot-one.md",
+      "step_ns": 200000,
+      "parameters": {
+        "bus": {
+          "value": 4.2,
+          "unit": "V"
+        },
+        "duty": {
+          "value": 0,
+          "unit": "1"
+        },
+        "speed": {
+          "value": 0,
+          "unit": "m/s"
+        },
+        "emf": {
+          "value": 3,
+          "unit": "V s/m"
+        },
+        "winding": {
+          "value": 2,
+          "unit": "ohm"
+        },
+        "limit": {
+          "value": 2.5,
+          "unit": "A"
+        }
+      },
+      "sha256": "7865a512c0e367939a55494db7717c9fc5b278d1a9dd2244aff970f33a4f4617"
+    },
+    "left_wheel": {
+      "version": 2,
+      "source": "FluxBot One simulated assumptions only, see docs/fluxbot-one.md",
+      "step_ns": 200000,
+      "parameters": {
+        "drive": {
+          "value": 0,
+          "unit": "1"
+        },
+        "blocked": {
+          "value": 0,
+          "unit": "bool"
+        },
+        "brake": {
+          "value": 10000,
+          "unit": "N s/m"
+        }
+      },
+      "speed_joint": "tread",
+      "mjcf": "<mujoco><worldbody><body><joint name=\"tread\" type=\"slide\" axis=\"1 0 0\" damping=\"0.8\"/><geom type=\"sphere\" size=\".03\" mass=\".125\"/></body></worldbody><actuator><motor joint=\"tread\" gear=\"7.5\"/></actuator></mujoco>",
+      "sha256": "7d69e1b4ace70d85f0e77db237feaeb64eb8b14cb875e05f4027d761ed9805bb"
+    },
+    "right_motor": {
+      "version": 1,
+      "source": "FluxBot One simulated assumptions only, see docs/fluxbot-one.md",
+      "step_ns": 200000,
+      "parameters": {
+        "bus": {
+          "value": 4.2,
+          "unit": "V"
+        },
+        "duty": {
+          "value": 0,
+          "unit": "1"
+        },
+        "speed": {
+          "value": 0,
+          "unit": "m/s"
+        },
+        "emf": {
+          "value": 3,
+          "unit": "V s/m"
+        },
+        "winding": {
+          "value": 2,
+          "unit": "ohm"
+        },
+        "limit": {
+          "value": 2.5,
+          "unit": "A"
+        }
+      },
+      "sha256": "7865a512c0e367939a55494db7717c9fc5b278d1a9dd2244aff970f33a4f4617"
+    },
+    "right_wheel": {
+      "version": 2,
+      "source": "FluxBot One simulated assumptions only, see docs/fluxbot-one.md",
+      "step_ns": 200000,
+      "parameters": {
+        "drive": {
+          "value": 0,
+          "unit": "1"
+        },
+        "blocked": {
+          "value": 0,
+          "unit": "bool"
+        },
+        "brake": {
+          "value": 10000,
+          "unit": "N s/m"
+        }
+      },
+      "speed_joint": "tread",
+      "mjcf": "<mujoco><worldbody><body><joint name=\"tread\" type=\"slide\" axis=\"1 0 0\" damping=\"0.8\"/><geom type=\"sphere\" size=\".03\" mass=\".125\"/></body></worldbody><actuator><motor joint=\"tread\" gear=\"7.5\"/></actuator></mujoco>",
+      "sha256": "7d69e1b4ace70d85f0e77db237feaeb64eb8b14cb875e05f4027d761ed9805bb"
+    }
+  },
+  "connections": [
+    {
+      "from": "battery.bus",
+      "to": "left_motor.bus",
+      "gain": {
+        "value": 1,
+        "unit": "V/V"
+      }
+    },
+    {
+      "from": "firmware.duty",
+      "to": "left_motor.duty",
+      "gain": {
+        "value": 1,
+        "unit": "1/1"
+      }
+    },
+    {
+      "from": "left_wheel.speed",
+      "to": "left_motor.speed",
+      "gain": {
+        "value": 1,
+        "unit": "m/s/m/s"
+      }
+    },
+    {
+      "from": "left_motor.current",
+      "to": "left_wheel.drive",
+      "gain": {
+        "value": 0.4,
+        "unit": "1/A"
+      }
+    },
+    {
+      "from": "left_motor.current",
+      "to": "bridge.left",
+      "gain": {
+        "value": 1,
+        "unit": "A/A"
+      }
+    },
+    {
+      "from": "left_wheel.speed",
+      "to": "chassis.left",
+      "gain": {
+        "value": 1,
+        "unit": "m/s/m/s"
+      }
+    },
+    {
+      "from": "battery.bus",
+      "to": "right_motor.bus",
+      "gain": {
+        "value": 1,
+        "unit": "V/V"
+      }
+    },
+    {
+      "from": "firmware.duty",
+      "to": "right_motor.duty",
+      "gain": {
+        "value": 1,
+        "unit": "1/1"
+      }
+    },
+    {
+      "from": "right_wheel.speed",
+      "to": "right_motor.speed",
+      "gain": {
+        "value": 1,
+        "unit": "m/s/m/s"
+      }
+    },
+    {
+      "from": "right_motor.current",
+      "to": "right_wheel.drive",
+      "gain": {
+        "value": 0.4,
+        "unit": "1/A"
+      }
+    },
+    {
+      "from": "right_motor.current",
+      "to": "bridge.right",
+      "gain": {
+        "value": 1,
+        "unit": "A/A"
+      }
+    },
+    {
+      "from": "right_wheel.speed",
+      "to": "chassis.right",
+      "gain": {
+        "value": 1,
+        "unit": "m/s/m/s"
+      }
+    },
+    {
+      "from": "bridge.draw",
+      "to": "battery.load",
+      "gain": {
+        "value": 1,
+        "unit": "A/A"
+      }
+    },
+    {
+      "from": "firmware.duty",
+      "to": "bridge.duty",
+      "gain": {
+        "value": 1,
+        "unit": "1/1"
+      }
+    },
+    {
+      "from": "battery.bus",
+      "to": "regulator.bus",
+      "gain": {
+        "value": 1,
+        "unit": "V/V"
+      }
+    },
+    {
+      "from": "regulator.rail",
+      "to": "supervisor.rail",
+      "gain": {
+        "value": 1,
+        "unit": "V/V"
+      }
+    },
+    {
+      "from": "supervisor.reset",
+      "to": "firmware.reset",
+      "gain": {
+        "value": 1,
+        "unit": "bool/bool"
+      }
+    },
+    {
+      "from": "radio.received_power",
+      "to": "packets.power",
+      "gain": {
+        "value": 1,
+        "unit": "mW/mW"
+      }
+    },
+    {
+      "from": "chassis.speed",
+      "to": "packets.speed",
+      "gain": {
+        "value": 1,
+        "unit": "m/s/m/s"
+      }
+    },
+    {
+      "from": "packets.heartbeat",
+      "to": "firmware.heartbeat",
+      "gain": {
+        "value": 1,
+        "unit": "bool/bool"
+      }
+    }
+  ],
+  "events": [
+    {
+      "at_ns": 350000000,
+      "domain": "left_wheel",
+      "port": "blocked",
+      "input": {
+        "value": 1,
+        "unit": "bool"
+      }
+    }
+  ]
+}
