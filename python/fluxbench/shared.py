@@ -270,14 +270,13 @@ def load(source):
     require(isinstance(domains, dict) and domains, "Missing domains")
     require(isinstance(doc["connections"], list), "Expected connections")
     coupled = kind in (V3, FORMAT) and any(isinstance(c, dict) for c in doc["connections"])
-    budget = 25000 if _bus(doc) else 5000
     ids = set()
     for name, model in domains.items():
         validate_model(name, model)
         require(kind != V1 or model["version"] == 1, "New model requires shared v2")
         require(kind in (V3, FORMAT) or not _plugin(name, model), "Registered model requires shared v3")
         if coupled:
-            require(duration <= budget * model["step_ns"], "Step budget exceeded")
+            require(duration <= 5000 * model["step_ns"], "Step budget exceeded")
         else:
             require(duration // model["step_ns"] <= 1000, "Step budget exceeded")
         ids.update(name + "." + part for part in model.get("components", {}))

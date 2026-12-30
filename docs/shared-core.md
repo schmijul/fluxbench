@@ -269,8 +269,7 @@ load. Evaluate the affine pack law with cached ngspice solves at 0 and
 1 A. Bisect V + R × draw(V) − Voc on [0, Voc] with held duty and wheel
 speeds. The load uses continuous winding currents before shunt rounding.
 Require residual below 1e-10 V in 64 iterations. On failure all four
-outputs are null and marked `not checked`. The group allows 25,000
-steps per engine for the 20 µs resolution check.
+outputs are null and marked `not checked`. The 5,000-step limit applies at every resolution.
 
 Other cycles retain a hold per connection. In FluxBot these include the
 motor / wheel back EMF path, rail / supervisor / firmware / bridge path,

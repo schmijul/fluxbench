@@ -60,7 +60,7 @@ The free wheel keeps turning in that control run.
 
 The largest change in this table is 0.8 / 351.6 = 0.23% of elapsed simulation time.
 The tests also compare rising and falling edges for obstructions at 250 ms,
-205 ms and power-on. The v4 bus group allows 25,000
+205 ms and power-on. The v4 bus group allows 5,000
 scheduled steps per engine. This 500 ms project uses 2,500 steps and 5,000
 in the refined run. The blocked joint uses four MuJoCo substeps per interval
 to resolve the stiff brake.
@@ -74,21 +74,35 @@ hardware response times.
 ## Initial sag and sustained obstruction
 
 The v4 solver holds speed and duty during the electrical solve. Both
-windings, bridge and battery use the same terminal voltage. Simulated
-minimum voltage with 0.65 V dropout at 200, 100, 50 and 20 µs was
-3.54908, 3.54945, 3.54965 and 3.55022 V respectively.
-Freezing the right motor speed at the pre-jam equilibrium gives no
-reset with 0.42, 0.45, 0.50 or 0.54 V dropout and reset with 0.60 or
-0.65 V. The fixed-speed experiment isolates the instantaneous sag.
+windings, bridge and battery use the same terminal voltage. After the jam
+the free wheel slows and draws more current. Neglecting tiny slip, the
+stalled motor draws V/2 and the free motor draws (V − 3u)/2 in amperes.
+Solving both currents and bus voltage simultaneously gives
+V = (4.183 + 0.51u)/1.34. Integrating 0.125 du/dt = 3(V − 3u)/2 − 0.8u
+gives exponential decay toward 3.498485 V with a 26.43 ms time constant.
 
-In the 500 ms moving-wheel example the other wheel slows. At full duty
-its steady current is 0.8 Vbus / 10.6 A from motor force and drag.
-Neglecting tiny slip, the stalled motor takes Vbus / 2 A. Thus Vbus tends
-to (4.2 − 0.34 × 0.05) / (1 + 0.34 × (0.5 + 0.8 / 10.6)) ≈ 3.499 V.
-At 200 µs steps the 0.54 V and 0.50 V cases cross the 3 V threshold
-and reset at 356.8 and 447.6 ms respectively. The 0.50 V case is
-within millivolts of the threshold. Neither case meets an unconditional
-no-reset requirement. The 0.42 V and 0.45 V controls stay on.
+[The independent test](../tests/python/test_bus_loop.py) integrates the
+startup ramp by midpoint steps of 10 µs and uses that exact exponential
+after the jam. It checks every electrical sample starting at the first
+held stalled speed (below 0.01 m/s, within 1 ms). At 200 and 100 µs
+it runs 500 ms with obstruction at 350 ms. The predicted pre-jam speed
+is 1.124479 m/s. At 50 and 20 µs the shorter 100 ms run starts in
+steady motion at 1.126077 m/s, fully armed, with the next transmission
+at 5 ms and jam at 10 ms. The reference uses that initial speed.
+
+| Step | Peak bus error at 0.38 V dropout | Minimum bus at 0.38 V | Reset lag at 0.52 V | At 0.54 V | At 0.65 V |
+|---|---:|---:|---:|---:|---:|
+| 200 µs | 1.515 mV | 3.498895 V | 24 ms | 6.8 ms | 0.8 ms |
+| 100 µs | 0.794 mV | 3.498897 V | 23.6 ms | 6.2 ms | 0.4 ms |
+| 50 µs | 2.001 mV | 3.500430 V | 23.7 ms | 6.2 ms | 0.2 ms |
+| 20 µs | 2.272 mV | 3.500432 V | 23.56 ms | 6.06 ms | 0.1 ms |
+
+Peak errors rounded upward. Predicted crossing times for 0.52 and
+0.54 V dropout are 22.88 and 5.51 ms after the normal ramp, or 23.19
+and 5.82 ms from equilibrium. Both are inside the specified windows.
+At 0.38, 0.42 and 0.45 V there was no reset. Both 0.60 and 0.65 V
+triggered within 2 ms. The 0.50 V case is too close to the threshold
+to serve as a pass/fail criterion.
 
 ## Assumptions and limits
 
