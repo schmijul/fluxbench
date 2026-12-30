@@ -65,8 +65,13 @@ else:
             row.update(open_problems=["Independent acceptance requires correction"])
         else:
             require(status == "waiting" or
-                (status == "review" and review["verdict"] == "rejected" and rounds < 3),
-                "not ready to build")
+                    (status == "review" and review["verdict"] == "rejected"),
+                    "not ready to build")
+            if status == "review" and rounds >= 3:
+                # A later owner correction keeps the review numbers. Count
+                # only consecutive rejections since the last acceptance.
+                require(any(json.loads(record.with_name(f"{node}-{i}.json").read_text())["verdict"]
+                            == "accepted" for i in (rounds-1, rounds-2)), "three rejections")
         require(dependencies_met(row), "dependencies pending")
         require(sum(r["status"] == "building" for r in graph.values()) < 3, "three builders busy")
         if status == "review":

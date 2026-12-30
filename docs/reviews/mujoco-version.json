@@ -1,0 +1,39 @@
+{
+  "node": "mujoco-version",
+  "commit": "af51243a2c31d05c573762f1572ffffdd5d494ab",
+  "reviewer": "review_mj_version",
+  "verdict": "accepted",
+  "scope": "Discovery from tests/python with the default pattern. The check runs before test fixtures, after discovery imports. A custom pattern may omit the prerequisite.",
+  "cases": [
+    {
+      "inputs": "Synthetic 3.3.8 distribution before real 3.3.7 on PYTHONPATH, full discovery.",
+      "reference": "Exit nonzero before running fixtures and show detected and required versions with a fix.",
+      "outcome": "Exit 1. Only one line containing MuJoCo 3.3.8, required 3.3.7 and /tmp/ftpython/bin/python3 -m pip install mujoco==3.3.7. No traceback.",
+      "command": "wrong"
+    },
+    {
+      "inputs": "No installed packages visible, full discovery.",
+      "reference": "Explain missing installation and give the pinned install command.",
+      "outcome": "Exit 1. A single line reported MuJoCo missing and the same required version and install command. No traceback.",
+      "command": "missing"
+    },
+    {
+      "inputs": "Real 3.3.7 in graph-env.",
+      "reference": "Runtime version agrees with metadata and engine tests can run.",
+      "outcome": "Runtime reported 3.3.7. Prerequisite and all five engine tests passed.",
+      "command": "correct"
+    },
+    {
+      "inputs": "Committed subprocess regression with synthetic 4.2.0.",
+      "reference": "Observed version and pinned command appear without traceback.",
+      "outcome": "One test passed.",
+      "command": "regression"
+    }
+  ],
+  "commands": {
+    "wrong": ". ../scratch/graph-env\nd=$(mktemp -d)\nmkdir \"$d/mujoco-3.3.8.dist-info\"\nprintf 'Name: mujoco\\nVersion: 3.3.8\\n' > \"$d/mujoco-3.3.8.dist-info/METADATA\"\nPYTHONPATH=\"$d:$PYTHONPATH\" python3 -m unittest discover -s tests/python",
+    "missing": ". ../scratch/graph-env && PYTHONPATH=\"$PWD/python:$PWD/tests/python\" python3 -S -m unittest discover -s tests/python",
+    "correct": ". ../scratch/graph-env && python3 -c 'import mujoco;print(mujoco.__version__)' && python3 -m unittest -v test_000_environment test_engine_mujoco",
+    "regression": ". ../scratch/graph-env && python3 -m unittest discover -s tests/python -p test_mujoco_requirement.py -v"
+  }
+}

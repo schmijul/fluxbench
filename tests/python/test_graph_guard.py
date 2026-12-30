@@ -115,3 +115,14 @@ class GraphGuard(unittest.TestCase):
         graph = json.loads(self.state.read_text())
         self.assertEqual(graph["G0"]["status"], "building")
         self.assertEqual(graph["A1"]["status"], "review")
+
+    def test_reopened_review_has_its_own_rounds(self):
+        graph = json.loads(self.state.read_text())
+        graph["G0"].update(status="accepted",review_rounds=3,commit=self.sha)
+        self.state.write_text(json.dumps(graph))
+        self.record.with_name("G0-3.json").write_text(json.dumps(dict(verdict="accepted")))
+        self.guard("reopen","G0","new")
+        self.guard("review","G0",self.sha)
+        self.record.with_name("G0-4.json").write_text(json.dumps(dict(
+            node="G0",commit=self.sha,reviewer="fresh",verdict="rejected")))
+        self.guard("start","G0","new")
