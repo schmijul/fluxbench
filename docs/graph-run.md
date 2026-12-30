@@ -65,3 +65,20 @@ python3 tests/python/accept_kicad.py
   include a diode current limit, a floating supply and a capacitor across
   opposite rails. [DC checks](circuit_checks.md) cannot certify switching
   transients, thermal margins or components without ratings.
+- [C2](reviews/C2-1.json) preserves captured bytes in four comparisons with
+  the earlier RF World and checks each impairment separately. Throughput
+  remains blocked. Cloud medians ranged from 0.129 to 0.297 MS/s after
+  the window optimization, including 0.261 on integration. The initial
+  0.161 MS/s run falls inside that range. The runs do not establish a
+  reliable speedup or performance on an ordinary laptop. Run
+  `python3 examples/python/benchmark_clocked_awgn.py` and inspect the
+  printed rate. Success verifies signal quality, not the 20 MS/s target.
+- [E1](reviews/E1-3.json) checks the [simulated roller bench](fluxbot-one.md).
+  The 350 ms jam raises simulated current from 0.303 to 1.985 A. Pack
+  voltage falls from 3.976 to 3.404 V. The controller resets at 351.2 ms
+  and the bench stops at 445.8 ms. The control regulator avoids the reset.
+  Refinement checks elapsed timestamps. Latencies measured from the jam
+  remain sensitive to step size. Neither safety nor battery life has been
+  measured. The [second review](reviews/E1-2.json) found heating after
+  disconnect. The fixed 1 mAh example stays at 25.02448 °C instead of
+  reaching 25.04896 °C at 3.6 s.

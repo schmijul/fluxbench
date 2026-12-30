@@ -31,7 +31,7 @@ PYTHONPATH=python:tests/python python -m unittest -v test_fluxbot
 
 The standard command `python -m fluxbench project run examples/fluxbot-one-coupled.json`
 writes all observations with units and provenance when the built-ins are registered.
-The report leaves individual observations at `not checked` because they have no
+The CLI exits with code 2 and leaves individual observations at `not checked` because they have no
 minimum. The tests check the coupled behavior, including the absence of reset in
 the control runs.
 
