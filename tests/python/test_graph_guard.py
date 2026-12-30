@@ -104,3 +104,14 @@ class GraphGuard(unittest.TestCase):
                 self.assertIn(f"G0-{i}.json", json.loads(self.state.read_text())["G0"]["open_problems"][0])
         self.guard("block", "G0", "Three rejected rounds")
         self.assertEqual(self.guard("ready"), "")
+
+    def test_reopen_requires_dependency_recheck(self):
+        graph = json.loads(self.state.read_text())
+        for node in ("G0", "A1"):
+            graph[node].update(status="accepted", builder="first")
+        self.state.write_text(json.dumps(graph))
+        self.guard("reopen", "G0", "second")
+        self.guard("accept", "A1", "python3 check.py", ok=False)
+        graph = json.loads(self.state.read_text())
+        self.assertEqual(graph["G0"]["status"], "building")
+        self.assertEqual(graph["A1"]["status"], "review")

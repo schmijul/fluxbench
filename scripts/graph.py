@@ -7,7 +7,7 @@ import shlex
 import subprocess
 
 cli = argparse.ArgumentParser(description=__doc__)
-cli.add_argument("action", choices=["ready", "start", "review", "accept", "block"])
+cli.add_argument("action", choices=["ready", "start", "reopen", "review", "accept", "block"])
 cli.add_argument("node", nargs="?")
 cli.add_argument("args", nargs="*", help="builder ID, commit, quoted check commands or blocker")
 options = cli.parse_args()
@@ -56,16 +56,24 @@ else:
                 and review.get("reviewer", "").strip() not in ("", row["builder"]),
                 "need an independent review of this node and commit")
         row["review"] = str(record)
-    if action == "start":
-        require(dependencies_met(row) and (status == "waiting" or
-                (status == "review" and review["verdict"] == "rejected" and rounds < 3)),
+    if action in ("start", "reopen"):
+        if action == "reopen":
+            require(status == "accepted", "only reopen accepted work")
+            for child in graph.values():
+                if node in child["needs"] and child["status"] == "accepted":
+                    child.update(status="review", open_problems=[f"Recheck after {node} correction"])
+            row.update(open_problems=["Independent acceptance requires correction"])
+        else:
+            require(status == "waiting" or
+                (status == "review" and review["verdict"] == "rejected" and rounds < 3),
                 "not ready to build")
+        require(dependencies_met(row), "dependencies pending")
         require(sum(r["status"] == "building" for r in graph.values()) < 3, "three builders busy")
         if status == "review":
             row["open_problems"] = [f"Resolve findings in {record}"]
         row.update(status="building", builder=args[0])
     else:
-        require(status == "review" and review["verdict"] == "accepted"
+        require(dependencies_met(row) and status == "review" and review["verdict"] == "accepted"
                 and isinstance(review.get("cases"), list) and len({str(c).strip() for c in review["cases"] if c}) >= 3,
                 "need acceptance with three independent cases")
         subprocess.run(["git", "merge-base", "--is-ancestor", row["commit"], "HEAD"], check=True)

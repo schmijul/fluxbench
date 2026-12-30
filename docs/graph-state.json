@@ -81,24 +81,26 @@
     "review": "docs/reviews/C1-1.json"
   },
   "E1": {
-    "status": "accepted",
+    "status": "building",
     "branch": "graph/E1",
     "commit": "3509e30e983e3a3eb89b3897e617b803c9dbf758",
     "review_rounds": 3,
     "commands": [
       "python3 -m unittest test_fluxbot test_coupled_budget test_graph_contract test_registered_robot test_shared_core"
     ],
-    "open_problems": [],
+    "open_problems": [
+      "Independent acceptance requires correction"
+    ],
     "needs": [
       "A1",
       "B1",
       "C1"
     ],
-    "builder": "build_e1",
+    "builder": "integration",
     "review": "docs/reviews/E1-3.json"
   },
   "E2": {
-    "status": "accepted",
+    "status": "review",
     "branch": "graph/E2",
     "commit": "b67de6ea1980d6b8e1e22caf656d97202312906a",
     "review_rounds": 1,
@@ -106,7 +108,9 @@
       "python3 -m unittest test_link_loss",
       "python3 -m fluxbench.link_loss --seed 854"
     ],
-    "open_problems": [],
+    "open_problems": [
+      "Recheck after E1 correction"
+    ],
     "needs": [
       "E1"
     ],
