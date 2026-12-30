@@ -23,4 +23,4 @@ fluxbench-local = "fluxbench.runtime:main"
 
 [tool.setuptools.package-data]
 fluxbench = ["_runtime/**/*"]
-"fluxbench.passport" = ["prediction.json"]
+"fluxbench.passport" = ["prediction.json", "january.json"]
