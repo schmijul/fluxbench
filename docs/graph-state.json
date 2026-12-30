@@ -98,7 +98,7 @@
     "review": "docs/reviews/E1-3.json"
   },
   "E2": {
-    "status": "waiting",
+    "status": "building",
     "branch": "graph/E2",
     "commit": null,
     "review_rounds": 0,
@@ -106,7 +106,8 @@
     "open_problems": [],
     "needs": [
       "E1"
-    ]
+    ],
+    "builder": "build_e2"
   },
   "D1": {
     "status": "accepted",
