@@ -1,7 +1,6 @@
 """January protocol, independent SPICE and injected synthetic errors."""
 import unittest
 import sys
-import math
 from pathlib import Path
 from contextlib import redirect_stdout
 import io
@@ -19,6 +18,7 @@ class Manual(unittest.TestCase):
             run["temperature_C"] = temp
             for row in run["points"]:
                 amps = factor * row["target_A"]
+                row["supply_V"] = amps * row["series_ohm"] + max(row["raw_V"]) + .05
                 row["raw_A"] = [amps + v/run["input_ohm"] for v in row["raw_V"]]
             for row in p.analyze(run)["points"]:
                 # Independent voltage drive and search for the required current.

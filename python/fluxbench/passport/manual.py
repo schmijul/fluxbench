@@ -10,7 +10,9 @@ from .analysis import timestamp
 from .bench import require, within
 
 FILE = Path(__file__).with_name("january.json")
-DIGEST = COMMIT = COMMITTED = "pending"
+DIGEST = "0236e840bdaf7571bc0f4232c5a4e51c8d0f24e201024dccdbb4903ec23d1a16"
+COMMIT = "e02031da46a24cc91af373ab66deb9f3872ea1e0"
+COMMITTED = "2026-12-30T09:08:49Z"
 WIRING = "CV + / series resistor / A / anode / cathode / CV -, V at diode"
 
 

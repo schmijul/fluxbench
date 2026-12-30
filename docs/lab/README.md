@@ -1,124 +1,112 @@
-# 1N4148 forward DC passport · V2
+# 1N4148 manual DC trial · 4 January 2027
 
-[Simulated prediction](../../python/fluxbench/passport/prediction.json) ·
-[Synthetic example](synthetic.json) · [Synthetic comparison and raw data](1N4148.md)
+**No measurements yet.** [Print one A4 sheet](run-sheet.pdf) per attempt.
+[Simulated table](../../python/fluxbench/passport/january.json) ·
+[Synthetic template](january-synthetic.json) · [Example only](january-example.md)
 
-**Physical test pending.** The part remains V2 based on the A1 ngspice
-comparison. This dry run exercises the data path. It provides no evidence of
-laboratory accuracy. The only template here is for one 1N4148 in forward DC.
+## Before acquisition
 
-## Before touching the bench
-
-Freeze commit `a027d33792b10d2145d649a6d617a900022835cc`, committed
-2026-12-29 21:37:07 UTC. The SHA-256 of the UTF-8 prediction (LF including
-final newline) is
-`c2dfbd49f2211f706a775c3d736030284b14bec947d7f11b9e5ef24673dceaaa`.
-Check that the published commit predates acquisition. Retain an independent
-copy of its ID and digest before measuring. Do not edit the prediction or
-replace the pin for this trial. From the repository root with ngspice available
-for the A1 comparison, use
+Archive the signed-off protocol and independently timestamp the following
+digest and commit **before** collecting any readings. Git times alone cannot
+prove acquisition order. Freeze `e02031da46a24cc91af373ab66deb9f3872ea1e0`,
+30 December 2026 09:08:49 UTC, January table SHA-256
+`0236e840bdaf7571bc0f4232c5a4e51c8d0f24e201024dccdbb4903ec23d1a16`.
+The original [24-point freeze](../../python/fluxbench/passport/prediction.json)
+at `a027d33` and its [old synthetic output](1N4148.md) are historical only.
+Do not use the old CC procedure. The old mock SCPI interface is offline only.
 
 ```sh
 export PYTHONPATH="$PWD/python:$PWD/tests/python"
-git show a027d33792b10d2145d649a6d617a900022835cc:python/fluxbench/passport/prediction.json | sha256sum
 sha256sum -c docs/lab/prediction.sha256
-python -m fluxbench.passport verify
-python -m unittest test_passport test_diode
-python -m fluxbench.passport synthetic > /tmp/mock.json
-python -m fluxbench.passport analyze /tmp/mock.json
-python -m fluxbench.passport report /tmp/mock.json
+python3 -m fluxbench.passport verify
+python3 -m unittest test_manual_passport test_passport test_diode
+python3 -m fluxbench.passport report docs/lab/january-synthetic.json
 ```
 
-The import pins the original bytes independently of the submitted JSON and
-requires the matching digest and a UTC start strictly after the commit and
-no later than the current clock. Git commit dates and operator timestamps
-are assertions. This cannot authenticate a capture time or prevent a party
-rewriting both code and history. Archive the original raw file, photographs,
-published freeze and acquisition log with independent timestamps.
+## Frozen comparison
 
-The A1 circuit drives D1 with an ideal current source at 27 °C. Its model
-is the original simulated fixture in [the A1 test](../../tests/python/test_diode.py).
-Each prediction assumes 50 mV standard uncertainty for planning. No coverage
-probability is claimed. Use all 24 targets in order, even if the model misses.
+At each integer temperature from 18 to 28 °C ngspice evaluates the A1
+simulated diode at 90%, 100% and 110% of each target. Assume the junction
+equals measured room temperature, nominal 27 °C, silicon EG 1.11 eV and
+XTI 3. Saturation current follows the ngspice temperature law, thermal
+voltage scales with absolute temperature, RS and N are constant. No
+self-heating correction. For each of three pairs use I = A − V/Rin.
+At 0.6 V and 10 MΩ this removes 60 nA. Putting V before A would include
+burden (10 Ω adds 40 mV at 4 mA). Keep the sense clips at the leads.
 
-## Manual protocol for the planned 4 January 2027 run
+Use mean corrected current, interpolate **voltage** linearly in log current
+between the adjacent knots, then linearly in measured ambient. Every pair
+must be within ±10%. No extrapolation. Compare mean observed V before
+fitting. **Pass only if every absolute error is at most 40 mV.** This is
+a chosen engineering usefulness threshold (4% of a 1 V voltage budget).
+Errors cannot cancel. An incomplete or invalid run has no verdict.
+The fit uses only alternate points starting at point 1 and reports the
+other six separately. It cannot change the decision.
 
-1. Confirm the exact specimen's ratings, polarity, meter fuses and supply
-   behavior from their manuals. Use an isolated low-voltage DC bench supply
-   with reliable constant-current control down to 100 µA. Test its limits
-   and turn-on overshoot on a dummy load first. Use a hard voltage ceiling
-   of 2.5 V and a maximum current setting of 4.00 mA. If regulation or
-   transient protection is uncertain, stop. Keep the physical disconnect
-   within reach. No RF, mains, SDR, reverse bias or powered rewiring.
-2. With output off, discharge and check zero. Wire supply + through a
-   330 Ω 1% ¼ W resistor, then the fused positive mA input of meter A,
-   its COM to the anode, banded cathode to supply −. Connect floating
-   meter V directly at the diode leads, positive on anode and COM on
-   cathode. Use fixed DC ranges accommodating 4.1 mA and 0.9 V. Never
-   put the ammeter across the supply. Record ranges, V input resistance,
-   A burden and instrument IDs. Confirm no shared COM or USB earth path
-   bypasses a meter. Photograph connections and markings.
-3. At 27 ± 1 °C ambient, record UTC start before energizing. For each
-   frozen target, set the current limit with output off and voltage
-   compliance at 2.5 V. Enable, confirm CC operation and wait 2 s.
-   Record three closely paired A and V readings over at most 1 s, then
-   switch off. Allow at least 10 s cooling and wait for ambient recovery.
-   Repeat the entire run separately if drift suggests self-heating.
-   Record ambient and the estimated thermal contribution to uncertainty.
-   Keep the same timing and do not warm the body with fingers.
-4. Immediately disable and physically disconnect for loss of regulation,
-   unstable readings, timeout, heating, wrong sign, diode voltage outside
-   0.2–0.9 V, indicated current above 4.1 mA, diode power above 3.7 mW,
-   or corrected current more than 2% off target. Preserve aborted logs.
-   At the indicated limits the diode dissipates at most 3.69 mW and
-   the resistor under 6 mW. The series resistor alone cannot guarantee
-   the current limit. The current meter burden can exhaust compliance,
-   especially at high current. Never increase either ceiling to compensate.
+[Vishay 81857 rev 1.6](https://www.vishay.com/docs/81857/1n4148.pdf),
+p. 2 Fig. 1 and electrical table, gives about 0.72 V typical and 1.0 V
+maximum at 25 °C and 10 mA. Round the roughly 0.28 V gap up to 0.30 V
+and assume that magnitude in both directions for planning across this
+sweep. This extrapolation is neither a guaranteed bound nor a standard
+deviation. No lower limit or distribution is given for these currents.
+The previous 50 mV standard uncertainty is withdrawn. A component may
+meet its datasheet while the model fails this test. Trust stays V2.
 
-### Connection error
+## Wiring and limits
 
-The specified ammeter includes meter V's input current. Subtract V/Rin
-from every pair. At 0.6 V and 10 MΩ, the extra 60 nA biases a 100 µA
-reading by +0.06%. Moving V upstream of A instead includes A's burden
-and contact drops. For example, 10 Ω extra at 4 mA adds 40 mV to the
-voltage reading. Even 0.5 Ω of shared wire adds 2 mV. Clip directly to
-the diode and bound residual contact, thermal and loading errors.
-A changed topology requires a different protocol.
+Use an isolated CV supply, floating meters and a thermometer. Confirm the
+specimen, instrument manuals, ranges, fuses and resistor derating first.
+Verify a **12 V maximum including overshoot** and **5 mA protection limit**
+on a dummy load. Reject an unverified setup. Keep a physical disconnect
+accessible. Use 1% resistors rated at least 0.25 W at ambient. Meter A
+must tolerate at least 13 mA on its fused DC range, meter V at least 12 V
+in an open-circuit fault. Check resolution, burden and common grounds.
 
-## Import template and interpretation
+Output off, discharged and checked at zero, connect + through R and the
+positive mA input, A COM to anode, banded cathode to supply negative.
+V positive to anode and COM to cathode. Photograph this wiring. Use
+10 kΩ through 1 mA inclusive and 1 kΩ above. At 1.1 mA with 10.1 kΩ
+and 0.9 V the sum is 12.01 V even before burden. Aim for nominal,
+never force the upper tolerance. Start low, adjust **voltage**, never
+the current limit. Use I target × R + about 0.6 V as a guide. Disable
+and discharge before any resistor or range change. Restart at zero.
 
-Copy the **structure** of [synthetic.json](synthetic.json) into a new UTF-8
-JSON file. Replace all example data. Supply `origin` = `measurement`,
-sample/lot ID, `started_utc` in YYYY-MM-DDTHH:MM:SSZ, measured ambient,
-actual timing, setup string as shown, input resistance in ohms and
-`photo` as a relative path followed by `#sha256=` and 64 lowercase hex
-digits. Include the photo alongside the record and check its hash manually.
-For each instrument record model, serial, range and settings in `id`,
-calibration status, date and certificate reference in `calibration`.
-Use the frozen target order. Arrays contain uncorrected paired SI readings.
-Preserve separate logs for excursions and failed attempts.
+Worst DC bounds at 12 V with R at −1%, even without current limiting:
 
-Give conservative absolute rectangular half-widths in A and V over the
-sweep. Use meter accuracy including counts and resolution, and separate
-setup bounds including input resistance tolerance, drift and contacts.
-The example bounds and simulated clock are assumptions. The standard
-uncertainty of a mean combines sample standard deviation divided by √3
-with each independent bound divided by √3 in quadrature. Current uses
-paired corrected samples and propagates V bounds through 1/Rin. Correlated
-systematics and junction temperature need independent review.
+| R | Shorted diode current | Shorted diode resistor power | Maximum diode power, V²/(4R) |
+|---|---:|---:|---:|
+| 10 kΩ | 1.213 mA | 14.55 mW | 3.64 mW |
+| 1 kΩ | 12.122 mA | 145.46 mW | 36.37 mW |
 
-Run `python -m fluxbench.passport report path/to/raw.json` or call
-`fluxbench.passport.analyze(run)`. A1 errors use frozen targets, so they
-include residual setpoint mismatch. Fit only the 18 preassigned training
-points by least squares on V = slope × ln(1 + I/IS) + RS × I at corrected
-current, retaining A1 IS and RS. Report RMS error on the six untouched
-points. The fitted curve is exploratory. Call `evaluate(result, current_A,
-temperature_C)` for the recorded ambient and corrected current span.
-Extrapolation returns a warning, V0 and no voltage.
+A short dissipates zero in the ideal short. With functioning 5 mA
+protection the 1 kΩ resistor sees at most 25.25 mW at +1%, and supply
+power is at most 60 mW. An open diode can put the full 12 V on V.
+No calculation covers a bypassed resistor, mains or supply transients.
 
-The SCPI sequence uses mock PyVISA-style resources and simulated waits.
-No VISA driver is loaded. Hardware-specific command support, actual
-settling, independent interlocks, shutdown, real acquisition, calibration,
-public timing evidence and publication of a real passport remain unverified
-and require the operator. No hardware session or external publication is
-performed by these commands.
+## Record all attempts
+
+At stable measured ambient 18–28 °C record UTC start, settle for 2 s
+after adjusting, then take three paired readings within 6 s. Switch off
+and cool at least 10 s between points, longer until ambient recovery.
+Stop immediately at loss of CV, instability, unexpected heating, reversed
+polarity, indicated current above 4.41 mA, diode voltage outside 0.2–0.9 V
+at the setpoint, power above 4 mW or out-of-band corrected current.
+Disconnect and retain aborted logs. Normal limits imply at most 3.969 mW
+and about 1.39 K rise using Vishay p. 1's 350 K/W under its specified
+lead conditions. Actual mounting can differ. Include heating in setup bounds.
+
+Copy the synthetic JSON structure into a new file. Replace all dummy values,
+use origin measurement, specimen and lot, actual UTC start, ambient, input
+resistance, supply settings and paired **SI** arrays. Record model, serial,
+range, calibration status and certificate in instrument fields. Attach a
+relative photo path with #sha256= and 64 lowercase hex digits. Check that
+digest manually. Keep thermometer details, timing and original sheet with
+the raw file. Enter absolute rectangular half-widths for meter accuracy
+(including counts) and setup (contacts, loading, temperature and drift).
+Reading uncertainty combines standard error of three pairs with independent
+bounds divided by √3 in quadrature, including voltage errors divided by
+Rin for current. Review correlations separately.
+
+Run `python3 -m fluxbench.passport report raw.json` (0 passed, 1 failed
+for valid January records). Invalid inputs raise an error. Real equipment,
+timing attestation and publication of a measured passport remain pending.

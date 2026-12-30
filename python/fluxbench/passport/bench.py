@@ -98,7 +98,7 @@ def acquire(bench):
     return points
 
 
-def synthetic():
+def synthetic(points=None):
     return dict(format="fluxbench.forward.v1", origin="synthetic", part="1N4148",
                 sample="mock", freeze_sha256=DIGEST,
                 started_utc="2026-12-29T21:37:08Z",  # simulated clock
@@ -107,4 +107,4 @@ def synthetic():
                 instruments={name: dict(id="mock-" + name, calibration="synthetic")
                              for name in ("supply", "ammeter", "voltmeter")},
                 bounds=dict(accuracy_A=2e-6, accuracy_V=.001, setup_A=1e-7, setup_V=.0005),
-                points=acquire(MockBench()))
+                points=acquire(MockBench()) if points is None else points)

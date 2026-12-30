@@ -6,7 +6,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
-from fluxbench import passport
+from fluxbench.passport import legacy as passport
 
 
 class Passport(unittest.TestCase):
