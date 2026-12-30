@@ -126,10 +126,10 @@
     "review": "docs/reviews/D1-1.json"
   },
   "D2": {
-    "status": "building",
+    "status": "review",
     "branch": "graph/D2",
-    "commit": null,
-    "review_rounds": 0,
+    "commit": "eed217c66703aad8f2780c26015f4a22e571c60d",
+    "review_rounds": 1,
     "commands": [],
     "open_problems": [],
     "needs": [
