@@ -78,6 +78,24 @@ class Checks(unittest.TestCase):
         self.assertIn(dict(code="missing_ground", ref="U1.GND"),result["faults"])
         self.assertIsNone(result["table"]["R1"]["voltage_v"]["actual"])
 
+    def test_diode_and_capacitor(self):
+        diode = dict(part("D1", "a", "0", 1e-14), emission=1, rs=1,
+                     cjo=0, m=.5, tt=0, bv=50, ibv=.001)
+        model = dict(mode="op", probe="a", parts=[part("I1", "0", "a", .001),
+                     diode, part("C1", "0", "a", 1e-6)])
+        result = check_circuit(model, {"D1":{"current_a":.0005}, "C1":{"voltage_v":.5}})
+        self.assertAlmostEqual(result["table"]["D1"]["current_a"]["percent"], 200)
+        self.assertEqual(result["table"]["C1"]["current_a"]["actual"], 0)
+        self.assertEqual(result["faults"], [dict(code="overcurrent",ref="D1"),
+                                            dict(code="overvoltage",ref="C1")])
+
+    def test_unreferenced_supply(self):
+        model = dict(mode="op", probe="a", parts=[part("V1", "a", "b", 5),
+                     part("R1", "a", "b", 10), part("R2", "c", "0", 10)])
+        report = check_circuit(model, {})
+        self.assertFalse(report["solved"])
+        self.assertEqual(report["faults"], [dict(code="missing_ground",ref="V1")])
+
     def test_low_and_invalid(self):
         model = dict(mode="op",probe="v",parts=[part("V1","v","0",.9)])
         result = check_circuit(model, {}, inputs={"IN":dict(net="v",level="low",vil_v=.8)})
