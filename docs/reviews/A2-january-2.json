@@ -1,0 +1,48 @@
+{
+  "node": "A2",
+  "commit": "f6189d48298513d3553e525b794d796f7a1cfe0a",
+  "base": "96bfed6",
+  "reviewer": "review_january_final",
+  "verdict": "rejected",
+  "scope": "January offline passport only. Hardware and independent timestamp pending.",
+  "cases": [
+    {
+      "inputs": "27.5 °C at nominal corrected currents, exact decimal midpoint of 27 and 28 °C frozen voltages plus or minus 40 mV, repeated or symmetric triplets.",
+      "reference": "Both signs must pass the inclusive threshold.",
+      "outcome": "FAIL. At 1 mA, 0.623734085 V compared with 0.5837340849999999 V fails. At 0.15 mA, 0.457140125 V compared with 0.49714012500000004 V fails. Binary interpolation error survives conversion to Decimal. Allow for machine precision before comparing or interpolate in decimal.",
+      "command": "probe"
+    },
+    {
+      "inputs": "27 °C, all 12 points, zero offset, ±40 mV, ±40.001 mV, +100 mV and alternating ±100 mV.",
+      "reference": "Maximum absolute error before fit.",
+      "outcome": "Pass. Zero and both exact boundaries passed. Every larger offset failed, including alternating signs.",
+      "command": "probe"
+    },
+    {
+      "inputs": "12 targets, 90%, 92.8%, 100%, 107.6%, 110% corrected current at seven temperatures from 18 to 28 °C.",
+      "reference": "Independent analytic Shockley voltage plus series drop with EG 1.11, XTI 3, n 1.752, IS 2.52 nA and RS 0.568 ohm.",
+      "outcome": "Pass. 420 comparisons with maximum deviation 2.235 microvolts. Corrected currents agree within 1e-17 A. 17.999 and 28.001 °C rejected.",
+      "command": "probe"
+    },
+    {
+      "inputs": "Freeze bytes and acquisition validation.",
+      "reference": "git show e02031d:python/fluxbench/passport/january.json and a027d33 legacy prediction against SHA-256 manifest.",
+      "outcome": "Pass. Both hashes match, verify reproduces the table, wrong digest and acquisition at freeze rejected."
+    },
+    {
+      "inputs": "One A4 sheet rendered with pdftoppm. 12 V with 1% 10k and 1k resistors.",
+      "reference": "Short current 12/Rmin, resistor power 144/Rmin and maximum diode power 36/Rmin.",
+      "outcome": "Pass. 1.2122 and 12.1213 mA, 14.546 and 145.455 mW, diode maxima under 3.64 and 36.37 mW. Sheet shows all 12 targets, 10k through 1 mA, series A and direct sense V, three paired readings, timing, stop rules and digest."
+    },
+    {
+      "inputs": "Vishay 81857 rev 1.6 p.2 at 25 °C and 10 mA.",
+      "reference": "Fig. 1 and forward voltage limit.",
+      "outcome": "Pass. Typical near 0.72 V and 1 V maximum support the stated 0.28 V gap. The ±0.30 V planning allowance is explicitly an assumption."
+    }
+  ],
+  "commands": {
+    "probe": "cd /workspace/fluxbench && . ../scratch/graph-env && d=$(mktemp -d) && git archive f6189d4 python | tar -x -C \"$d\" && PYTHONPATH=\"$d/python:/workspace/scratch/graph-deps\" python3 - <<'PY'\nfrom fluxbench.passport import manual as m, analyze\nfrom decimal import Decimal as D\nimport math\nrows=m.verify()['points']\ndef exercise(t,f,delta,spread=False):\n run=m.synthetic()\n run['temperature_C']=t\n for i,(p,q) in enumerate(zip(run['points'],rows)):\n  v=D(str(q['grid_V'][int(t)-18][1]))\n  if t==27.5: v=(v+D(str(q['grid_V'][10][1])))/2\n  v+=D(str(delta)) if delta!='alternate' else D('.1')*(-1)**i\n  p['raw_V']=[float(v+x*D('.0001')) for x in ([-1,0,1] if spread else [0]*3)]\n  p['raw_A']=[float(D(str(p['target_A']))*D(str(f))+D(str(z))/D(str(run['input_ohm']))) for z in p['raw_V']]\n  p['supply_V']=p['raw_A'][1]*p['series_ohm']+float(v)+.02\n return analyze(run)\nfor t in [27,18,28,27.5]:\n for delta in [0,.04,-.04,.040001,-.040001,.1,'alternate']:\n  for spread in [False,True]:\n   r=exercise(t,1,delta,spread)\n   if t==27 or (delta in (.04,-.04) and r['verdict']=='failed'):print(t,delta,spread,r['verdict'],r['peak_error_V'])\nerrs=[]\nfor t in [18,19.37,21.5,23.124,25.9,27,28]:\n T=t+273.15\n vt=8.617333262e-5*T\n sat=2.52e-9*(T/300.15)**(3/1.752)*math.exp(1.11*(T/300.15-1)/(1.752*vt))\n for f in [.9,.928,1,1.076,1.1]:\n  for p in exercise(t,f,0)['points']:\n   i=p['target_A']*f\n   assert abs(i-p['diode_A'])<1e-17\n   errs.append(abs(p['predicted_V']-(i*.568+1.752*vt*math.log1p(i/sat))))\nprint(len(errs),max(errs))\nfor changes in [dict(started_utc=m.COMMITTED),dict(freeze_sha256='0'*64),dict(temperature_C=17.999),dict(temperature_C=28.001)]:\n try:analyze(dict(m.synthetic(),**changes))\n except ValueError:continue\n raise AssertionError\nPY",
+    "suite": ". ../scratch/graph-env && python3 -m unittest test_manual_passport test_passport test_diode"
+  },
+  "suite_result": "17 passed on full checkout with identical passport files. Independent probe ran on f6189d4 archive."
+}

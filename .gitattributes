@@ -3,3 +3,5 @@
 # The distribution checks the pinned upstream license and notice bytes.
 /dist/robotics/vendor/THREE-LICENSE.txt text eol=lf
 /dist/THIRD_PARTY_NOTICES.txt text eol=lf
+/docs/lab/run-sheet.pdf binary
+/python/fluxbench/passport/*.json text eol=lf

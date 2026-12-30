@@ -45,7 +45,7 @@ python3 tests/python/accept_kicad.py
   engines. [Headless coverage](operation-gaps.md) remains partial.
 - [A1](reviews/A1-1.json) compares simulated DC and transient results to
   separately generated ngspice inputs. This tests solver integration.
-- [A2](reviews/A2-1.json) tests the offline workflow only. Before acquisition
+- [A2 January review](reviews/A2-january-3.json) tests the offline workflow only. Before acquisition
   verify the [prediction](../python/fluxbench/passport/january.json)
   against commit `e02031da46a24cc91af373ab66deb9f3872ea1e0` and independently
   attest the hash. Follow the [lab protocol](lab/README.md). Never treat
