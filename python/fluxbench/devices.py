@@ -76,6 +76,7 @@ class Impairments:
     agc_target_dbfs: Optional[float] = None
     agc_time_constant_s: float = 0.001
     agc_max_gain_db: float = 40.0
+    tx_memory_s: float = 0.0
 
 
 _OPTIONS = {field.name for field in fields(Impairments)}
@@ -128,6 +129,8 @@ class Device:
         """Clear filter and oscillator state and cumulative counters."""
         self.stats = dict(tx_samples=0, rx_samples=0, tx_clipped=0, rx_clipped=0)
         self._filter_state = {"tx": 0j, "rx": 0j}
+        self._pa_rms = 0.0
+        self._pa_end = None
         self._phase = {"tx": 0.0, "rx": 0.0}
         self._agc_power = None
 
@@ -161,7 +164,7 @@ class Device:
                 raise ValueError("agc_target_dbfs must be within [-200, 0] dBFS")
             elif name == "agc_max_gain_db" and not 0 <= value <= 200:
                 raise ValueError("agc_max_gain_db must be within [0, 200] dB")
-            elif name in ("phase_noise_std_rad", "tx_compression") and value < 0:
+            elif name in ("phase_noise_std_rad", "tx_compression", "tx_memory_s") and value < 0:
                 raise ValueError(f"{name} must be nonnegative")
             elif name in ("clock_ppm", "carrier_ppm") and value <= -1e6:
                 raise ValueError(f"{name} must exceed -1000000")
@@ -173,14 +176,22 @@ class Device:
             self._filter_state = {"tx": 0j, "rx": 0j}
         if options.agc_target_dbfs != self._options.agc_target_dbfs or gain != self.gain:
             self._agc_power = None
+        if (sample_rate != self.sample_rate or options.clock_ppm != self.clock_ppm
+                or options.tx_memory_s != self._options.tx_memory_s
+                or options.tx_compression != self._options.tx_compression):
+            self._pa_rms = 0.0
+            self._pa_end = None
         self._options = options
         self.frequency, self.sample_rate, self.gain = frequency, sample_rate, gain
         return self
 
     def to_dict(self):
         """Return a JSON-compatible configuration without runtime state."""
+        settings = vars(self._options).copy()
+        if not settings["tx_memory_s"]:
+            del settings["tx_memory_s"]  # Keep legacy scenario manifest hashes.
         return dict(model=self.model, frequency=self.frequency, sample_rate=self.sample_rate,
-                    gain=self.gain, **vars(self._options))
+                    gain=self.gain, **settings)
 
     @staticmethod
     def _samples(iq):
@@ -270,6 +281,34 @@ class Device:
         self._agc_power = power
         return result
 
+    def _compress(self, data, time):
+        """One-pole envelope-power detector driving the soft limiter."""
+        import numpy as np
+
+        strength = math.sqrt(self._options.tx_compression)
+        tau = self._options.tx_memory_s
+        if not tau:
+            return data / np.hypot(1, strength * np.abs(data))
+        if not len(data):
+            return data
+        rate = self.sample_rate * (1 + self.clock_ppm * 1e-6)
+        period = 1 / rate
+        decay = math.exp(-.5 * period / tau)
+        feed = math.sqrt(-math.expm1(-period / tau))
+        rms = self._pa_rms
+        if self._pa_end is not None:
+            gap = time - self._pa_end
+            if gap > 4 * math.ulp(time):
+                rms *= math.exp(-.5 * gap / tau)
+        output = np.empty_like(data)
+        for i, sample in enumerate(data):
+            # Track sqrt(power) to avoid squaring large input magnitudes.
+            rms = math.hypot(decay * rms, feed * abs(sample))
+            output[i] = sample / math.hypot(1, strength * rms)
+        self._pa_rms = rms
+        self._pa_end = time + len(data) / rate
+        return output
+
     def transmit(self, iq, *, time, rng):
         """Convert full-scale IQ into complex square-root milliwatts."""
         import numpy as np
@@ -281,7 +320,7 @@ class Device:
         data = self._quantize(self._samples(iq), options.dac_bits, "tx")
         data = self._lowpass(data, "tx")
         if options.tx_compression:
-            data = data / np.hypot(1, math.sqrt(options.tx_compression) * np.abs(data))
+            data = self._compress(data, time)
         steps = None
         if options.phase_noise_std_rad:
             steps = rng.normal(0, options.phase_noise_std_rad, len(data))

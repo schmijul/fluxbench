@@ -239,15 +239,29 @@ class VirtualRadio:
                 weights = _fractional_weights(np, positions-base, radius)
             else:
                 weights = _band_kernel((positions-base)[:, None] - taps, band)
-            indices = base[:, None] + taps
-            samples = np.zeros(indices.shape, dtype=complex)
-            for start, data in self._bursts:
-                if start > indices[-1, -1]:
-                    break
-                if start + len(data) <= indices[0, 0]:
-                    continue
-                valid = (indices >= start) & (indices < start + len(data))
-                samples[valid] = data[indices[valid] - start]
+            # Most clock-drift windows advance by exactly one TX sample.
+            # Build the zero-extended span once and view overlapping windows
+            # directly, retaining the original weights and summation order.
+            left, right = int(base[0])-radius, int(base[-1])+radius+1
+            if np.all(np.diff(base) == 1):
+                span = np.zeros(right-left, dtype=complex)
+                for start, data in self._bursts:
+                    if start >= right:
+                        break
+                    lo, hi = max(start, left), min(start+len(data), right)
+                    if lo < hi:
+                        span[lo-left:hi-left] = data[lo-start:hi-start]
+                samples = np.lib.stride_tricks.sliding_window_view(span, len(taps))
+            else:
+                indices = base[:, None] + taps
+                samples = np.zeros(indices.shape, dtype=complex)
+                for start, data in self._bursts:
+                    if start >= right:
+                        break
+                    if start + len(data) <= left:
+                        continue
+                    valid = (indices >= start) & (indices < start + len(data))
+                    samples[valid] = data[indices[valid] - start]
             result[begin:stop] = np.einsum("ij,ij->i", samples, weights)
             if offset:
                 result[begin:stop] *= np.exp(2j*np.pi*(offset/receiver.rate)*clocks)
