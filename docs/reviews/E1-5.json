@@ -1,0 +1,40 @@
+{
+  "node": "E1",
+  "commit": "d4e114dd2fbb6e0472af70a63b362341259e4a85",
+  "reviewer": "review_dynamic",
+  "verdict": "accepted",
+  "scope": "Simulated E1 v4 DC loop and moving-wheel acceptance. Baseline 96bfed6. Excludes the ambiguous 0.50 V dropout.",
+  "cases": [
+    {
+      "inputs": "One 200 µs tick with 75% duty, stationary left wheel, right speed 1.3 m/s, 62.5 mA idle.",
+      "reference": "Right current is negative and contributes no pack draw. V = (4.2 − .34 × .0625)/(1 + .34 × .75²/2) = 3.814033086138 V. I_left = .375V and I_right = .375V − 1.95.",
+      "outcome": "Same tick gave 3.814033086109 V, 1.430262407 A left, −0.519737593 A right and 1.135196805 A bridge."
+    },
+    {
+      "inputs": "Same fixture, 12.5 A idle.",
+      "reference": "The idle drop of 4.25 V exceeds the 4.2 V source. No nonnegative solution.",
+      "outcome": "Battery, bridge and both motors each returned null, not checked and an explicit convergence failure."
+    },
+    {
+      "inputs": "Run examples/rc-radio.json with both baseline and reviewed Python sources.",
+      "reference": "Shared v2 should have identical sorted report JSON.",
+      "outcome": "Six numeric results each. Both SHA-256 digests were 8f440771133c6e056e84232a97c8680516b5e7594dacb197906c7748b9d3e847."
+    },
+    {
+      "inputs": "0.38 V dropout at 200, 100, 50 and 20 µs in order. 350 to 500 ms jam for first two. Equilibrium start and 10 to 100 ms jam for last two. At most 5000 steps.",
+      "reference": "Independent 1 µs forward Euler integration from rest through the ramp or from equilibrium. Post-jam use V=(4.183+.51u)/1.34 and .125 du/dt = 1.5(V−3u)−.8u. Compare every bus tick using stalled left input after first speed below .01 m/s. Require <10 mV error, minimum 3.488 V and stall by 1 ms.",
+      "outcome": "Stall after .20, .20, .10, .08 ms. Compared 749, 1498, 1798, 4496 ticks with peak errors 1.5123, .7917, 1.9986, 2.2693 mV. Minima were 3.498895, 3.498897, 3.500430, 3.500432 V. No resets."
+    },
+    {
+      "inputs": "Same four steps and jam schedules, varying dropout.",
+      "reference": "No reset at .42 and .45 V. First reset at 15–32 ms for .52 V, 2–10 ms for .54 V and by 2 ms for .60 and .65 V.",
+      "outcome": "No resets at .42 or .45 V. At .52 V delays were 24, 23.6, 23.7, 23.56 ms. At .54 V delays were 6.8, 6.2, 6.2, 6.06 ms. At both .60 and .65 V delays were .8, .4, .2, .1 ms."
+    }
+  ],
+  "commands": {
+    "dynamic": ". ../scratch/graph-env\npython3 -u - <<'PY'\nfrom test_bus_loop import short_trace,bench,traces\nfor s in (200,100,50,20):\n j=350 if s>=100 else 10\n for d in (.38,.52,.54,.42,.45,.60,.65):\n  r=traces(bench(d,s)) if s>=100 else short_trace(d,s)\n  print(s,d,next(((t-j*10**6)/1e6 for t,v in r['supervisor'].items() if v),None))\n  if d!=.38:continue\n  # independently forward integrate both ramp and post-jam motor ODEs\n  u=0 if s>=100 else 4.183/(3+2*.8/3+.34*2*.8/3)\n  for n in range(295000 if s>=100 else 0):\n   duty=min(1,n/150000)\n   v=(4.183+1.02*duty*u)/(1+.34*duty*duty)\n   u+=8e-6*(1.5*(duty*v-3*u)-.8*u)\n  stall=next(t for t,x in r['left_wheel'].items() if t>j*10**6 and abs(x)<.01)\n  errs=[];res=[]\n  for t,v in r['battery'].items():\n   if t<=j*10**6: continue\n   for k in range(s):\n    ref=(4.183+.51*u)/1.34\n    u+=8e-6*(1.5*(ref-3*u)-.8*u)\n   if t>stall:errs.append(abs(ref-v))\n   a,b,z=[r[l][t] for l in ['left_motor','right_motor','bridge']]\n   res.extend([abs(z-.05-a-b),abs(4.2-v-.34*z)])\n  print('stall ms,min V, n,max err V, max residual', (stall-j*10**6)/1e6,min(r['battery'].values()),len(errs),max(errs),max(res))\nPY",
+    "dc_and_v2": ". ../scratch/graph-env\npython3 - <<'PY'\nfrom test_fluxbot import scenario,shared\nfor idle in (.0625,12.5):\n a=scenario(block=False)\n a['duration_ns']=200000\n b=a['domains']={k:a['domains'][k] for k in ('left_motor','right_motor','battery','bridge')}\n a['connections']=[c for c in a['connections'] if all(c[e].split('.')[0] in b for e in ('from','to'))]\n for k in b:\n  p=b[k]['parameters']\n  if k!='battery':p['duty']['value']=.75\n b['right_motor']['parameters']['speed']['value']=1.3\n b['bridge']['parameters']['idle']['value']=idle\n print([(r['domain'],r['value'],r['status'],r.get('reason')) for r in shared.run(shared.seal(a))['results']])\nprint((4.2-.34*.0625)/(1+.34*.75**2/2))\nPY\nbase=$(mktemp -d)\ngit archive 96bfed6 python examples/rc-radio.json | tar -x -C \"$base\"\nfor root in \"$base\" \"$PWD\"; do\n (cd \"$root\" && PYTHONPATH=\"$root/python:$PYTHONPATH\" python3 - <<'PY'\nfrom fluxbench import shared\nimport hashlib,json\nr=shared.run(shared.load('examples/rc-radio.json'))\nprint(len(r['results']),sum(x['value'] is None for x in r['results']),hashlib.sha256(json.dumps(r,sort_keys=True).encode()).hexdigest())\nPY\n )\ndone",
+    "suite": ". ../scratch/graph-env\npython3 -m unittest -v test_bus_loop test_fluxbot"
+  },
+  "suite": "14 tests passed, including archived v3 and event refinement."
+}
