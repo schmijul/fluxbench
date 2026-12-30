@@ -1,4 +1,5 @@
 """January protocol, independent SPICE and injected synthetic errors."""
+import hashlib
 import unittest
 import sys
 from pathlib import Path
@@ -47,6 +48,29 @@ class Manual(unittest.TestCase):
             self.assertEqual(result["verdict"],expected)
             self.assertIn(expected,output.getvalue())
 
+    def test_january_freeze(self):
+        self.assertEqual(hashlib.sha256(p.FILE.read_bytes()).hexdigest(),
+                         "0236e840bdaf7571bc0f4232c5a4e51c8d0f24e201024dccdbb4903ec23d1a16")
+        frozen = p.verify()
+        self.assertEqual(len(frozen["points"]), 12)
+        self.assertEqual(frozen["max_error_V"], .040)
+
+    def test_supply_limit(self):
+        baseline = p.analyze(p.synthetic())
+        for ma in (5, 6, 10, 20):
+            with self.subTest(ma=ma):
+                run = p.synthetic()
+                for row in run["points"]:
+                    row["limit_A"] = ma / 1000
+                result = p.analyze(run)
+                self.assertEqual(result["points"], baseline["points"])
+                self.assertEqual(result["verdict"], baseline["verdict"])
+        for ma in (4, 21):
+            with self.subTest(ma=ma), self.assertRaisesRegex(ValueError, "CV settings"):
+                run = p.synthetic()
+                run["points"][-1]["limit_A"] = ma / 1000
+                p.analyze(run)
+
     def test_protection(self):
         run = p.synthetic()
         for row in run["points"]:
@@ -54,7 +78,7 @@ class Manual(unittest.TestCase):
             self.assertEqual(row["series_ohm"], r)
             self.assertLessEqual(row["supply_V"],12)
             self.assertLess(12**2/(.99*r), .25)
-        for field,value in [("supply_V",12.1),("series_ohm",330),("limit_A",.006)]:
+        for field,value in [("supply_V",12.1),("series_ohm",330)]:
             with self.subTest(field=field), self.assertRaises(ValueError):
                 bad = p.synthetic()
                 bad["points"][0][field] = value

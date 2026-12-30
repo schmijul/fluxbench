@@ -52,11 +52,20 @@ deviation. No lower limit or distribution is given for these currents.
 The previous 50 mV standard uncertainty is withdrawn. A component may
 meet its datasheet while the model fails this test. Trust stays V2.
 
+## Protocol amendment · 30 December 2026
+
+After freeze `e02031d` and before any measurement, the allowed supply
+protection setting changed from exactly 5 mA to **5–20 mA inclusive** for
+supplies with a higher minimum setting. The prediction bytes, SHA-256,
+12 targets, 40 mV decision and all reading stop limits remain unchanged.
+Use the lowest reliable setting in that range and record it on the sheet
+and in each point's `limit_A` in amperes (10 mA = 0.010 A).
+
 ## Wiring and limits
 
 Use an isolated CV supply, floating meters and a thermometer. Confirm the
 specimen, instrument manuals, ranges, fuses and resistor derating first.
-Verify a **12 V maximum including overshoot** and **5 mA protection limit**
+Verify a **12 V maximum including overshoot** and the chosen **5–20 mA limit**
 on a dummy load. Reject an unverified setup. Keep a physical disconnect
 accessible. Use 1% resistors rated at least 0.25 W at ambient. Meter A
 must tolerate at least 13 mA on its fused DC range, meter V at least 12 V
@@ -71,17 +80,22 @@ never force the upper tolerance. Start low, adjust **voltage**, never
 the current limit. Use I target × R + about 0.6 V as a guide. Disable
 and discharge before any resistor or range change. Restart at zero.
 
-Worst DC bounds at 12 V with R at −1%, even without current limiting:
+### Fault bounds at the highest allowed setting
 
-| R | Shorted diode current | Shorted diode resistor power | Maximum diode power, V²/(4R) |
-|---|---:|---:|---:|
-| 10 kΩ | 1.213 mA | 14.55 mW | 3.64 mW |
-| 1 kΩ | 12.122 mA | 145.46 mW | 36.37 mW |
+At 12 V and a 20 mA protection setting, the intact series resistor limits
+the current even with a shorted diode. Use the −1% resistance for worst
+case. The bounds below are rounded up. Lower limits can only reduce them.
 
-A short dissipates zero in the ideal short. With functioning 5 mA
-protection the 1 kΩ resistor sees at most 25.25 mW at +1%, and supply
-power is at most 60 mW. An open diode can put the full 12 V on V.
-No calculation covers a bypassed resistor, mains or supply transients.
+| Nominal R | Minimum R | Short current (12 V / R) | Short resistor power (144 / R) | Maximum diode power (36 / R) |
+|---|---:|---:|---:|---:|
+| 10 kΩ | 9,900 Ω | 1.213 mA | 14.55 mW | 3.64 mW |
+| 1 kΩ | 990 Ω | 12.122 mA | 145.46 mW | 36.37 mW |
+
+An ideal short dissipates zero in the diode. Maximum possible diode
+power occurs at a 6 V drop. An open diode can place 12 V on meter V.
+The supply settings alone allow 12 V × 20 mA = 240 mW, but the specified
+series path draws at most 145.46 mW. These are fault bounds only.
+A bypassed resistor, mains or supply transients invalidate them.
 
 ## Record all attempts
 

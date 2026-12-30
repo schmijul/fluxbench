@@ -67,7 +67,7 @@ def interpolate(row, temp, amps):
 
 def check(point, grid, resistance, temp):
     r = grid["series_ohm"]
-    require(point["series_ohm"] == r and point["limit_A"] == .005
+    require(point["series_ohm"] == r and within(point["limit_A"], .005, .020)
             and within(point["supply_V"], .2, 12), "Check CV settings")
     values = []
     for a,v in zip(point["raw_A"], point["raw_V"]):
