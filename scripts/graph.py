@@ -35,7 +35,7 @@ row = graph[node]
 status = row["status"]
 rounds = row["review_rounds"]
 require(args and all(arg.strip() for arg in args), "missing evidence or argument")
-require(action == "accept" or len(args) == 1, "expected one argument")
+require(action == "accept" or len(args) == 1 or (action == "reopen" and len(args) == 2), "expected one argument")
 if action == "block":
     require(status != "blocked", "already blocked")
     if status == "accepted":
@@ -58,11 +58,11 @@ else:
         row["review"] = str(record)
     if action in ("start", "reopen"):
         if action == "reopen":
-            require(status == "accepted", "only reopen accepted work")
+            require(status == "accepted" or (status == "review" and review["verdict"] == "accepted" and len(args) == 2), "need previous approval and a reason for partial review")
             for child in graph.values():
                 if node in child["needs"] and child["status"] == "accepted":
                     child.update(status="review", open_problems=[f"Recheck after {node} correction"])
-            row.update(open_problems=["Independent acceptance requires correction"])
+            row.update(open_problems=args[1:] or ["Independent acceptance requires correction"])
         else:
             require(status == "waiting" or
                     (status == "review" and review["verdict"] == "rejected"),
@@ -74,7 +74,7 @@ else:
                             == "accepted" for i in (rounds-1, rounds-2)), "three rejections")
         require(dependencies_met(row), "dependencies pending")
         require(sum(r["status"] == "building" for r in graph.values()) < 3, "three builders busy")
-        if status == "review":
+        if status == "review" and action != "reopen":
             row["open_problems"] = [f"Resolve findings in {record}"]
         row.update(status="building", builder=args[0])
     else:

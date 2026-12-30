@@ -126,3 +126,13 @@ class GraphGuard(unittest.TestCase):
         self.record.with_name("G0-4.json").write_text(json.dumps(dict(
             node="G0",commit=self.sha,reviewer="fresh",verdict="rejected")))
         self.guard("start","G0","new")
+
+    def test_partial_review_can_return_to_progress(self):
+        self.guard("start","G0","worker")
+        self.guard("review","G0",self.sha)
+        self.record.write_text(json.dumps(dict(node="G0",commit=self.sha,reviewer="other",
+            verdict="accepted", cases=["a","b","c"])))
+        self.guard("reopen","G0","worker","Unresolved condition in the full run")
+        row=json.loads(self.state.read_text())["G0"]
+        self.assertEqual(row["status"],"building")
+        self.assertEqual(row["open_problems"],["Unresolved condition in the full run"])

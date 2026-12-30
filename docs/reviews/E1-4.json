@@ -1,0 +1,44 @@
+{
+  "node": "E1",
+  "commit": "858dbbb1d159c188860bb82f4b7201cffcff4e0c",
+  "reviewer": "review_bus",
+  "verdict": "accepted",
+  "scope": "Simulated unchanged-speed electrical jam and E1 example. The dropout matrix applies to a held speed. The 500 ms moving-wheel case does not satisfy an unconditional no-reset rule.",
+  "cases": [
+    {
+      "inputs": "Six isolated electrical and supervisor domains, full duty, left stationary, right at pre-jam equilibrium. Eight ticks each at 200, 100, 50 and 20 us for all six dropout values.",
+      "reference": "Force balance gives u = 3*4.183/(10.6+0.34*1.6) m/s. Solving V = 4.183 - 0.34*(V/2 + (V-3u)/2) gives 3.55022326451 V, so dropout above 0.550223 V trips the 3 V threshold.",
+      "outcome": "All 24 first ticks gave 3.55022326458 V with simultaneous currents 1.775111632 and 0.085996413 A and draw 1.911108046 A. No resets for 0.42, 0.45, 0.50 or 0.54 V. Reset for 0.60 and 0.65 V."
+    },
+    {
+      "inputs": "Same fixture at 50 us, 0.54 V dropout, stalled winding limited to 0.7 A.",
+      "reference": "Replace V/2 with 0.7 A in the load equation. V = (4.183 - 0.34*0.7 + 0.51*u)/1.17 = 3.862649 V.",
+      "outcome": "First tick 3.862648867 V and 0.7 A left, 0.242209215 A right, 0.992209215 A bridge."
+    },
+    {
+      "inputs": "Same fixture at 100 us with 13 A idle.",
+      "reference": "Idle alone exceeds short-circuit current 4.2/0.34 A. No nonnegative root exists.",
+      "outcome": "All four bus domains returned null, not checked, and an explicit convergence failure."
+    },
+    {
+      "inputs": "500 ms moving-wheel example, left brake at 350 ms, 0.65 V dropout. Refine all steps including RF sampling.",
+      "reference": "Initial sag should approach 3.550223 V before shutdown. All event times should agree within 1% at 200 and 100 us.",
+      "outcome": "At 200/100/50/20 us minima were 3.549077/3.549451/3.549646/3.550223 V. Reset at 350.8/350.4/350.2/350.1 ms, chassis stop at 445.4/445.3/445.15/445.1 ms. Largest 200 to 100 us shift among 11 events was 0.23%. At 20 us the 1 A crossing preceded the 3.6 V crossing by 20 us. These thresholds need not coincide during a gradual jam."
+    },
+    {
+      "inputs": "500 ms moving-wheel example, 200 us, six dropout values.",
+      "reference": "Free wheel slows under reduced torque and draws more current. At steady speed 3I = 0.8u and 2I = V - 3u imply I = 0.8V/10.6. Neglecting brake slip, V approaches 4.183/(1+0.34*(0.5+0.8/10.6)) = 3.498485 V. Thus 0.50 and 0.54 V dropout can trip after the initial sag.",
+      "outcome": "0.42 and 0.45 V stayed on, minimum 3.498895 V. 0.50 and 0.54 V tripped at 447.6 and 356.8 ms respectively. 0.60 and 0.65 V both tripped at 350.8 ms. The two later resets agree with dynamics and contradict a blanket no-reset interpretation."
+    },
+    {
+      "inputs": "Shared v2 examples/rc-radio.json.",
+      "reference": "Compare full sorted JSON report against 96bfed6.",
+      "outcome": "Both runs gave six numeric observations and SHA-256 8f440771133c6e056e84232a97c8680516b5e7594dacb197906c7748b9d3e847."
+    }
+  ],
+  "commands": {
+    "fixed": ". /workspace/scratch/graph-env\npython3 - <<'PY'\nfrom test_fluxbot import scenario,shared\ndef fixed(us,d,amps=.05,limit=2.5):\n a=scenario(dropout=d,block=False)\n a[\"duration_ns\"]=8*us*1000\n g=a[\"domains\"]={k:v for k,v in a[\"domains\"].items() if k in \"battery bridge left_motor right_motor supervisor regulator\".split()}\n a[\"connections\"]=[e for e in a[\"connections\"] if all(e[s].split(\".\")[0] in g for s in (\"from\",\"to\"))]\n for m in g.values():\n  m[\"step_ns\"]=us*1000\n  if \"duty\" in m[\"parameters\"]:m[\"parameters\"][\"duty\"][\"value\"]=1\n g[\"right_motor\"][\"parameters\"][\"speed\"][\"value\"]=3*4.183/(10.6+.34*1.6)\n g[\"bridge\"][\"parameters\"][\"idle\"][\"value\"]=amps\n g[\"left_motor\"][\"parameters\"][\"limit\"][\"value\"]=limit\n return shared.run(shared.seal(a))[\"results\"]\nfor us in (200,100,50,20):\n for d in (.42,.45,.50,.54,.60,.65):\n  r=fixed(us,d)\n  print(us,d,[o[\"value\"] for o in r if o[\"time_ns\"]==us*1000],any(o[\"value\"] for o in r if o[\"domain\"]==\"supervisor\"))\nprint([(o[\"domain\"],o[\"value\"]) for o in fixed(50,.54,limit=.7) if o[\"time_ns\"]==50000])\nprint([(o[\"domain\"],o[\"value\"],o[\"status\"],o[\"reason\"]) for o in fixed(100,.65,amps=13) if o[\"domain\"] not in (\"regulator\",\"supervisor\")])\nPY",
+    "dyn": ". /workspace/scratch/graph-env\npython3 - <<'PY'\nfrom test_fluxbot import scenario,traces,events\nfor us,d in [(200,d) for d in (.42,.45,.50,.54,.60,.65)]+[(s,.65) for s in (100,50,20)]:\n doc=scenario(dropout=d)\n for m in doc[\"domains\"].values():m[\"step_ns\"]=1000*us\n doc[\"domains\"][\"radio\"][\"parameters\"][\"rate\"][\"value\"]*=200//us\n from fluxbench import shared\n r=traces(shared.seal(doc))\n print(us,d,min(r[\"battery\"].values()),next((t/1e6 for t,v in r[\"supervisor\"].items() if v),None),r[\"right_wheel\"][500000000],events(r) if d==.65 else \"\")\nPY",
+    "v2": ". /workspace/scratch/graph-env\nbase=$(mktemp -d)\ngit archive 96bfed6 python examples/rc-radio.json | tar -x -C \"$base\"\nfor root in \"$base\" \"$PWD\"; do\n (cd \"$root\" && PYTHONPATH=\"$root/python:$PYTHONPATH\" python3 - <<'PY'\nfrom fluxbench import shared\nimport hashlib,json\nr=shared.run(shared.load('examples/rc-radio.json'))\nprint(len(r['results']),sum(x['value'] is None for x in r['results']),hashlib.sha256(json.dumps(r,sort_keys=True).encode()).hexdigest())\nPY\n )\ndone"
+  }
+}
