@@ -1,0 +1,55 @@
+{
+  "node": "A1",
+  "commit": "5870408d3ba4f86ce1181b0d904c7e00ab307ba1",
+  "reviewer": "review_a1_1",
+  "verdict": "accepted",
+  "scope": "Simulated 1N4148 fixture at -35, 19 and 105 degrees C in that order. Direct transient references use UIC without restarts. No physical measurements.",
+  "cases": [
+    {
+      "inputs": "Two series diodes, 3.3 V through 220 ohms to a 0.3 V cathode",
+      "reference": "Direct ngspice V(x), V = 1.856781969075315, 1.6846663059511413, 1.4055164037251153",
+      "outcome": "Pass. Electronics and Studio DC maximum absolute deviation 3.9968e-15 V.",
+      "command": "a1rev"
+    },
+    {
+      "inputs": "Breakdown, -115 V through 820 ohms to a -2 V cathode",
+      "reference": "Direct ngspice V(x), V = -102.1904939092046, -102.233689105466, -102.5886590902267",
+      "outcome": "Pass. Electronics and Studio DC maximum absolute deviation 9.9476e-14 V.",
+      "command": "a1rev"
+    },
+    {
+      "inputs": "Reverse leakage, -2 V through 47 kohms to a 1 V cathode",
+      "reference": "Direct ngspice V(x), V = -1.999999723508593, -1.999942035736756, -1.972484973367904",
+      "outcome": "Pass. Electronics and Studio DC maximum absolute deviation 4.44089e-16 V.",
+      "command": "a1rev"
+    },
+    {
+      "inputs": "Transient to 3 ns, 2.8 V through 330 ohms to a 0.4 V cathode",
+      "reference": "Direct ngspice V(x), V = 1.141385, 1.045239, 0.8890887",
+      "outcome": "Pass. Electronics transient restarted at 1 ns maximum absolute deviation 4.16699e-07 V.",
+      "command": "a1rev"
+    },
+    {
+      "inputs": "Two series diodes at 5 ns, 4.5 V through 680 ohms to ground",
+      "reference": "Direct ngspice V(x), V = 1.498237, 1.309154, 1.001699",
+      "outcome": "Pass. Electronics transient restarted at 1 ns maximum absolute deviation 4.51868e-07 V.",
+      "command": "a1rev"
+    },
+    {
+      "inputs": "Reverse transient at 2 ns, -8 V through 220 ohms to ground",
+      "reference": "Direct ngspice V(x), V = -7.990841, -7.989949, -7.988486",
+      "outcome": "Pass. Electronics transient restarted at 1 ns maximum absolute deviation 3.25776e-07 V.",
+      "command": "a1rev"
+    },
+    {
+      "inputs": "Studio sine, 3.3 V peak, 10 MHz, 470 ohms, 1 us, grounded cathode",
+      "reference": "Direct ngspice tran with 10 ps maximum timestep at each of 512 reported times per temperature.",
+      "outcome": "Pass. Maximum ratios of absolute error to max(1 mV, 0.001 |reference|) were 0.409894, 0.400893 and 0.431581. All 1536 samples checked.",
+      "command": "a1sine"
+    }
+  ],
+  "commands": {
+    "a1rev": "cd /workspace/A1 && . /workspace/scratch/graph-env && python3 - <<'PY'\nimport subprocess,re\nfrom fluxbench import run_circuit\nfrom test_diode import engine\ncard='.model 1N4148 D(IS=2.52n N=1.752 RS=0.568 CJO=3p M=.4 TT=4n BV=100 IBV=100u)'\ndef test(t,v,r,k,pair,ns):\n    net=f'V1 in 0 {v}\\nV2 k 0 {k}\\nR1 in x {r}\\nD1 x '+('m 1N4148\\nD2 m ' if pair else '')+'k 1N4148\\n'+card\n    op='op\\nlet ref=v(x)\\nprint ref' if not ns else f'tran 0.1p {ns+1}n 0 0.1p uic\\nmeas tran ref find v(x) at={ns}n'\n    s=subprocess.run(['ngspice','-n','-b'],input=f'Reference\\n{net}\\n.temp {t}\\n.options reltol=1e-9 abstol=1e-14 vntol=1e-11\\n.control\\nset numdgt=16\\n{op}\\nquit\\n.endc\\n.end\\n',text=True,capture_output=True,check=True)\n    ref=float(re.search('^ref += *([^ ]+)',s.stdout,re.M)[1].split()[0])\n    parts=[]\n    for line in net.splitlines()[:-1]:\n        id,a,b,value=line.split()\n        P=dict(id=id,a=a,b=b)\n        if id.startswith('D'): P.update(value=2.52e-9,emission=1.752,rs=.568,cjo=3e-12,m=.4,tt=4e-9,bv=100,ibv=1e-4)\n        else: P.update(value=float(value))\n        parts.append(P)\n    e=engine(dict(parts=parts,probe='x',temperature_c=t,mode='transient' if ns else 'op'))\n    if ns: e.step(1)\n    result=e.step(ns or 1)\n    studio=run_circuit(dict(mode='op',temperature_c=t,netlist=net),ngspice=True)['voltages']['x'] if not ns else None\n    print(t,v,r,k,pair,ns,ref,result,studio,abs(result-ref))\nfor t in [-35,19,105]:\n    for c in [(3.3,220,0.3,True,0),(-115,820,-2,False,0),(-2,47000,1,False,0),(2.8,330,.4,False,3),(4.5,680,0,True,5),(-8,220,0,False,2)]:\n        test(t,*c)\nPY",
+    "a1sine": "cd /workspace/A1 && . /workspace/scratch/graph-env && python3 - <<'PY'\nimport subprocess,re\nfrom fluxbench import run_circuit\ncard='.model 1N4148 D(IS=2.52n N=1.752 RS=0.568 CJO=3p M=.4 TT=4n BV=100 IBV=100u)'\nnet='V1 in 0 3.3\\nR1 in x 470\\nD1 x 0 1N4148\\n'+card\nfor t in [-35,19,105]:\n    pts=run_circuit(dict(mode='transient',netlist=net,temperature_c=t,probe='x',source='V1',frequency=10e6,waveform='sine',duration=1e-6),ngspice=True)['points']\n    tests='\\n'.join(f'meas tran ref{i} find v(x) at={s}' for i,(s,v) in enumerate(pts))\n    src=net.replace('3.3','SIN(0 3.3 10meg)')\n    s=subprocess.run(['ngspice','-n','-b'],input=f'Reference\\n{src}\\n.temp {t}\\n.options reltol=1e-9 abstol=1e-14 vntol=1e-11\\n.control\\ntran 10p 1001n 0 10p uic\\n{tests}\\nquit\\n.endc\\n.end\\n',text=True,capture_output=True,check=True)\n    ref=[(int(i),float(v)) for i,v in re.findall(r'^ref(\\d+) += +(\\S+)',s.stdout,re.M)]\n    print(t,len(pts),len(ref),max((abs(pts[i][1]-v)/max(.001,abs(v)*.001),pts[i],v) for i,v in ref))\nPY"
+  }
+}

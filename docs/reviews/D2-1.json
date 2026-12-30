@@ -1,0 +1,20 @@
+{
+  "node": "D2",
+  "commit": "eed217c66703aad8f2780c26015f4a22e571c60d",
+  "reviewer": "review_d2_1",
+  "verdict": "accepted",
+  "cases": [
+    {"inputs":"41. Capacitor between +5 V and -5 or -6 V, 10 V rating.","reference":"Absolute terminal difference gives 10 or 11 V.","outcome":"Pass. 100% and 110%, overvoltage only at 11 V."},
+    {"inputs":"42. 5 V supply with 500 ohms in parallel with 1000 or 500 ohms.","reference":"KCL gives 15 or 20 mA against a 16 mA rating.","outcome":"Pass. Only 20 mA triggered V1 overcurrent."},
+    {"inputs":"43. 6 or 8 V feeding 5 V through 10 ohms.","reference":"The 5 V source absorbs 5 times 0.1 or 0.3 A.","outcome":"Pass. 50% and 150% of 1 W, overpower only on V2 in second circuit."},
+    {"inputs":"44. 2 mA through 400 or 410 ohms, low maximum 0.8 V.","reference":"Ohm's law gives 0.8 and 0.82 V.","outcome":"Pass. Only 0.82 V triggered wrong_level."},
+    {"inputs":"45. AC coupled clock with and without a 10 kOhm bleed.","reference":"Capacitor blocks DC. Without the bleed CLK is floating.","outcome":"Pass. Only disconnected case triggered open_input."},
+    {"inputs":"46. IC.GND on reference or +3.3 V.","reference":"Ground pin requires a direct reference connection.","outcome":"Pass. Only miswired pin triggered missing_ground."},
+    {"inputs":"47. 720 or 360 ohms across -12 V.","reference":"144/R gives 0.2 or 0.4 W.","outcome":"Pass. 80% and 160% of 0.25 W with overpower only in second circuit."},
+    {"inputs":"48. 4 or 6 mA injected into a single diode with 5 mA limit.","reference":"KCL sets branch current independent of diode parameters.","outcome":"Pass. 80% and 120%, overcurrent only at 6 mA."},
+    {"inputs":"49. 3.3 V through 1 kOhm feeding 1 or 2 mA load.","reference":"CS is 2.3 or 1.3 V, high requires 2 V.","outcome":"Pass. Only second case triggered wrong_level."},
+    {"inputs":"50. Two supplies coupled by capacitor with shared or isolated returns.","reference":"Without common return V2 has no DC reference.","outcome":"Pass. Only isolated V2 triggered missing_ground."}
+  ],
+  "commands": ["cd /workspace/D2 && . /workspace/scratch/graph-env && python3 -B -m unittest -v test_circuit_checks test_circuit_review"],
+  "scope": "50/50 planted faults detected with exact code and reference. No false alarms on 50 paired controls. Includes reviewer file tests/python/test_circuit_review.py alongside the reviewed commit. Simulated nominal DC only. Floating nodes suppress numerical stress checks as documented."
+}

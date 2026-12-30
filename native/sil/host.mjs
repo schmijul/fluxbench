@@ -1,79 +1,48 @@
 import { spawn } from "node:child_process";
-import { mkdir } from "node:fs/promises";
+import { mkdtemp, copyFile, rm } from "node:fs/promises";
 import path from "node:path";
+import { tmpdir } from "node:os";
+import { sandboxAvailable, sandboxInvocation } from "../sandbox.mjs";
 import { fileURLToPath } from "node:url";
 import { runProcess } from "./process.mjs";
 
 const SIL_DIR = path.dirname(fileURLToPath(import.meta.url));
 
-async function toolVersion(command, cwd, signal) {
-  let result;
-  try {
-    result = await runProcess(command, ["--version"], { cwd, signal, timeoutMs: 10_000 });
-  } catch (error) {
-    if (error?.code === "ENOENT") {
-      throw Object.assign(new Error(`Required SIL host tool ${command} was not found on PATH.`), { code: "MISSING_HOST_TOOL" });
-    }
-    throw error;
-  }
-  if (result.code !== 0) throw new Error(`Could not inspect host tool ${command}: ${result.stderr.trim() || `exit ${result.code}`}`);
+async function toolVersion(command, root, signal) {
+  const invocation=sandboxInvocation(command, ["--version"], root);
+  const result=await runProcess(invocation.command, invocation.args, {cwd:root,env:invocation.env,signal,timeoutMs:10000});
+  if (result.code !== 0) throw Object.assign(new Error("Required SIL host tool unavailable in sandbox."), {code:"MISSING_HOST_TOOL"});
   return (result.stdout.trim() || result.stderr.trim()).split(/\r?\n/, 1)[0];
 }
 
-async function commandForHost(host, outDir, options) {
+async function commandForHost(host, root, options) {
+  const settings={FLUXBENCH_DEADLINE_US:String(host.deadlineUs), FLUXBENCH_POLL_US:String(host.pollUs)};
   if (host.language === "python") {
-    const command = host.python ?? "python3";
-    return {
-      command,
-      args: [host.sourcePath],
-      env: {
-        ...process.env,
-        PYTHONDONTWRITEBYTECODE: "1",
-        PYTHONPATH: [path.join(SIL_DIR, "python"), process.env.PYTHONPATH].filter(Boolean).join(path.delimiter),
-        FLUXBENCH_DEADLINE_US: String(host.deadlineUs),
-        FLUXBENCH_POLL_US: String(host.pollUs),
-      },
-      tool: "python",
-      toolVersion: await toolVersion(command, options.cwd, options.signal),
-    };
+    const command=host.python ?? "python3";
+    await copyFile(host.sourcePath,path.join(root,"host.py"));
+    await copyFile(path.join(SIL_DIR,"python","fluxbench_gpio.py"),path.join(root,"fluxbench_gpio.py"));
+    return {...sandboxInvocation(command,["/work/host.py"],root,root,{...settings,PYTHONDONTWRITEBYTECODE:"1",PYTHONPATH:"/work"}),tool:"python",toolVersion:await toolVersion(command,root,options.signal)};
   }
   if (host.language === "cpp") {
-    await mkdir(outDir, { recursive: true });
-    const binary = path.join(outDir, "gpio-reference-host");
-    const compiler = host.compiler ?? "g++";
-    const compilerVersion = await toolVersion(compiler, options.cwd, options.signal);
-    const build = await runProcess(compiler, [
-      "-std=c++17", "-O2", "-Wall", "-Wextra", "-pedantic",
-      "-I", path.join(SIL_DIR, "cpp"),
-      host.sourcePath,
-      path.join(SIL_DIR, "cpp", "fluxbench_gpio.cpp"),
-      "-o", binary,
-    ], { cwd: options.cwd, signal: options.signal, timeoutMs: 60_000 });
-    if (build.code !== 0) {
-      throw Object.assign(new Error(`C++ GPIO host compilation failed: ${build.stderr.trim() || `exit ${build.code}`}`), {
-        code: "HOST_COMPILE_FAILED",
-      });
-    }
-    return {
-      command: binary,
-      args: [],
-      env: {
-        ...process.env,
-        FLUXBENCH_DEADLINE_US: String(host.deadlineUs),
-        FLUXBENCH_POLL_US: String(host.pollUs),
-      },
-      tool: "cpp",
-      toolVersion: compilerVersion,
-    };
+    const compiler=host.compiler ?? "g++";
+    for (const name of ["fluxbench_gpio.cpp","fluxbench_gpio.hpp"]) await copyFile(path.join(SIL_DIR,"cpp",name),path.join(root,name));
+    await copyFile(host.sourcePath,path.join(root,"host.cpp"));
+    const invocation=sandboxInvocation(compiler,["-std=c++17","-O2","-Wall","-Wextra","-pedantic","-I","/work","/work/host.cpp","/work/fluxbench_gpio.cpp","-o","/work/gpio-reference-host"],root);
+    const build=await runProcess(invocation.command, invocation.args,{cwd:root,env:invocation.env,signal:options.signal,timeoutMs:60000});
+    if (build.code !== 0) throw Object.assign(new Error("Sandboxed C++ GPIO host compilation failed."),{code:"HOST_COMPILE_FAILED"});
+    return {...sandboxInvocation(path.join(root,"gpio-reference-host"),[],root,root,settings),tool:"cpp",toolVersion:await toolVersion(compiler,root,options.signal)};
   }
-  throw Object.assign(new Error(`Unsupported host language ${host.language}.`), { code: "UNSUPPORTED_HOST" });
+  throw Object.assign(new Error("Unsupported host language."),{code:"UNSUPPORTED_HOST"});
 }
 
 export async function runReferenceHost(host, service, options) {
-  const invocation = await commandForHost(host, options.outDir, options);
-  return new Promise((resolve, reject) => {
+  if (!sandboxAvailable()) throw Object.assign(new Error("Unsupported: SIL reference host requires a working Linux namespace sandbox."),{code:"UNSUPPORTED_HOST"});
+  const root=await mkdtemp(path.join(tmpdir(),"fluxbench-sil-host-"));
+  try {
+  const invocation=await commandForHost(host,root,options);
+  return await new Promise((resolve, reject) => {
     const child = spawn(invocation.command, invocation.args, {
-      cwd: options.cwd,
+      cwd: root,
       env: invocation.env,
       shell: false,
       stdio: ["pipe", "pipe", "pipe"],
@@ -138,7 +107,8 @@ export async function runReferenceHost(host, service, options) {
     child.on("close", (code, signal) => finish(() => {
       if (stdoutBuffer.trim()) consume(stdoutBuffer);
       if (protocolError) reject(protocolError);
-      else resolve({ code, signal, stderr, tool: invocation.tool, toolVersion: invocation.toolVersion });
+      else resolve({ code, signal, stderr: stderr ? "Host emitted diagnostics (content withheld)." : "", tool: invocation.tool, toolVersion: invocation.toolVersion });
     }));
   });
+  } finally { await rm(root,{recursive:true,force:true}); }
 }

@@ -19,7 +19,7 @@ paths. Project paths in the suite are relative to that workspace. Use
 node cli/fluxbench.mjs verify examples/verification/preflight.fluxbench-suite.json --out "$(mktemp -d)"
 ```
 
-FPGA cases require Verilator, GNU Make and a C++ compiler. The Uno
+FPGA cases require Verilator 5, GNU Make, a C++ compiler and the Linux namespace sandbox (bubblewrap, prlimit and Python 3). The Uno
 software-in-the-loop (SIL) cases require Arduino CLI, the pinned AVR core and
 avr8js. The bundled GPIO hosts also use Python and a C++ compiler. A missing
 required tool is reported as an error. [Install the Uno toolchain](gpio-sil.md)
@@ -38,9 +38,26 @@ case. A case names the project file, the `fpga` or `sil` backend, and its
 expected run status. A passing case can require a named `checkId`. A deliberate
 failure must match the first failing `checkId` and, when specified, its
 `signal`. This detects failures at unexpected checks and treats setup errors as
-errors even for deliberate negative cases. Use `"status": "completed"` to check
-that a custom FPGA block compiles and simulates when the project has no numerical
-reference.
+errors even for deliberate negative cases. A simulation without a numerical
+reference reports `not checked` and cannot pass verification.
+
+## Custom HDL
+
+Review the complete source before approving its UTF-8 SHA-256 with
+`--trust-hdl-sha256 HASH`. The hash applies to a single exact source for
+`run` or `verify`. Set the FPGA part's `reference` to a workspace-relative
+CSV or SC16 file listed in `backends.fpga.inputs`. Supply one signed 16-bit
+I/Q pair per stimulus sample. CSV uses comma-separated pairs without a header,
+and SC16 uses interleaved little-endian pairs. Set `props.referenceLatency`
+in cycles and `props.referenceToleranceLsb` in integer counts. Both default to
+zero. Provide enough tail cycles to observe every output.
+
+The per-project FPGA report v3 identifies numerical mismatches by cycle, field,
+expected value and actual value. A failing HDL assertion now exits 1 with
+the source file and line, even after long traces. It cannot satisfy a deliberate
+numerical mismatch expectation. Compilation errors, including incorrect
+port widths, still exit 2. Run the independent simulated gain example with
+`CI=true node --test tests/foundation/hdl-cli.test.mjs`.
 
 Run trusted suites and projects. The SIL backend compiles firmware and executes
 the selected local host program. Physical hardware acceptance uses the

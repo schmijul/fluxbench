@@ -91,6 +91,10 @@ async function execute(request) {
         }
       });
     }
+    case 'workbench-netlist': {
+      const { workbenchNetlist } = await import('../dist/bench/wired-circuit.mjs');
+      return workbenchNetlist(request.config);
+    }
     case 'circuit': {
       const { analyze, parseDeck } = await import('../dist/studio/circuit-solver.mjs');
       const c = request.config;

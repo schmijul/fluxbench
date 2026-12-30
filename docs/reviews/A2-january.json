@@ -1,0 +1,52 @@
+{
+  "node": "A2",
+  "commit": "0eacdadbe63fb3401c6785578ae4fce98f35e79d",
+  "base": "96bfed6",
+  "reviewer": "review_january",
+  "verdict": "rejected",
+  "scope": "January offline review. Hardware remains blocked pending independent timestamp, verified setup, calibrated instruments and real acquisition.",
+  "cases": [
+    {
+      "inputs": "27 C nominal corrected current, three identical pairs at each frozen voltage plus or minus exactly 40 mV.",
+      "reference": "The README and frozen rule allow equality. Both sweeps should pass.",
+      "outcome": "FAIL. Both fail with peak 0.040000000000000036 V. In analysis.py binary subtraction crosses the threshold. Compare with decimal arithmetic and add boundary regressions.",
+      "command": "independent"
+    },
+    {
+      "inputs": "No offset, constant +100 mV, alternating +/-100 mV and both signs of 40.001 mV.",
+      "reference": "Pre-fit maximum absolute error must reject every injected case and accept baseline.",
+      "outcome": "Pass. Only baseline passed.",
+      "command": "independent"
+    },
+    {
+      "inputs": "12 targets at 90%, 93.4%, 100%, 108.2%, 110% and 14 temperatures including 18, 28 and fractional degrees.",
+      "reference": "Independent current-driven ngspice operating points at 100 microvolt tolerance.",
+      "outcome": "Pass. Maximum of 840 deviations was 2.719 microvolts. Temperatures 17.99 and 28.01 and single corrected pairs at 89.999% and 110.001% rejected.",
+      "command": "independent"
+    },
+    {
+      "inputs": "Frozen January and legacy predictions, stale digest and start equal to freeze.",
+      "reference": "Git bytes from e02031d and a027d33. Require strictly earlier matching prediction.",
+      "outcome": "Pass. Both hashes match and invalid runs rejected. January commit time 2026-12-30T09:08:49Z.",
+      "command": "independent"
+    },
+    {
+      "inputs": "Rendered A4 sheet, CV 12 V with 5 mA protection and two floating meters.",
+      "reference": "Short circuit at -1% using 12/R and 144/R. Maximum diode dissipation 36/R.",
+      "outcome": "Pass. 10k and 1k shorts at 1.2122 and 12.1213 mA, 14.546 and 145.455 mW, diode maxima under 3.64 and 36.37 mW. One page shows 12 targets, correct resistor change after 1 mA, three pairs, series A and direct V wiring, timing, stop rules and hash.",
+      "command": "inspect"
+    },
+    {
+      "inputs": "Vishay 81857 p. 2, Fig. 1 and electrical table.",
+      "reference": "At 25 C, 10 mA read typical near 0.72 V and maximum 1 V.",
+      "outcome": "Pass as explicitly assumed planning spread. The symmetric 0.30 V allowance extrapolates the 0.28 V gap without statistical coverage.",
+      "command": "inspect"
+    }
+  ],
+  "commands": {
+    "independent": "cd /workspace/fluxbench && . ../scratch/graph-env && d=$(mktemp -d) && git archive 0eacdad python | tar -x -C \"$d\" && PYTHONPATH=\"$d/python:/workspace/scratch/graph-deps\" python3 - <<'PY'\nimport hashlib, subprocess, re\nfrom decimal import Decimal\nfrom fluxbench.passport import manual as m, analyze\nfor sha,name,digest in [(m.COMMIT,'january',m.DIGEST),('a027d33','prediction',m.legacy.DIGEST)]:\n raw=subprocess.check_output(['git','show',sha+':python/fluxbench/passport/'+name+'.json'])\n assert hashlib.sha256(raw).hexdigest()==digest\ndef invalid(run):\n try: analyze(run)\n except ValueError: return\n raise AssertionError\nfor change in [dict(started_utc=m.COMMITTED),dict(freeze_sha256=m.legacy.DIGEST),dict(temperature_C=17.99),dict(temperature_C=28.01)]:\n invalid(dict(m.synthetic(),**change))\nrows=m.verify()['points']\ntargets=[i/1e6 for i in (100,150,220,330,470,680,820,1000,1500,2000,3000,4000)]\nassert [q['target_A'] for q in rows]==targets\nfor q in rows:\n r=q['series_ohm']\n assert r==(10000 if q['target_A']<=.001 else 1000)\n assert 12/(r*.99)<.013 and 144/(r*.99)<.25\nfor f in [.89999,1.10001]:\n run=m.synthetic()\n p=run['points'][3]\n p['raw_A'][1]=p['target_A']*f+p['raw_V'][1]/run['input_ohm']\n invalid(run)\nerrs=[]\nfor t in list(range(18,29))+[18.4,22.73,27.5]:\n pairs=[(q,q['target_A']*f) for q in rows for f in (.9,.934,1,1.082,1.1)]\n deck=f'Review\\n.temp {t}\\n.options tnom=27 reltol=1e-8\\n.model dref d(is=2.52n n=1.752 rs=.568 eg=1.11 xti=3 cjo=3p m=.4 tt=4n bv=100 ibv=100u)\\n'\n for i,(_,a) in enumerate(pairs):\n  deck+=f'I{i} 0 x{i} {a}\\nD{i} x{i} 0 dref\\n'\n deck+='.control\\nset numdgt=12\\nop\\n'+''.join(f'print v(x{i})\\n' for i in range(len(pairs)))+'.endc\\n.end\\n'\n out=subprocess.check_output(['ngspice','-b'],input=deck,text=True)\n ref=[float(x) for x in re.findall(r'v\\(x\\d+\\) = (\\S+)',out)]\n assert len(ref)==len(pairs)\n errs.extend(abs(m.interpolate(q,t,a)-v) for (q,a),v in zip(pairs,ref))\nprint(len(errs),max(errs))\nassert max(errs)<.0001\nfor offset in ['0','.1','alternating','.040001','-.040001','.040','-.040']:\n run=m.synthetic()\n for i,(p,q) in enumerate(zip(run['points'],rows)):\n  d=(Decimal('.1')*(-1)**i if offset=='alternating' else Decimal(offset))\n  v=float(Decimal(str(q['grid_V'][9][1]))+d)\n  p['raw_A']=[float(Decimal(str(q['target_A']))+Decimal(str(v))/Decimal(str(run['input_ohm'])))]*3\n  p['raw_V']=[v]*3\n  p['supply_V']=p['raw_A'][0]*q['series_ohm']+v+.05\n result=analyze(run)\n print(offset,result['verdict'],result['peak_error_V'])\nPY",
+    "inspect": "pdfinfo docs/lab/run-sheet.pdf && pdftoppm -scale-to 830 -singlefile -png docs/lab/run-sheet.pdf /tmp/reviewjan && pdftoppm -r 120 -f 2 -l 2 -singlefile -png /tmp/vishay.pdf /tmp/reviewv",
+    "suite": ". ../scratch/graph-env && sha256sum -c docs/lab/prediction.sha256 && python3 -m unittest test_manual_passport test_passport test_diode && python3 -m fluxbench.passport verify"
+  },
+  "suite_result": "16 tests passed and freezes verified. Independent boundary failure reproduced on isolated archive."
+}

@@ -1,10 +1,11 @@
-import { defaults, limits, choices } from './ofdm.mjs';
+import { defaults, limits, choices, samplesPerSymbol } from './ofdm.mjs';
 import { encodeCapture } from './stream-files.mjs';
 import { zeroErrorBound } from './assessment.mjs';
 import { risingEdge } from './signal-instruments.mjs';
 import { fromLab } from './stream-core.mjs';
 import { activeInputs } from './signal-path.mjs';
 import { draw, titles, asCsv } from './signal-plots.mjs';
+import { displaySnr, internalSnr, theorySupported } from './ber-theory.mjs';
 
 const presets = {
   'Clean loopback': { channel: 'ideal' },
@@ -30,7 +31,7 @@ const names = {
   sampleRate: 'Rate · MS/s',
   seed: 'Seed',
   channel: 'Model',
-  snr: 'SNR · dB',
+  snr: 'Es/N0 · dB',
   cfo: 'Carrier offset · Hz',
   correctCfo: 'Correct offset',
   timing: 'Lead-in · samples',
@@ -56,6 +57,7 @@ const labels = {
   awgn: 'AWGN',
   ideal: 'Ideal',
   multipath: 'Multipath',
+  coherent: 'Coherent theory (known channel)',
   rayleigh: 'Rayleigh',
   rician: 'Rician',
   zf: 'ZF',
@@ -115,7 +117,7 @@ const stages = [
     name: 'Channel',
     fields: ['channel', 'snr', 'cfo', 'timing'],
     advanced: ['delay', 'echo', 'doppler', 'kFactor'],
-    info: 'SNR is Es/N₀ per active carrier. The ideal model turns off channel noise. Offsets and front-end settings stay active.',
+    info: 'SNR is Es/N₀ per active carrier, before unit-mean-power fading. Noise does not track the instantaneous fade. The ideal model turns off channel noise. Offsets and front-end settings stay active.',
     flow: 'Propagation → Timing & carrier offset → Noise',
     summary: (c) => display('channel', c.channel),
     icon: 'M2 12c6-18 14 18 20 0M2 12c6 18 14-18 20 0',
@@ -124,7 +126,7 @@ const stages = [
     name: 'Receiver',
     fields: ['correctCfo', 'estimator', 'equalizer', 'decoding'],
     advanced: [],
-    info: 'The frequency estimate is unambiguous within ±1 subcarrier. LMMSE assumes a uniform delay profile over up to 8 taps. One OFDM payload symbol counts as a packet.',
+    info: 'The frequency estimate is unambiguous within ±1 subcarrier. LMMSE assumes a uniform delay profile over up to 8 taps. One OFDM payload symbol counts as a packet. Coherent theory uses the known static flat channel and known timing; it is not a receiver for recordings or impaired channels.',
     flow: 'Timing & CFO → Remove CP → FFT → Channel estimate → Equalize → Slice',
     summary: (c) => (c.equalizer === 'none' ? 'No EQ' : display('equalizer', c.equalizer) + ' EQ'),
     icon: 'M4 20V4m0 16h16M8 16v-4m5 4V6m5 10V9',
@@ -241,7 +243,9 @@ function template() {
             <button type="button" class="sg-pin-remove">Remove reference</button>
           </div>
           <details><summary>SNR sweep</summary>
-            <p>Reuse one seed across noise levels. Values in dB.</p>
+            <p>Reuse one seed across noise levels. Zero errors appear as an independent-bit 95% upper limit, not a measured zero on the logarithmic plot.</p>
+            <label class="field">Energy reference<select class="sg-ber-unit" aria-label="BER sweep energy reference"><option value="esn0">Es/N0 · symbol energy (dB)</option><option value="ebn0">Eb/N0 · modulation-bit energy (dB)</option><option value="snr">Sample SNR (dB)</option></select></label>
+            <p>Eb/N0 is per modulation bit (before accounting for coding rate). AWGN theory is available for uncoded BPSK/QPSK on the undistorted baseband path. Select the coherent theory receiver to compare against it with known channel and timing.</p>
             <div class="sg-range">${['Start', 'End', 'Step'].map((l, i) => `<label class="field">${l}<input type="number" value="${[0, 36, 3][i]}" step="any" required></label>`).join('')}</div>
             <button class="sg-sweep">Sweep SNR</button>
           </details>
@@ -298,7 +302,8 @@ export function mount(root, api) {
     dirty,
     disposed = false,
     runNumber = 0,
-    active = 0;
+    active = 0,
+    berUnit = 'esn0';
   const experiment = api.experiment();
   let selectedFiles, runSnapshot;
   function inputs(path) {
@@ -344,11 +349,12 @@ export function mount(root, api) {
       source: source.value,
       offset: Number(offset.value),
       length: Number(length.value),
+      berUnit,
     });
     const csv = card.querySelector('.sg-csv'),
       zoom = card.querySelector('.sg-zoom');
     csv.onclick = () =>
-      api.download('ofdm-' + selector.value + '.csv', asCsv(selector.value, result, options()), 'text/csv');
+      api.download('ofdm-' + selector.value + (selector.value==='sweep'?'.v2':'') + '.csv', asCsv(selector.value, result, options()), 'text/csv');
     zoom.onclick = () => {
       const pressed = zoom.getAttribute('aria-pressed') !== 'true';
       for (const chart of all('.sg-chart')) {
@@ -392,7 +398,7 @@ export function mount(root, api) {
           ' pilots',
         impulse: 'Channel estimate · dB by tap',
         response: 'Channel estimate · dB by signed bin',
-        sweep: 'Same seed · ' + result.sweep?.length + ' trials',
+        sweep: 'Log BER · same seed · '+result.sweep?.length+' trials · '+(theorySupported(result)?'AWGN theory; hover for observed gap/penalty where available':'AWGN theory unsupported for current conditions')+' · hollow markers: zero errors, independent-bit 95% upper limit',
       }[key];
       caption.textContent = text;
       canvas.title = key === 'grid' ? 'Inspect a subcarrier' : 'Click to set or clear a delta marker';
@@ -448,7 +454,7 @@ export function mount(root, api) {
         [
           display('modulation', c.modulation),
           display('channel', c.channel),
-          m.snr != null ? m.snr + ' dB' : '',
+          m.snr != null ? m.snr + ' dB Es/N0' : '',
         ]
           .filter(Boolean)
           .join(' · ')) +
@@ -460,6 +466,7 @@ export function mount(root, api) {
       ...(m.errors === 0
         ? ['95% upper BER bound under independent errors ' + zeroErrorBound(m.bits).toExponential(2)]
         : []),
+      ...(c.estimator === 'coherent' ? ['Known simulated channel and timing · theory reference only'] : []),
       'timing ' + m.timing + ' samples',
       'sync score ' + num(m.sync),
       'bin spacing ' + num(c.sampleRate / c.fft / 1e3) + ' kHz',
@@ -609,18 +616,18 @@ export function mount(root, api) {
           ' dB · ' +
           num(first.evm) +
           '% EVM · ' +
-          num(first.ber) +
-          ' BER over ' +
+          num(first.berUpper95) +
+          ' BER upper 95% bound (independent bits) over ' +
           first.bits +
           ' bits. Single frame only.'
         : 'No tested point meets the targets.';
       $('.sg-data').hidden = false;
       $('.sg-data').onclick = () =>
         api.download(
-          'backoff.csv',
+          'backoff.v2.csv',
           [
-            'backoff_dB,evm_pct,ber,errors,bits,within_limits',
-            ...rows.map((r) => [r.backoff, r.evm, r.ber, r.errors, r.bits, r.ok].join(',')),
+            'backoff_dB,evm_pct,observed_ber,ber_upper95,errors,bits,within_limits',
+            ...rows.map((r) => [r.backoff, r.evm, r.ber, r.berUpper95, r.errors, r.bits, r.ok].join(',')),
           ].join('\n'),
           'text/csv',
         );
@@ -784,8 +791,19 @@ export function mount(root, api) {
   }
   $('.sg-load').onclick = () => pickCapture(false);
   $('.sg-pin-load').onclick = () => pickCapture(true);
+  $('.sg-ber-unit').onchange = e => {
+    const next = e.target.value, samples = samplesPerSymbol(config);
+    for (const field of all('.sg-range input').slice(0,2)) {
+      if(Number.isFinite(field.valueAsNumber))
+        field.value=+(displaySnr(internalSnr(field.valueAsNumber,config.modulation,berUnit,samples),config.modulation,next,samples).toFixed(10));
+    }
+    berUnit=next;
+    chartSlots.forEach(slot=>slot.render());
+  };
   $('.sg-sweep').onclick = () => {
-    const [start, end, step] = all('.sg-range input').map((f) => f.valueAsNumber);
+    let [start,end,step] = all('.sg-range input').map(f=>f.valueAsNumber);
+    start=internalSnr(start,config.modulation,berUnit,samplesPerSymbol(config));
+    end=internalSnr(end,config.modulation,berUnit,samplesPerSymbol(config));
     const length = Math.floor((end - start) / step + 1e-8) + 1;
     if (config.channel === 'ideal') return fail('Choose a noisy channel for the SNR sweep.');
     if (
@@ -796,7 +814,7 @@ export function mount(root, api) {
       length < 2 ||
       length > 128
     )
-      return fail('Choose 2–128 increasing SNR values within −30 to 180 dB.');
+      return fail('Choose 2–128 increasing SNR values within −30 to 180 dB Es/N0.');
     run({ snrs: Array.from({ length }, (_, i) => +(start + i * step).toFixed(10)) });
   };
   const resize = new ResizeObserver(() => chartSlots.forEach((s) => s.render()));

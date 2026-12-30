@@ -1,0 +1,182 @@
+{
+  "G0": {
+    "status": "accepted",
+    "branch": "graph/G0",
+    "commit": "2a9e4c8471aa04de20ed5972291465c718524c07",
+    "review_rounds": 3,
+    "commands": [
+      "python3 -m unittest test_graph_contract test_shared_core test_project_engines test_graph_guard"
+    ],
+    "open_problems": [],
+    "needs": [],
+    "builder": "build_g0",
+    "review": "docs/reviews/G0-3.json"
+  },
+  "A1": {
+    "status": "accepted",
+    "branch": "graph/A1",
+    "commit": "5870408d3ba4f86ce1181b0d904c7e00ab307ba1",
+    "review_rounds": 1,
+    "commands": [
+      "python3 -m unittest test_diode test_project_engines",
+      "node --test tests/studio/circuit-full-diode.test.mjs",
+      "python3 tests/browser/circuit_local.py --executable /usr/bin/chromium"
+    ],
+    "open_problems": [],
+    "needs": [
+      "G0"
+    ],
+    "builder": "build_a1",
+    "review": "docs/reviews/A1-1.json"
+  },
+  "A2": {
+    "status": "blocked",
+    "branch": "graph/A2",
+    "commit": "c8d2fd5665536b38bd74336946a1d7e68f5f201e",
+    "review_rounds": 1,
+    "commands": [
+      "python3 -m unittest test_passport test_diode",
+      "sha256sum -c docs/lab/prediction.sha256",
+      "python3 -m fluxbench.passport verify"
+    ],
+    "open_problems": [
+      "Offline V2 software and protocol reviewed. Owner must independently timestamp the frozen hash before acquisition, validate hardware limits and PyVISA commands, acquire the calibrated 1N4148 sweep and authorize publication of the real passport. Synthetic readings do not satisfy M-02, M-13 or M-20."
+    ],
+    "needs": [
+      "A1"
+    ],
+    "builder": "build_a2",
+    "review": "docs/reviews/A2-1.json"
+  },
+  "B1": {
+    "status": "accepted",
+    "branch": "graph/B1",
+    "commit": "4622d2fd7bb4042762c706a79f46578e29eec93a",
+    "review_rounds": 1,
+    "commands": [
+      "python3 -m unittest test_engine_mujoco test_registered_robot test_graph_contract test_shared_core test_project_engines"
+    ],
+    "open_problems": [],
+    "needs": [
+      "G0"
+    ],
+    "builder": "build_b1",
+    "review": "docs/reviews/B1-1.json"
+  },
+  "C1": {
+    "status": "accepted",
+    "branch": "graph/C1",
+    "commit": "39066db3b60f710dba1be61e55ded9cdb5d3c1b8",
+    "review_rounds": 1,
+    "commands": [
+      "python3 -m unittest test_rf_catalog test_world test_foundation_rf",
+      "node --test tests/studio/ber-theory.test.mjs tests/studio/ofdm.test.mjs",
+      "python3 tests/browser/studio_ber_theory.py --executable /usr/bin/chromium"
+    ],
+    "open_problems": [],
+    "needs": [
+      "G0"
+    ],
+    "builder": "build_c1",
+    "review": "docs/reviews/C1-1.json"
+  },
+  "E1": {
+    "status": "accepted",
+    "branch": "graph/E1",
+    "commit": "d4e114dd2fbb6e0472af70a63b362341259e4a85",
+    "review_rounds": 5,
+    "commands": [
+      "python3 -m unittest test_bus_loop test_fluxbot test_coupled_budget test_graph_contract test_registered_robot test_shared_core"
+    ],
+    "open_problems": [],
+    "needs": [
+      "A1",
+      "B1",
+      "C1"
+    ],
+    "builder": "integration",
+    "review": "docs/reviews/E1-5.json"
+  },
+  "E2": {
+    "status": "accepted",
+    "branch": "graph/E2",
+    "commit": "b67de6ea1980d6b8e1e22caf656d97202312906a",
+    "review_rounds": 1,
+    "commands": [
+      "python3 -m unittest test_link_loss",
+      "python3 -m fluxbench.link_loss --seed 854"
+    ],
+    "open_problems": [],
+    "needs": [
+      "E1"
+    ],
+    "builder": "build_e2",
+    "review": "docs/reviews/E2-1.json"
+  },
+  "D1": {
+    "status": "accepted",
+    "branch": "graph/D1",
+    "commit": "0f249c39c7385f85c92b46e7ef7ba709f59ff978",
+    "review_rounds": 1,
+    "commands": [
+      "python3 -m unittest test_kicad",
+      "python3 tests/python/accept_kicad.py",
+      "node --test tests/studio/circuit-kicad.test.mjs tests/studio/circuit-full-diode.test.mjs"
+    ],
+    "open_problems": [],
+    "needs": [
+      "A1"
+    ],
+    "builder": "build_d1",
+    "review": "docs/reviews/D1-1.json"
+  },
+  "D2": {
+    "status": "accepted",
+    "branch": "graph/D2",
+    "commit": "eed217c66703aad8f2780c26015f4a22e571c60d",
+    "review_rounds": 1,
+    "commands": [
+      "python3 -m unittest test_circuit_checks test_circuit_review test_kicad"
+    ],
+    "open_problems": [],
+    "needs": [
+      "D1"
+    ],
+    "builder": "build_d2",
+    "review": "docs/reviews/D2-1.json"
+  },
+  "B2": {
+    "status": "accepted",
+    "branch": "graph/B2",
+    "commit": "4fd05a237b331278298b4a5ecba42ef7650d834e",
+    "review_rounds": 2,
+    "commands": [
+      "python3 -m unittest test_robot_import test_engine_mujoco",
+      "python3 tests/python/accept_robot_import.py"
+    ],
+    "open_problems": [],
+    "needs": [
+      "B1"
+    ],
+    "builder": "build_b2",
+    "review": "docs/reviews/B2-2.json"
+  },
+  "C2": {
+    "status": "blocked",
+    "branch": "graph/C2",
+    "commit": "73b6b7a84102bd30af73eba0855373ac25a63a11",
+    "review_rounds": 1,
+    "commands": [
+      "python3 -m unittest test_rf_hardware test_frontend test_snr_channels test_world_devices test_world_rf_correctness test_world test_world_channels",
+      "python3 examples/python/benchmark_clocked_awgn.py"
+    ],
+    "open_problems": [
+      "R-04 and benchmark software reviewed. R-05 throughput target unmet: 0.261 MS/s on integration, 0.129 in independent cloud review versus 20 MS/s required. An ordinary laptop measurement is also outstanding."
+    ],
+    "needs": [
+      "C1"
+    ],
+    "builder": "build_c2",
+    "review": "docs/reviews/C2-1.json"
+  }
+}

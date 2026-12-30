@@ -15,3 +15,9 @@ test('zero-error bound and constrained back-off selection', () => {
   );
   assert.throws(() => evaluateBackoff(defaults, {}));
 });
+
+test('zero observed errors do not establish an arbitrarily small BER target', () => {
+  const result = evaluateBackoff({ ...defaults, channel: 'ideal' }, {ber: 1e-12});
+  assert.ok(result.rows.some(row => row.errors === 0));
+  assert.equal(result.first, null);
+});

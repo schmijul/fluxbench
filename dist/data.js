@@ -495,7 +495,7 @@ function wiredSensor(state, part) {
     board: powered ? board : null };
 }
 
-export function readInput(state, id, pin, kind = "digital") {
+export function readInput(state, id, pin, kind = "digital", {floating = false} = {}) {
   const part = partById(state, id);
   if (!part) return 0;
   if (part.type === "button") return pin === "GND" ? 0 : buttonValue(state, part);
@@ -511,7 +511,9 @@ export function readInput(state, id, pin, kind = "digital") {
     return reading.outputs[wire.from[1]][kind === "analog" ? "adc" : "level"];
   }
   if (kind === "analog") return 0;
-  return Number(resolveDigitalEndpoint(state, {}, id, target).status === "high");
+  const status = resolveDigitalEndpoint(state, {}, id, target).status;
+  if (floating && status === "undriven") return undefined;
+  return Number(status === "high");
 }
 
 function hasDirectReturn(state, drivers, targetId, targetPin) {
@@ -614,7 +616,13 @@ export function solve(state, outputs = {}) {
     seenConnections.add(key);
     const source = partById(state, wire.from[0]);
     const domain = pinInfo(source.type, wire.from[1]).domain;
-    if (domain === "gpio") gpioWires.add(wire);
+    if (domain === "gpio") {
+      const target = partById(state, wire.to[0]);
+      if (["arduino","esp32"].includes(source.type) && ["arduino","esp32"].includes(target.type)) {
+        warnings.push(`Controller-to-controller sketch input propagation is unsupported (${source.id} to ${target.id}).`);
+      }
+      gpioWires.add(wire);
+    }
     if (domain === "rf") {
       if (validRfWires.some((candidate) => touches(candidate.to, wire.to[0], wire.to[1]))) {
         warnings.push(`RF input “${wire.to[0]}.${wire.to[1]}” has multiple sources; the additional connection was ignored.`);

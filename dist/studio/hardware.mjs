@@ -1,6 +1,5 @@
-import { bomCSV, hostPayload, lowestCost, summarizeEvidence } from './hardware-planning.mjs';
+import { berUpper95, bomCSV, hostPayload, lowestCost, summarizeEvidence } from './hardware-planning.mjs';
 import { compare, fields, profiles, units } from './hardware-model.mjs';
-import { zeroErrorBound } from './assessment.mjs';
 import { defaults } from './ofdm.mjs';
 import { create, encode } from './project.mjs';
 
@@ -499,9 +498,7 @@ export function mount(root, api) {
           ' errors in ' +
           m.bits +
           ' bits' +
-          (m.errors === 0
-            ? ' · Independent-error 95% BER upper bound ' + zeroErrorBound(m.bits).toExponential(3)
-            : '');
+          ' · Independent-error 95% BER upper bound ' + berUpper95(m.errors, m.bits).toExponential(3);
         feedback.textContent =
           'Observed EVM ' +
           m.evm.toPrecision(4) +
@@ -509,12 +506,12 @@ export function mount(root, api) {
           m.ber.toPrecision(4) +
           ' · ' +
           description +
-          '. This result only describes this frame. Applying replaces EVM, BER and notes.';
+          '. This result only describes this frame. Applying replaces EVM, BER upper bound and notes.';
         apply.hidden = false;
         apply.onclick = () => {
           delete device.evidence;
           device.evmPct = m.evm;
-          device.ber = m.ber;
+          device.ber = berUpper95(m.errors, m.bits);
           device.notes = [
             description,
             config.sampleRate + ' S/s',

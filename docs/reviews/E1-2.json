@@ -1,0 +1,32 @@
+{
+  "node": "E1",
+  "commit": "c85838003570785427e6f15df3065eb80caf6a03",
+  "reviewer": "review_e1_2",
+  "verdict": "rejected",
+  "cases": [
+    {
+      "inputs": "Right wheel jam at 272.91 ms, 0.60 V dropout, 0.2 and 0.1 ms steps, RF sample rate doubled on refinement.",
+      "reference": "Loss of back EMF raises winding current towards Vbus / 2 ohm. Reset threshold is 3.60 V on the bus. At zero duty the free wheel decays with time constant 0.125/(0.8 + 9/2) = 23.6 ms. From roughly 0.56 m/s mean speed expect about 95 ms to reach 0.01 m/s.",
+      "outcome": "Pass. Current above 1 A at 273.2/273.1 ms, bus below 3.6 at 273.6/273.3, reset 274.0/273.5, drive off 274.2/273.6, stop 368.2/368.0. All differences below 1% of elapsed time."
+    },
+    {
+      "inputs": "Same right jam with 0.22 V dropout.",
+      "reference": "A 3.401 V bus minimum gives 3.181 V on the rail, above 3 V. No reset or stop expected.",
+      "outcome": "Pass at both resolutions. Minimum rail 3.18100235 V, no reset, left wheel 0.99047 m/s at 500 ms."
+    },
+    {
+      "inputs": "No obstruction, amplitude reduced to 0.2 sqrt(mW) at 191 ms, 0.60 V dropout.",
+      "reference": "At >=1 m, 0.04 mW falls below the 0.4 mW floor. Last successful transmit at 160 ms plus 15 ms latency and 45 ms watchdog implies drive off at 220 ms.",
+      "outcome": "Pass. Last heartbeat 175 ms and drive off 220 ms in both runs. Stop at 328.2/328.4 ms. No brownout. All six coupled traces labelled simulated assumptions."
+    },
+    {
+      "inputs": "1 mAh pack, fixed 0.34 ohm, 100 J/K, 25 degC, 2 A demand held for 3.6 s.",
+      "reference": "3.6 coulombs discharge in 1.8 s. At 0.9 s expect 3.6 - 0.68 = 2.92 V. At disconnect expect 25 + 4*0.34*1.8/100 = 25.02448 degC. Zero pack current thereafter implies constant temperature.",
+      "outcome": "Fail. Voltage and charge agree, but temperature rises from 25.02448 to 25.04896 degC after disconnect. Battery._advance uses demanded current for heating over the whole interval even at zero SOC. Limit heating to the powered fraction of a crossing interval and zero after depletion. Test both a step crossing depletion and a later step with demand still applied."
+    }
+  ],
+  "commands": {
+    "battery_failure": "cd /workspace/E1 && . /workspace/scratch/graph-env && python - <<'PYTHON'\nfrom fluxbench import engine_firmware, shared\nd=shared.load(\"examples/fluxbot-one-coupled.json\")\np=d[\"domains\"][\"battery\"][\"parameters\"]\np[\"capacity\"][\"value\"]=.001\np[\"coefficient\"][\"value\"]=0\nb=shared.engine(\"battery\")\nb.load(shared.seal(d)[\"domains\"][\"battery\"])\nb.apply(\"load\",2)\nfor t in (900000000,1800000000,3600000000):\n print(t,b.step(t),b.params[\"soc\"],b.params[\"temperature\"])\nPYTHON",
+    "coupled_comparisons": "cd /workspace/E1 && . /workspace/scratch/graph-env && python - <<'PYTHON'\nfrom fluxbench import engine_firmware,shared\ndef get():return shared.load(\"examples/fluxbot-one-coupled.json\")\ndef sim(jam,drop,half):\n d=get()\n if jam:d['events'][0].update(domain='right_wheel',at_ns=272910000)\n else:d['events']=[dict(domain='radio',port='amplitude',at_ns=191000000,input=dict(value=.2,unit='sqrt(mW)'))]\n m=d['domains']\n m['regulator']['parameters']['dropout']['value']=drop\n if half:\n  for model in m.values():model['step_ns']//=2\n  m['radio']['parameters']['rate']['value']*=2\n r={}\n for x in shared.run(shared.seal(d))['results']:\n  assert x['simulated'] and 'simulated assumption' in x['source'] and x['value'] is not None,x\n  r.setdefault(x['domain'],{})[x['time_ns']/1e6]=x['value']\n def first(k,p):return next((t for t,v in r[k].items() if t> (272.91 if jam else 191) and p(v)),None)\n print(jam,drop,half,max(t for t,v in r['packets'].items() if v),first('right_wheel',lambda x:x<.05),first('right_motor',lambda x:x>1),first('battery',lambda x:x<3.6),first('supervisor',bool),first('firmware',lambda x:x==0),first('chassis',lambda x:abs(x)<.01),min(r['battery'].values()),min(r['regulator'].values()),r['left_wheel'][500])\nfor jam,drop in [(True,.6),(True,.22),(False,.6)]:\n for half in [False,True]:sim(jam,drop,half)\nPYTHON"
+  }
+}

@@ -3,7 +3,7 @@ name: Fluxbench CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, feature/foundation, feature/shared-core]
 
 permissions:
   contents: read
@@ -16,6 +16,25 @@ env:
   NODE_VERSION: '22.22.0'
 
 jobs:
+  kicad-projects:
+    name: Open KiCad project references
+    runs-on: ubuntu-24.04
+    container: debian:trixie-slim
+    timeout-minutes: 15
+    steps:
+      - name: Install KiCad and its reference projects
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git ca-certificates python3 python3-numpy kicad kicad-demos=9.0.2+dfsg-1
+          kicad-cli version
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Check original projects without simulation
+        env:
+          FLUXBENCH_KICAD_DEMOS: /usr/share/kicad/demos
+        run: python3 tests/python/accept_kicad.py
+
   python-world-wheel:
     name: Ubuntu Python World wheel
     runs-on: ubuntu-24.04
@@ -34,65 +53,98 @@ jobs:
           cd "$RUNNER_TEMP"
           "$RUNNER_TEMP/fluxbench-world/bin/python" -c 'import numpy as np; from fluxbench import World; w = World(seed=1); tx = w.add_radio("ideal"); rx = w.add_radio("ideal"); w.connect(tx, rx); tx.send(np.ones(4)); np.testing.assert_array_equal(rx.receive(4), np.ones(4))'
           "$RUNNER_TEMP/fluxbench-world/bin/python" "$GITHUB_WORKSPACE/examples/python/rf_world.py"
+      - uses: ./.github/actions/verify-modem
+        with:
+          python: ${{ runner.temp }}/fluxbench-world/bin/python
+          suite: examples/verification/bpsk-modem-suite.json
+          output: ${{ runner.temp }}/modem-evidence
 
   verilator:
     name: Verilator and Node tests
+    env:
+      FLUXBENCH_NGSPICE: /usr/bin/ngspice
+      FLUXBENCH_RUN_SIL_INTEGRATION: '1'
+      FLUXBENCH_TEST_NATIVE: '1'
     runs-on: ubuntu-24.04
-    container: debian:13.6-slim@sha256:d7e12182ce18b85b93007c1dedf31f2d29e01ccf3182cc4017c709b6259bc132
     timeout-minutes: 12
     steps:
-      - name: Install build tools and the pinned simulator
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends ca-certificates git make g++ python3 python3-numpy verilator=5.032-1+b2
-          verilator --version
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - name: Require the simulator before running the suite
+      - name: Install and require native isolation and Verilator
+        run: bash scripts/ci-native.sh
+      - uses: arduino/setup-arduino-cli@b3cda96fddef6af6c56b4c5efb5c47e2357935db # v2.1.0
+        with:
+          version: 1.3.1
+      - name: Install the pinned AVR core and emulator
         run: |
-          node --input-type=module -e 'import { fpgaStatus } from "./native/fpga/simulate.mjs"; const status = await fpgaStatus(); if (!status.available || status.toolVersion !== "5.032") { console.error(status); process.exitCode = 1; }'
-          node --test
+          arduino-cli core update-index
+          arduino-cli core install arduino:avr@1.8.6
+          arduino-cli version
+          arduino-cli core list
+          npm ci --ignore-scripts --prefix native/sil
+      - name: Install RF test tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/fluxbench-tests"
+          "$RUNNER_TEMP/fluxbench-tests/bin/python" -m pip install numpy onnx onnxruntime cocotb==2.0.1 mujoco==3.3.7
+          echo "$RUNNER_TEMP/fluxbench-tests/bin" >> "$GITHUB_PATH"
+      - name: Run the complete Node suite including firmware
+        run: node --test
+      - name: Exercise CMake, SigMF and ready/valid against independent inputs
+        run: PYTHONPATH=python python3 tests/pilot/acceptance.py -v
       - name: Run the bundled portable FIR project
         run: node cli/fluxbench.mjs run dist/examples/fir.fluxbench.json --backend fpga
       - name: Test Python API including the real native FIR
-        run: FLUXBENCH_TEST_NATIVE=1 python3 -m unittest discover -s tests/python -v
+        run: python3 -m unittest discover -s tests/python -v
+      - name: Measure default RF World with clock drift and AWGN
+        run: PYTHONPATH=python python3 examples/python/benchmark_clocked_awgn.py
+      - name: Fetch five pinned Menagerie references for import checks
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          repository: google-deepmind/mujoco_menagerie
+          ref: 0b8773ab17a2472e819ac366cd9f73d4df352435
+          path: menagerie
+          persist-credentials: false
+          sparse-checkout: |
+            hello_robot_stretch
+            robot_soccer_kit
+            dynamixel_2r
+            bitcraze_crazyflie_2
+            low_cost_robot_arm
+      - name: Verify native robot imports and individual licenses
+        run: PYTHONPATH=python FLUXBENCH_MENAGERIE=menagerie python3 tests/python/accept_robot_import.py
       - name: Test UHD CLI contracts without the optional native runtime
         run: env -u FLUXBENCH_UHD_RUNTIME python3 -m unittest discover -s tests/usrp -v
 
   browser:
     name: Browser virtual bench and smoke (${{ matrix.browser }})
     runs-on: ubuntu-24.04
-    container: debian:13.6-slim@sha256:d7e12182ce18b85b93007c1dedf31f2d29e01ccf3182cc4017c709b6259bc132
     timeout-minutes: 15
-    # Debian container commands run as root; /github/home belongs to uid 1001.
-    # Use the same writable HOME for browser installation and execution.
-    env:
-      HOME: /root
     strategy:
       fail-fast: false
       matrix:
         browser: [chromium, firefox]
     steps:
-      - name: Install build tools and the pinned simulator
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends ca-certificates git make g++ python3 python3-venv verilator=5.032-1+b2
-          verilator --version
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ env.NODE_VERSION }}
+      - name: Install and require native isolation and Verilator
+        run: bash scripts/ci-native.sh
       - name: Install pinned browser test tooling
         run: |
           python3 -m venv "$RUNNER_TEMP/fluxbench-browser"
           "$RUNNER_TEMP/fluxbench-browser/bin/python" -m pip install -r tests/browser/requirements.txt
           "$RUNNER_TEMP/fluxbench-browser/bin/python" -m playwright install --with-deps "${{ matrix.browser }}"
+      - name: Compare shared project actions with the Python API
+        run: |
+          "$RUNNER_TEMP/fluxbench-browser/bin/python" -m pip install numpy
+          "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/shared_core.py --browser "${{ matrix.browser }}"
       - name: Exercise a fresh project on desktop and mobile
         run: |
           "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/smoke.py --browser "${{ matrix.browser }}"
@@ -104,6 +156,20 @@ jobs:
         run: |
           "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/robotics_webgl.py
           "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/shared_suite.py
+      - name: Exercise independent AC source and unsupported LC transient
+        run: |
+          "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/circuit_ac_source.py --browser "${{ matrix.browser }}"
+      - name: Exercise workspace recovery, HDL consent and bounded sketch preview
+        run: |
+          "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/workspace_recovery.py --browser "${{ matrix.browser }}"
+          "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/combined_ce.py --browser "${{ matrix.browser }}"
+      - name: Exercise recording SigMF roundtrip
+        run: |
+          "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/recording_sigmf.py --browser "${{ matrix.browser }}"
+      - name: Exercise coherent fading theory receiver
+        run: |
+          "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/studio_coherent.py --browser "${{ matrix.browser }}"
+          "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/studio_ber_theory.py --browser "${{ matrix.browser }}"
       - name: Exercise the virtual bench
         run: |
           "$RUNNER_TEMP/fluxbench-browser/bin/python" tests/browser/virtual_bench.py --browser "${{ matrix.browser }}"
@@ -146,19 +212,16 @@ jobs:
   firmware-sil:
     name: Firmware SIL and electronics preflight
     runs-on: ubuntu-24.04
-    container: debian:13.6-slim@sha256:d7e12182ce18b85b93007c1dedf31f2d29e01ccf3182cc4017c709b6259bc132
     timeout-minutes: 12
     steps:
-      - name: Install build tools and the pinned simulator
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends ca-certificates git make g++ python3 python3-venv verilator=5.032-1+b2
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ env.NODE_VERSION }}
+      - name: Install and require native isolation and Verilator
+        run: bash scripts/ci-native.sh
       - uses: arduino/setup-arduino-cli@b3cda96fddef6af6c56b4c5efb5c47e2357935db # v2.1.0
         with:
           version: 1.3.1
@@ -189,3 +252,40 @@ jobs:
           name: electronics-preflight
           path: ${{ runner.temp }}/fluxbench-preflight
           if-no-files-found: ignore
+
+  release-distribution:
+    name: Distribution (${{ matrix.os }})
+    env:
+      PYTHONUTF8: "1"
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Check version and build dependencies
+        run: |
+          node scripts/sync-version.mjs --check
+          npm ci --ignore-scripts
+          python -m pip install setuptools wheel
+      - name: Build and verify exact clean distribution
+        run: |
+          python scripts/bundle.py "${RUNNER_TEMP}/fluxbench-bundle"
+          python tests/release_install.py "${RUNNER_TEMP}/fluxbench-bundle"
+      - name: Exercise standalone browser via literal file URL
+        if: runner.os == 'Linux'
+        run: |
+          python -m pip install -r tests/browser/requirements.txt
+          python -m playwright install --with-deps chromium firefox
+          python tests/browser/studio_offline.py "${RUNNER_TEMP}/fluxbench-bundle/Fluxbench.html" --browser chromium
+          python tests/browser/studio_offline.py "${RUNNER_TEMP}/fluxbench-bundle/Fluxbench.html" --browser firefox

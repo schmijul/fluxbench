@@ -78,6 +78,21 @@
         <label class="field">Project name<input id="name" maxlength="128" required /></label>
         <button id="export" class="primary">Export studio project</button>
         <button id="import">Open project…</button>
+        <details>
+          <summary>Shared project · local simulation</summary>
+          <div class="stack">
+            <label>Project JSON <input type="file" id="sharedFile" accept=".json" /></label>
+            <label>Action
+              <select id="sharedAction">
+                <option value="inspect">Inspect engines</option>
+                <option value="convert">Convert project</option>
+                <option value="run">Run simulation</option>
+              </select>
+            </label>
+            <button type="button" id="sharedExecute">Download result</button>
+            <output id="sharedStatus" aria-live="polite"></output>
+          </div>
+        </details>
         <button id="example">Load 915 MHz filter example</button>
         <input id="pick" type="file" accept=".json" hidden />
         <p class="muted">

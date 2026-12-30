@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+import platform
 from pathlib import Path
 import shutil
 import subprocess
@@ -40,6 +41,7 @@ def build(dest):
     revision = run("git", "rev-parse", "HEAD")
     if run("git", "status", "--porcelain", "--untracked-files=no"):
         raise ValueError("Commit or set aside tracked changes before building a release.")
+    run("node", "scripts/sync-version.mjs", "--check")
     dest.mkdir(parents=True, exist_ok=True)
     if any(dest.iterdir()):
         raise ValueError("Choose an empty output directory to preserve previous builds.")
@@ -57,6 +59,12 @@ def build(dest):
         if run("node", "-p", "require('esbuild').version", cwd=tree, env=env) != expected:
             raise ValueError("Run npm ci to install the pinned offline compiler.")
         locks = dependencies(tree)
+        notice = tree / "dist/robotics/vendor/THREE-LICENSE.txt"
+        upstream_notice = ROOT / "node_modules/three/LICENSE"
+        if not notice.is_file() or notice.read_bytes() != upstream_notice.read_bytes():
+            raise ValueError("Bundled Three.js notice does not match the installed pinned dependency.")
+        if not (tree / "dist/THIRD_PARTY_NOTICES.txt").is_file():
+            raise ValueError("Missing distribution notice inventory.")
         run("node", "scripts/build-offline.mjs", dest / "Fluxbench.html", cwd=tree, env=env)
         project = tree / "python"
         runtime = project / "fluxbench" / "_runtime"
@@ -72,7 +80,7 @@ def build(dest):
                 raise ValueError(f"Runtime files or SDK version mismatch: {sorted(missing)}")
     files = {f.name: dict(bytes=f.stat().st_size, sha256=sha256(f)) for f in sorted(dest.iterdir())}
     manifest = dict(format="fluxbench.bundle.v1", revision=revision, version=version, files=files,
-                    dependencies=locks, node=run("node", "--version"), platform="Linux x86-64 local preview")
+                    dependencies=locks, node=run("node", "--version"), platform=platform.platform(), python=platform.python_version())
     (dest / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     (dest / "SHA256SUMS").write_text("".join(f"{sha256(file)}  {file.name}\n" for file in sorted(dest.iterdir())))
     print("Built", revision, "in", dest)

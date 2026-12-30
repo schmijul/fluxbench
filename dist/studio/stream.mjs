@@ -1,6 +1,6 @@
 import { plot, db, frequency } from './stream-plot.mjs';
 import { dbm } from './stream-core.mjs';
-import { encodeCapture } from './stream-files.mjs';
+import { encodeCapture, openCapture } from './stream-files.mjs';
 
 export const defaults = {
   input: 'tone',
@@ -116,7 +116,11 @@ const html = `
         <button>CF32</button><button>SC16</button><button>CSV</button>
         <button>SigMF data</button><button>SigMF metadata</button>
       </div>
-      <p class="iq-hint">Up to the last 8,192 I/Q pairs, before windowing. Download both SigMF files for a complete recording. Pause replay to export the same interval across formats.</p>
+      <p class="iq-hint">Up to the last 8,192 I/Q pairs, before windowing. Probe exports are new recordings, not copies of source metadata. Pause replay to export the same interval across formats.</p>
+      <div data-id="originalExports" hidden>
+        <p class="iq-hint">Download the original unmodified SigMF pair, including all source metadata and annotations.</p>
+        <div class="row"><button data-id="originalData">Original SigMF data</button><button data-id="originalMeta">Original SigMF metadata</button></div>
+      </div>
     </details>
   </div>
   <aside class="card stack iq-source">
@@ -244,6 +248,7 @@ export function mount(root, api) {
     for (const k of ['filter', 'lab', 'echo']) el(k).hidden = c.route !== k;
     el('resampling').hidden = c.route === 'lab';
     el('files').hidden = c.input !== 'capture';
+    el('originalExports').hidden = c.input !== 'capture' || !files?.some(f => f.name.endsWith('.sigmf-meta'));
     el('tone').hidden = c.input !== 'tone';
     el('ofdm').hidden = ['tone', 'capture'].includes(c.input);
     input('fs').parentNode.hidden = !el('ofdm').hidden;
@@ -421,6 +426,7 @@ export function mount(root, api) {
     files = Array.from(file.files);
     file.value = '';
     el('fileName').textContent = files.map((f) => f.name).join(' + ');
+    controls();
     run();
   };
   canvas.onpointermove = (e) => {
@@ -452,6 +458,22 @@ export function mount(root, api) {
         notice('Exported ' + reading.reading.samples.length / 2 + ' most recent I/Q pairs.');
       } catch (error) {
         notice(error.message, true);
+      }
+    };
+  }
+  for (const [id, key] of [['originalData','data'],['originalMeta','meta']]) {
+    el(id).onclick = async () => {
+      const selected = files;
+      try {
+        const source = await openCapture(selected ?? []);
+        // Re-selecting recordings during validation must never export an older one.
+        if (cleanup || selected !== files || c.input !== 'capture') return;
+        const original = source.originalSigmf?.[key];
+        if (!original) throw Error('Select a matching SigMF pair first.');
+        api.download(original.name, original, 'application/octet-stream');
+        notice('Exported original file unchanged: ' + original.name);
+      } catch (error) {
+        if (!cleanup && selected === files) notice(error.message,true);
       }
     };
   }

@@ -1,0 +1,21 @@
+{
+  "node": "C2",
+  "commit": "73b6b7a84102bd30af73eba0855373ac25a63a11",
+  "reviewer": "review_c2_1",
+  "verdict": "accepted",
+  "cases": [
+    "Power detector with 512 random complex samples, 87 idle ticks, 2 MS/s +1500 ppm, 32 us time constant and compression 4.5. Explicit convolution with the exponential power kernel gave maximum error 1.63e-15. Reconfiguring compression cleared state as expected.",
+    "AGC with initial silence, a weak sample, overload and a settling tail across two blocks. Convolved power with target -6 dBFS and gain capped at ±3 dB predicted output within 1.12e-16.",
+    "Five-bit DAC and ADC tested separately across 161 complex values on a quarter-step ramp with opposing I and Q signs. Scalar rounding and saturation matched exactly. Each converter reported 40 clipped samples as expected.",
+    "Legacy compatibility against git archive b21fe2c. Saved scenario and complex capture bytes hashed identically for all four pairs of RX drift and TX offset (33 ppm, 0), (-28 ppm, -180 kHz), (25000 ppm, 156 kHz), (-90000 ppm, 0). Used 14 dB AWGN, instantaneous compression 1.7, a 190-tick gap and reads of 1, 2049, 13 and 7222 samples."
+  ],
+  "checks": "40 selected Python tests passed. Accepted under C2 software and measured-speed reporting criteria.",
+  "R05": "Open. Independent cloud Linux x86_64 benchmark with Python 3.12.14 and NumPy 2.3.5 passed drift and noise checks. Five timed runs took 0.749373, 0.881470, 1.535101, 1.016032 and 1.042622 s for 131072 complex samples, median 0.129 MS/s. Below 20 MS/s here. No ordinary laptop CI measurement established.",
+  "commands": [
+    "cd /workspace/C2 && . /workspace/scratch/graph-env && export PYTHONDONTWRITEBYTECODE=1",
+    "python3 -m unittest test_rf_hardware test_world_devices test_world_rf_correctness test_world test_world_channels",
+    "python3 - <<'PY'\nimport numpy as np\nfrom fluxbench.devices import Device\nr=np.random.default_rng(606)\nx=r.normal(size=1024).view(complex)\nx[41:128]=0\nd=Device().configure(tx_compression=4.5,tx_memory_s=32e-6,sample_rate=2e6,clock_ppm=1500,carrier_ppm=0)\nrate=2003000\na=np.exp(-1/(rate*32e-6))\np=np.convolve(abs(x)**2,(1-a)*a**np.arange(len(x)))[:len(x)]\nwant=x/np.sqrt(1+4.5*p)\ngot=np.r_[d.transmit(x[:41],time=0,rng=None),np.zeros(87),d.transmit(x[128:],time=128/rate,rng=None)]\nprint('detector',max(abs(got-want)))\nassert max(abs(got-want))<1e-13\nd.configure(tx_compression=1)\nassert abs(d.transmit([1j],time=512/rate,rng=None)[0]-1j/np.sqrt(2-a))<1e-14\nd=Device().configure(agc_target_dbfs=-6,agc_max_gain_db=3,agc_time_constant_s=2e-6)\nx=np.r_[np.zeros(3),1e-5j,1j,5j,np.ones(10)*.2]\np=np.convolve(abs(x)**2,(1-np.exp(-.5))*np.exp(-.5*np.arange(len(x))))[:len(x)]\nwant=x*10**(np.clip(-6-10*np.log10(p+1e-100),-3,3)/20)\ngot=np.r_[d.receive(x[:5],time=0,rng=None),d.receive(x[5:],time=5e-6,rng=None)]\nprint('AGC',max(abs(got-want)))\nassert max(abs(got-want))<1e-14\nx=np.arange(-80,81)/64*(1-1j)\ndef q(v):return max(-16,min(15,round(v*16)))/16\nwant=np.array([q(v.real)+1j*q(v.imag) for v in x])\nfor name,option in [('transmit','dac_bits'),('receive','adc_bits')]:\n    d=Device().configure(**{option:5})\n    got=getattr(d,name)(x,time=0,rng=None)\n    print(name,max(abs(got-want)),d.stats)\n    assert np.array_equal(want,got)\n    assert sum(v for k,v in d.stats.items() if k.endswith('clipped'))==40\nPY",
+    "d=$(mktemp -d)\ngit archive b21fe2c python/fluxbench | tar -x -C \"$d\"\nfor version in \"$d/python\" \"$PWD/python\"; do\nPYTHONPATH=\"$version:$PYTHONPATH\" python3 - \"$d\" <<'PY'\nimport numpy as np,sys,hashlib\nfrom fluxbench import World,channels\np=sys.argv[1]+'/saved.json'\nfor ppm,offset in [(33,0),(-28,-180000),(25000,156000),(-90000,0)]:\n    w=World(seed=212)\n    tx=w.add_radio(tx_compression=1.7,frequency=915e6+offset)\n    rx=w.add_radio(clock_ppm=ppm)\n    w.connect(tx,rx,channels.AWGN(snr_db=14))\n    w.save(p)\n    h=hashlib.sha256(open(p,'rb').read())\n    x=np.random.default_rng(944).normal(size=18000).view(complex)\n    tx.send(x[:2174])\n    tx.send(x[2364:],at=.002364)\n    for n in (1,2049,13,7222):\n        h.update(rx.receive(n).tobytes())\n    print(ppm,h.hexdigest())\nPY\ndone",
+    "python3 examples/python/benchmark_clocked_awgn.py"
+  ]
+}

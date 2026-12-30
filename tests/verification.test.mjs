@@ -49,10 +49,10 @@ test('a passing backend must report the required check as passing', () => {
   }
 });
 
-test('an FPGA smoke case can expect completion without a numerical assertion', () => {
+test('an FPGA smoke case cannot succeed without a numerical assertion', () => {
   const expect = { status: 'completed' };
   assert.equal(parseSuite(manifest([{ ...verificationCase, expect }])).cases[0].expect.status, 'completed');
-  assert.equal(evaluateCase(expect, { status: 'completed' }).status, 'passed');
+  assert.equal(evaluateCase(expect, { status: 'completed' }).status, 'error');
   assert.equal(evaluateCase(expectedPass, { status: 'completed' }).status, 'failed');
   assert.throws(() => parseSuite(manifest([{ ...verificationCase, backend: 'sil', expect }])), /only for an FPGA run/);
 });
@@ -77,6 +77,7 @@ test('a missing project records a suite error and writes case and suite evidence
   const result = await executeVerification({ workspace, relativePath, outDir });
   const readEvidence = filename => readFile(path.join(outDir, filename), 'utf8');
   assert.equal(result.status, 'error');
+  assert.equal(result.version, 2);
   assert.deepEqual(result.counts, { passed: 0, failed: 0, error: 1 });
   assert.deepEqual(result.manifest, {
     path: relativePath,

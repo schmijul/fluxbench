@@ -1,0 +1,21 @@
+name: FluxBench modem verification
+description: Verify a declarative RF World modem suite with an installed FluxBench Python package
+inputs:
+  suite:
+    description: Path to the suite JSON in the checkout
+    required: true
+  output:
+    description: Fresh directory for simulated JSON and JUnit results
+    default: evidence
+  python:
+    description: Python interpreter with fluxbench-local and NumPy installed
+    default: python3
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        VERIFY_PYTHON: ${{ inputs.python }}
+        VERIFY_SUITE: ${{ inputs.suite }}
+        VERIFY_OUTPUT: ${{ inputs.output }}
+      run: '"$VERIFY_PYTHON" -I -m fluxbench verify "$VERIFY_SUITE" --out "$VERIFY_OUTPUT"'

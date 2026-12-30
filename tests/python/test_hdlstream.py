@@ -1,9 +1,11 @@
 """Reference and native checks for the persistent Verilator adapter."""
 import hashlib
 import itertools
+import json
 import os
 from pathlib import Path
 import random
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -41,7 +43,7 @@ module fluxbench_top(
      valid <= 0;
      out_valid <= 0;
    end else begin
-     if (gpio_in == 8'hFF && in_valid) $finish;
+     assert (!(gpio_in == 8'hFF && in_valid));
      valid <= in_valid;
      i <= in_i;
      q <= in_q;
@@ -54,6 +56,9 @@ module fluxbench_top(
  end
 endmodule
 """
+
+
+REQUIRE_NATIVE = os.getenv("CI") or os.getenv("FLUXBENCH_TEST_NATIVE")
 
 
 class StreamTest(unittest.TestCase):
@@ -90,7 +95,76 @@ class StreamTest(unittest.TestCase):
                         with HDLStream(trusted_hdl=source):
                             self.fail("Invalid source should never compile")
 
-    @unittest.skipUnless(os.getenv("FLUXBENCH_TEST_NATIVE"), "Optional Verilator")
+    def test_sandbox_unavailable_never_falls_back_to_direct_build(self):
+        failed = subprocess.CompletedProcess([], 1, b"", b"Sandbox self-test failed")
+        with patch("fluxbench.hdlstream.shutil.which", return_value=sys.executable), \
+             patch("fluxbench.hdlstream.subprocess.run", return_value=failed), \
+             patch("fluxbench.hdlstream.subprocess.Popen") as launch:
+            with self.assertRaisesRegex(FluxBenchError, "Sandbox self-test failed"):
+                with HDLStream(verilator=sys.executable):
+                    self.fail("An unavailable sandbox must block compilation")
+            launch.assert_not_called()
+
+    @unittest.skipUnless(REQUIRE_NATIVE, "Optional Verilator")
+    def test_stream_enforces_studio_source_policy(self):
+        with tempfile.TemporaryDirectory() as work:
+            source = Path(work) / "design.sv"
+            for task in ("$display(1)", "$finish"):
+                with self.subTest(task=task):
+                    source.write_text(DELAY.replace("endmodule", f"initial {task}; endmodule"))
+                    with self.assertRaisesRegex(FluxBenchError, "system task"):
+                        with HDLStream(trusted_hdl=source):
+                            self.fail("Studio rejects these system tasks")
+
+    @unittest.skipUnless(REQUIRE_NATIVE, "Optional Verilator")
+    def test_stream_requires_exact_dut_widths(self):
+        # C++ assignments alone permit narrower DUT ports. Check all HDL
+        # connections with real Verilator, even when internal widths agree.
+        with tempfile.TemporaryDirectory() as work:
+            source = Path(work) / "design.sv"
+            for signal, code in [
+                ("IQ", DELAY.replace("[15:0]", "[11:0]")),
+                ("GPIO", DELAY.replace("[7:0]", "[3:0]").replace("8'hFF", "4'hF")),
+            ]:
+                with self.subTest(signal=signal):
+                    source.write_text(code)
+                    with self.assertRaisesRegex(FluxBenchError, "Error-WIDTH"):
+                        with HDLStream(trusted_hdl=source):
+                            self.fail("An incorrectly sized port reached the C++ driver")
+
+    @unittest.skipUnless(REQUIRE_NATIVE, "Optional Verilator")
+    def test_real_compiler_and_model_have_separate_sandboxes(self):
+        with tempfile.TemporaryDirectory() as work:
+            canary = Path(work) / "canary.h"
+            canary.write_text("// synthetic sibling")
+            runner = Path(work) / "check.cpp"
+            # Check compiler visibility with the preprocessor and simulator
+            # visibility with the same absolute filename, without reading it.
+            sibling = json.dumps(str(canary))
+            preamble = f"""
+#include <unistd.h>
+#include <sys/resource.h>
+#if __has_include({sibling})
+#error Compiler can see sibling
+#endif
+"""
+            checks = f"""
+    struct rlimit limit;
+    if (getenv("STREAM_TEST_SECRET") || !access({sibling}, F_OK) ||
+        !access("top.sv", F_OK) || getrlimit(RLIMIT_CPU, &limit) ||
+        limit.rlim_cur != 60 || limit.rlim_max != 60) return 7;
+"""
+            stream = HDLStream()
+            main = "int main(int argc, char **argv) {"
+            code = stream._runner.read_text()
+            self.assertIn(main, code)
+            runner.write_text(preamble + code.replace(main, main + checks))
+            stream._runner = runner
+            with patch.dict(os.environ, STREAM_TEST_SECRET="synthetic"), stream:
+                self.assertEqual(stream.process([.5])["samples"], [1 / 32])
+            self.assertEqual(canary.read_text(), "// synthetic sibling")
+
+    @unittest.skipUnless(REQUIRE_NATIVE, "Optional Verilator")
     def test_chunk_continuity_idle_and_reset(self):
         rng = random.Random(12)
         signal = [complex(rng.randrange(-32768, 32768), rng.randrange(-32768, 32768)) / 32768
@@ -125,7 +199,7 @@ class StreamTest(unittest.TestCase):
         with self.assertRaises(FluxBenchError):
             dut.idle()
 
-    @unittest.skipUnless(os.getenv("FLUXBENCH_TEST_NATIVE"), "Optional Verilator")
+    @unittest.skipUnless(REQUIRE_NATIVE, "Optional Verilator")
     def test_custom_pipeline_across_calls(self):
         with tempfile.TemporaryDirectory() as work:
             source = Path(work) / "pipeline.sv"

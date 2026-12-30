@@ -1,0 +1,28 @@
+{
+  "node": "B1",
+  "reviewer": "review_b1_resume",
+  "commit": "4622d2fd7bb4042762c706a79f46578e29eec93a",
+  "verdict": "accepted",
+  "cases": [
+    {
+      "inputs": "Inline RK4 hinge with a child spring slider, simultaneous motor and position controls, speed from the second DOF. Nominal step 700001 ns, mixed intervals including 1 ns, checkpoint after applying input for interval 48.",
+      "reference": "Direct MuJoCo 3.3.7 on the original XML, single mj_step calls with explicit remainder steps. Compare mjSTATE_INTEGRATION and signed velocity bytes.",
+      "outcome": "Exact match at 125 endpoints and all 78 subsequent endpoints in each of two restores from the same checkpoint. Final velocity 0.7985817962483995 m/s."
+    },
+    {
+      "inputs": "Inline implicit free box with angular and translational initial velocities, elliptic friction and ground impact, 164 contacts summed over interval endpoints. Nominal step 700001 ns, mixed intervals including 1 ns, checkpoint after applying input for interval 48.",
+      "reference": "Direct MuJoCo 3.3.7 on the original XML, single mj_step calls with explicit remainder steps. Compare mjSTATE_INTEGRATION and signed velocity bytes.",
+      "outcome": "Exact match at 125 endpoints and all 78 subsequent endpoints in each of two restores from the same checkpoint. Final velocity 0.427241900355946 m/s."
+    },
+    {
+      "inputs": "Trusted compiled slide with a welded mocap target moved to 0.23 m, four userdata values and an integrating actuator. Nominal step 700001 ns, mixed intervals including 1 ns, checkpoint after applying input for interval 48.",
+      "reference": "Direct MuJoCo 3.3.7 on the original XML, single mj_step calls with explicit remainder steps. Compare mjSTATE_INTEGRATION and signed velocity bytes.",
+      "outcome": "Exact match at 125 endpoints and all 78 subsequent endpoints in each of two restores from the same checkpoint. Final velocity 4.5003299262006624e-05 m/s."
+    }
+  ],
+  "commands": [
+    "cd /workspace/B1 && . /workspace/scratch/graph-env && python3 -m unittest discover -s tests/python -p test_engine_mujoco.py",
+    "cd /workspace/B1 && . /workspace/scratch/graph-env && python3 - <<'PYTEST'\nimport mujoco as m\nimport numpy as np\nfrom fluxbench import engine_mujoco, shared\ndef state(d):\n    flags=m.mjtState.mjSTATE_INTEGRATION\n    buf=np.empty(m.mj_stateSize(d.model,flags))\n    m.mj_getState(d.model,d,buf,flags)\n    return buf.tobytes()\nstep=700001\ncases=[\n'''<mujoco><option integrator=\"RK4\"/><worldbody><body><joint name=\"rot\" axis=\"0 1 0\"/><geom type=\"box\" size=\".1 .12 .11\"/><body pos=\".2 0 0\"><joint name=\"x\" type=\"slide\" axis=\"1 0 0\" stiffness=\"11\"/><geom size=\".07\" mass=\".8\"/></body></body></worldbody><actuator><motor joint=\"rot\" gear=\"5\"/><position joint=\"x\" kp=\"8\"/></actuator></mujoco>''',\n'''<mujoco><option integrator=\"implicit\" cone=\"elliptic\"/><worldbody><geom type=\"plane\" size=\"1 1 .1\"/><body pos=\"0 0 .11\" euler=\"5 8 3\"><freejoint name=\"x\"/><geom type=\"box\" size=\".06 .08 .09\" mass=\"1\"/></body></worldbody></mujoco>''',\n'''<mujoco><size nuserdata=\"4\"/><worldbody><body name=\"anchor\" mocap=\"true\" pos=\".1 0 0\"/><body name=\"arm\"><joint name=\"x\" type=\"slide\" axis=\"1 0 0\"/><geom size=\".1\"/></body></worldbody><equality><weld body1=\"anchor\" body2=\"arm\"/></equality><actuator><general joint=\"x\" dyntype=\"integrator\" gainprm=\"20\"/></actuator></mujoco>''']\nfor k,xml in enumerate(cases):\n    model=m.MjModel.from_xml_string(xml)\n    d=m.MjData(model)\n    if k==2:\n        a=engine_mujoco.MuJoCo.from_compiled(model,speed_joint='x',step_ns=step)\n        for data in [d,a.data]:\n            data.mocap_pos[0,0]=.23\n            data.userdata[:]=[1,-2,3,7]\n    else:\n        body=dict(version=2,source=\"review\",step_ns=step,mjcf=xml,speed_joint='x',parameters=dict(drive=dict(value=0.,unit='1')))\n        p=shared.seal(dict(format=shared.FORMAT,name=\"review\",domains=dict(robotics=body),seed=3,duration_ns=9000000,events=[],connections=[]))\n        a=shared.engine('robotics')\n        a.load(p['domains']['robotics'])\n    if k==1:\n        d.qvel[:]=a.data.qvel[:]=[.8,.1,-.3,1.,2.,3.]\n    expected=[]\n    now=0\n    contacts=0\n    for i in range(125):\n        u=(i%9-4)/4\n        a.apply('drive',u)\n        if i==47:\n            snap=a.snapshot()\n            saved=state(d)\n        dt=[1,step,6900003,2400001][i%4]\n        now+=dt\n        d.ctrl[:]=u\n        while dt:\n            length=min(dt,step)\n            model.opt.timestep=length/1e9\n            m.mj_step(model,d)\n            dt-=length\n        contacts+=d.ncon\n        v=d.qvel[1 if k==0 else 0]\n        assert np.float64(a.step(now)).tobytes()==v.tobytes()\n        assert state(a.data)==state(d)\n        expected.append((u,now,state(d),v.tobytes()))\n    for _ in range(2):\n        a.reset()\n        a.restore(snap)\n        assert state(a.data)==saved\n        for i,(u,t,ref,speed) in enumerate(expected[47:]):\n            if i: a.apply('drive',u)\n            assert np.float64(a.step(t)).tobytes()==speed\n            assert state(a.data)==ref\n    print(k,now,contacts,float(v))\nPYTEST"
+  ],
+  "scope": "All five builder tests passed. Explicit module import used as documented. Packaging and CLI registration are separate integration work."
+}

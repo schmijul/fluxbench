@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.16)
+project(FluxBenchWorldClient LANGUAGES CXX)
+add_library(fluxbench_world INTERFACE)
+target_include_directories(fluxbench_world INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_features(fluxbench_world INTERFACE cxx_std_17)
+add_executable(fluxbench_world_fixture modem_fixture.cpp)
+target_link_libraries(fluxbench_world_fixture PRIVATE fluxbench_world)

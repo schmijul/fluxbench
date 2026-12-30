@@ -71,7 +71,7 @@ class DeviceTests(unittest.TestCase):
         self.assertEqual(radio.stats["rx_clipped"], 1)
 
     def test_frequency_offset_and_sampling_clock(self):
-        radio = devices.Device().configure(sample_rate=1e3, lo_offset_hz=250, clock_ppm=100)
+        radio = devices.Device().configure(sample_rate=1e3, lo_offset_hz=250, clock_ppm=100, carrier_ppm=0)
         effective_rate = 1e3 * (1 + 100e-6)
         time = 2e-3
         iq = np.ones(8, dtype=complex)

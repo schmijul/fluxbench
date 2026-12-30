@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { normalize, nets, deck, parseDeck } from '../dist/studio/circuit-solver.mjs';
+import { normalize, nets, deck, parseDeck, requireAC } from '../dist/studio/circuit-solver.mjs';
 import { readPlots } from './circuit-raw.mjs';
 
 const run = promisify(execFile);
@@ -32,6 +32,7 @@ function prepare({
   low = 0,
   high = 5,
   ppm = 100,
+  temperature_c = 27,
 }) {
   const parts = normalize(input);
   const names = nets(parts);
@@ -41,6 +42,9 @@ function prepare({
   if (errors.length) throw Error(errors.slice(0, 3).join(' '));
   let circuit = deck(parts);
   const commands = ['.options reltol=1e-8 abstol=1e-14 vntol=1e-10'];
+  check(Number.isFinite(temperature_c) && temperature_c >= -100 && temperature_c <= 200,
+    'Use a temperature between −100 and 200 °C.');
+  if (mode !== 'temp' && temperature_c !== 27) commands.push('.temp ' + temperature_c);
   const trace = 'v(' + probe + ')';
   let axis = 'Hz',
     unit = 'V',
@@ -52,6 +56,7 @@ function prepare({
       commands.push('.op');
       break;
     case 'point':
+      requireAC(parts);
       check(Number.isFinite(start) && start >= 1e-6 && start <= 1e15, 'Invalid AC frequency.');
       commands.push('.ac lin 1 ' + start + ' ' + start);
       break;
@@ -68,14 +73,15 @@ function prepare({
       const density = Math.min(4096, Math.ceil(180 / Math.log10(stop / start)));
       const range = ' dec ' + density + ' ' + start + ' ' + stop;
       if (mode === 'noise') {
-        const ref = parts.find((p) => 'VI'.includes(p.id[0]) && p.value !== 0);
-        check(ref, 'Noise analysis needs a nonzero independent source.');
+        const ref = parts.find((p) => 'VI'.includes(p.id[0]));
+        check(ref, 'Noise analysis needs an independent source.');
         commands.push('.noise ' + trace + ' ' + ref.id + range);
-        note = 'Output noise including semiconductor models at 27 °C.';
+        note = 'Output noise including semiconductor models at ' + temperature_c + ' °C.';
         unit = 'V/√Hz';
       } else {
+        requireAC(parts);
         commands.push('.ac' + range);
-        note = 'AC response at DC bias, using signed source values.';
+        note = 'AC response at DC bias, using independent signed AC amplitudes.';
       }
       break;
     }
@@ -215,7 +221,7 @@ export async function ngspice(request = {}) {
       let step = it.next();
       while (!step.done)
         step = it.next(
-          await solve(prepare({ parts: step.value, mode: 'point', probe: request.probe, start: request.hz })),
+          await solve(prepare({ temperature_c: request.temperature_c, parts: step.value, mode: 'point', probe: request.probe, start: request.hz })),
         );
       return { ok: true, ...step.value, note: 'ngspice · ' + step.value.note };
     }

@@ -70,11 +70,12 @@ export async function openCapture(files) {
   let format = extensions[file.name.split('.').pop().toLowerCase()];
   let sampleRate = null,
     offset = 0,
-    count = null;
+    count = null, sigmfMetadata = null;
   if (meta || file.name.endsWith('.sigmf-data')) {
     if (!meta || meta.size > 4e6 || file.name !== meta.name.replace(/-meta$/, '-data'))
       throw Error('Select matching .sigmf-data and .sigmf-meta files together.');
-    const { global: g } = JSON.parse(await meta.text());
+    sigmfMetadata = JSON.parse(await meta.text());
+    const { global: g } = sigmfMetadata;
     if (!g || (g['core:num_channels'] ?? 1) !== 1 || g['core:offset'] || g['core:trailing_bytes'])
       throw Error('Use a single-channel SigMF capture without offsets or padding.');
     format = { ci16_le: 'sc16', cf32_le: 'cf32' }[g['core:datatype']];
@@ -92,10 +93,23 @@ export async function openCapture(files) {
   const length = (file.size - offset) / stride;
   if (!Number.isInteger(length) || !length || (count !== null && count !== length))
     throw Error('Recording size does not match the I/Q format.');
+  if (sigmfMetadata) {
+    for (const section of ['captures','annotations']) {
+      const entries = sigmfMetadata[section] ?? [];
+      if (!Array.isArray(entries)) throw Error('Invalid SigMF segment array.');
+      for (const entry of entries) {
+        const start = entry?.['core:sample_start'], span = entry?.['core:sample_count'] ?? 0;
+        if (!Number.isSafeInteger(start) || start < 0 || start >= length
+            || !Number.isSafeInteger(span) || span < 0 || start + span > length || entry['core:header_bytes'])
+          throw Error('Unsupported SigMF segment coordinates or headers.');
+      }
+    }
+  }
   return {
     name: file.name,
     sampleRate,
     count: length,
+    ...(sigmfMetadata ? {sigmfMetadata, originalSigmf: {data: file, meta}} : {}),
     async *blocks() {
       for (let n = 0; n < length; n += 4096) {
         const size = Math.min(length - n, 4096);
@@ -129,7 +143,8 @@ export async function readCapture(files, maxPairs = 4200000) {
     samples.set(block, k);
     k += block.length;
   }
-  return { samples: check(samples), sampleRate: src.sampleRate, name: src.name };
+  return { samples: check(samples), sampleRate: src.sampleRate, name: src.name,
+    ...(src.sigmfMetadata ? {sigmfMetadata: src.sigmfMetadata, originalSigmf: src.originalSigmf} : {}) };
 }
 export function encodeCapture(samples, format = 'cf32', sampleRate) {
   check(samples);

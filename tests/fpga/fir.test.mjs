@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -76,11 +77,13 @@ test("reference HDL runs in the native simulator", async (t) => {
   try {
     native = await import("../../native/fpga/simulate.mjs");
   } catch (error) {
+    if (process.env.CI) throw error;
     t.skip(`native FPGA runner is not present yet: ${error.message}`);
     return;
   }
   const status = await native.fpgaStatus({});
   if (!status.available) {
+    if (process.env.CI) assert.fail(status.diagnostics?.join(" "));
     t.skip(status.diagnostics?.join(" ") || "Verilator is unavailable");
     return;
   }
@@ -96,6 +99,7 @@ test("reference HDL runs in the native simulator", async (t) => {
   ];
   const result = await native.simulateFpga({
     source,
+    trustedSourceSha256: createHash("sha256").update(source).digest("hex"),
     top: "fluxbench_top",
     clockHz: 1_000_000,
     resetCycles: 2,
@@ -142,7 +146,7 @@ test('CLI FPGA entry distinguishes unchecked, passing, mismatching and non-refer
     assert.match(report.checks[0].message, /not checked: no input samples/);
     assert.equal(report.firstMismatch, null);
     delete project.parts.find(p => p.type === 'fpga').reference;
-    assert.equal((await runFpgaProject(project, {simulate})).status, 'completed');
+    assert.equal((await runFpgaProject(project, {simulate})).status, 'not checked');
   }
   for (const count of [1, 256]) {
     const project = make();
@@ -159,4 +163,24 @@ test('CLI FPGA entry distinguishes unchecked, passing, mismatching and non-refer
   const report = await runFpgaProject(make(), {simulate: wrong});
   assert.equal(report.status, 'failed');
   assert.equal(report.firstMismatch.field, 'output.i');
+});
+
+test('all FPGA result paths use v3 and unchecked or unavailable never exit green', async () => {
+  const { runFpgaProject } = await import('../../cli/fpga.mjs');
+  const { exitCode } = await import('../../cli/reports.mjs');
+  const simulate = async ({samples,resetCycles,tailCycles}) => ({
+    status:'ok',cycles:referenceCycles(samples,resetCycles,tailCycles),diagnostics:[],
+    clockHz:1000000, toolVersion:'fixture',
+  });
+  const missing = createFirExample(DEFAULT_HDL);
+  delete missing.parts.find(p=>p.type==='fpga').reference;
+  const bad = createFirExample(DEFAULT_HDL);
+  bad.parts.find(p=>p.type==='fpga').reference='missing.csv';
+  const unavailable = await runFpgaProject(createFirExample(DEFAULT_HDL),{
+    simulate:async()=>({status:'unavailable',diagnostics:['Unsupported: fixture sandbox unavailable']}),
+  });
+  const reports = [await runFpgaProject(missing,{simulate}),await runFpgaProject(bad,{simulate}),unavailable];
+  assert.deepEqual(reports.map(r=>r.version),[3,3,3]);
+  assert.deepEqual(reports.map(r=>r.status),['not checked','not checked','unavailable']);
+  assert.deepEqual(reports.map(exitCode),[2,2,2]);
 });

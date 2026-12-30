@@ -192,7 +192,7 @@ def main():
         page.locator('#drawingClose').click()
         with page.expect_download() as downloaded: page.locator('#saveLayout').click()
         custom_saved=json.loads(downloaded.value.path().read_text())
-        assert custom_saved['format']=='fluxbench-robot-design-v2'
+        assert custom_saved['format']=='fluxbench-robot-design-v3'
         assert custom_saved['wires']==[]
         assert [p['id'] for p in custom_saved['parts']]==['p1','p2']
         assert all(p['type']=='battery' for p in custom_saved['parts'])
@@ -242,7 +242,7 @@ def main():
         page.locator('[data-port="p2/GND"]').click()
         expect(page.locator('[data-link]')).to_have_count(2)
         page.locator('[data-port="p1/-"]').click()
-        expect(page.locator('#wirePicker')).to_have_value('1')
+        expect(page.locator('#wirePicker')).to_have_value('p1/-|p2/GND')
         page.locator('#removeWire').click()
         expect(page.locator('[data-link]')).to_have_count(1)
         page.locator('#schematicToggle').click()
@@ -285,6 +285,54 @@ def main():
         page.locator('#drawingClose').click()
         page.locator('#customMode').click()
         page.once('dialog',lambda dialog: dialog.accept())
+        page.locator('#resetLayout').click()
+        # Branch the same old v2 topology in both actual studio views.
+        branch={'format':'fluxbench-robot-design-v2','parts':legacy['parts']+[{'id':'p3','type':'controller','pose':{'x':0,'y':0,'z':100,'yaw':0}}],
+                'wires':[{'from':{'part':'p1','port':'+'},'to':{'part':'p2','port':'VIN'}},
+                         {'from':{'part':'p1','port':'-'},'to':{'part':'p2','port':'GND'}}]}
+        page.locator('#openLayout').set_input_files({'name':'v2.json','mimeType':'application/json','buffer':json.dumps(branch).encode()})
+        expect(canvas).to_have_attribute('data-wire-count','2')
+        page.locator('#schematicToggle').click()
+        page.locator('[data-port="p1/+"]').click()
+        page.locator('#branchWire').click()
+        page.locator('[data-port="p3/POWER"]').click()
+        page.locator('[data-port="p3/GND"]').click()
+        page.locator('[data-port="p1/-"]').click()
+        page.locator('[data-port="p3/SIGNAL-1"]').click()
+        page.locator('[data-port="p2/L-CTRL-1"]').click()
+        expect(page.locator('[data-link]')).to_have_count(5)
+        for a,b in [('p1/+','p2/VIN'),('p1/+','p3/POWER'),('p1/-','p3/GND'),('p1/-','p2/GND')]:
+            assert page.locator(f'[data-port="{a}"]').get_attribute('data-net')==page.locator(f'[data-port="{b}"]').get_attribute('data-net')
+        if args.proof_directory:page.screenshot(path=args.proof_directory/'05-branched-schematic.png')
+        page.locator('[data-port="p1/+"]').click()
+        expect(page.locator('#removeWire')).to_be_disabled()
+        # A shared terminal must not arbitrarily select one of two segments.
+        page.locator('[data-edge="p1/+|p3/POWER"]').focus()
+        page.locator('[data-edge="p1/+|p3/POWER"]').press('Enter')
+        expect(page.locator('#wirePicker')).to_have_value('p1/+|p3/POWER')
+        page.locator('#removeWire').click()
+        expect(page.locator('[data-link]')).to_have_count(4)
+        expect(page.locator('[data-edge="p1/+|p2/VIN"]')).to_have_count(1)
+        expect(page.locator('[data-port="p3/POWER"]')).to_have_attribute('data-net','')
+        page.locator('#schematicToggle').click()
+        expect(canvas).to_have_attribute('data-wire-count','4')
+        if page.locator('#connectionEditor').get_attribute('open') is None:page.locator('#connectionEditor summary').click()
+        connect('p1/+','p3/POWER')
+        expect(canvas).to_have_attribute('data-wire-count','5')
+        wire_ends=json.loads(canvas.get_attribute('data-wire-endpoints'))
+        assert wire_ends[0][0]==wire_ends[-1][0]
+        with page.expect_download() as downloaded:page.locator('#exportConnectivity').click()
+        graph=json.loads(downloaded.value.path().read_text())
+        assert len(graph['wires'])==5 and len(graph['nets'])==3
+        assert len(next(n for n in graph['nets'] if n['kind']=='supply')['endpoints'])==3
+        assert page.locator("#connectionEditor").evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+        if args.proof_directory:page.screenshot(path=args.proof_directory/'06-branched-3d.png')
+        page.reload()
+        expect(canvas).to_have_attribute('data-renderer','webgl',timeout=30000)
+        page.locator('#customMode').click()
+        expect(canvas).to_have_attribute('data-wire-count','5')
+        assert json.loads(canvas.get_attribute('data-wire-endpoints'))==wire_ends
+        page.once('dialog',lambda dialog:dialog.accept())
         page.locator('#resetLayout').click()
         if args.proof_directory:
             def place(part,x,y,z,yaw=0):

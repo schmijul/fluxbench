@@ -38,7 +38,7 @@ test('low, absent and unsupported are distinct; opposing input and output confli
   assert.equal(status(p, {}, led, 'K'), 'unsupported');
   assert.equal(status(p, {}, 'missing', 'D2'), 'unsupported');
 });
-test('pin mode releases the drive without losing the latch; pull-ups are not modeled', () => {
+test('pin mode releases the strong drive without losing the latch; pull-up is not a strong driver', () => {
   const runtime = compileSketch(`void setup() {
     digitalWrite(13, HIGH);
     delay(5);

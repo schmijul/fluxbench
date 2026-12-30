@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -33,7 +34,9 @@ module fluxbench_top (
 endmodule
 `;
 
+const approve = source => createHash("sha256").update(source).digest("hex");
 const availability = await fpgaStatus();
+if (process.env.CI) assert.ok(availability.available, availability.diagnostics?.join(" "));
 
 test("fpgaStatus reports an actual Verilator installation", { skip: !availability.available }, () => {
   assert.equal(availability.backend, "verilator");
@@ -44,6 +47,7 @@ test("fpgaStatus reports an actual Verilator installation", { skip: !availabilit
 test("simulateFpga captures reset, signed I/Q, tail, and GPIO cycles", { skip: !availability.available }, async () => {
   const result = await simulateFpga({
     source: PASSTHROUGH_HDL,
+    trustedSourceSha256: approve(PASSTHROUGH_HDL),
     top: "fluxbench_top",
     clockHz: 2_000_000,
     resetCycles: 2,
@@ -80,6 +84,7 @@ test("simulateFpga captures reset, signed I/Q, tail, and GPIO cycles", { skip: !
 test("simulateFpga returns stable real compiler diagnostics", { skip: !availability.available }, async () => {
   const result = await simulateFpga({
     source: "module fluxbench_top (this is not valid SystemVerilog); endmodule",
+    trustedSourceSha256: approve("module fluxbench_top (this is not valid SystemVerilog); endmodule"),
     samples: [],
   });
   assert.equal(result.status, "error");
@@ -130,7 +135,7 @@ test("an aborted signal cancels the run cleanly", async () => {
 test("FPGA batch resets each independent run and preserves ordered I/Q and GPIO", {
   skip: !availability.available,
 }, async () => {
-  const built = { source: PASSTHROUGH_HDL, clockHz: 2_000_000 };
+  const built = { source: PASSTHROUGH_HDL, trustedSourceSha256: approve(PASSTHROUGH_HDL), clockHz: 2_000_000 };
   const stimuli = [
     { resetCycles: 1, tailCycles: 2, gpioMask: 0x3c, samples: [[-32768, 32767], [123, -456]] },
     { resetCycles: 2, tailCycles: 0, gpioMask: 0x00, samples: [[10, -20]] },
@@ -172,4 +177,15 @@ test("FPGA batch validates shape, disallows per-case build inputs, caps total wo
   const result = await simulateFpgaBatch(built, [{}], { signal: controller.signal });
   assert.equal(result.status, "error");
   assert.deepEqual(result.diagnostics, ["FPGA simulation was cancelled."]);
+});
+
+test("assertions and mismatched port widths fail instead of completing", {skip:!availability.available}, async ()=>{
+  const assertion = PASSTHROUGH_HDL.replace(/endmodule\s*$/, "initial assert (1'b0);\nendmodule");
+  const invalidWidth = PASSTHROUGH_HDL.replace("[15:0] in_i","[11:0] in_i");
+  assert.notEqual(assertion,PASSTHROUGH_HDL);
+  assert.notEqual(invalidWidth,PASSTHROUGH_HDL);
+  for (const source of [assertion,invalidWidth]) {
+    const report=await simulateFpga({source,trustedSourceSha256:approve(source),samples:[[1,2]]});
+    assert.equal(report.status,"error",report.diagnostics?.join("\n"));
+  }
 });

@@ -1,0 +1,169 @@
+{
+  "diode": {
+    "a": "out",
+    "b": "0",
+    "bv": 100,
+    "cjo": 3e-12,
+    "emission": 1.752,
+    "ibv": 0.0001,
+    "id": "D1",
+    "m": 0.4,
+    "rs": 0.568,
+    "tt": 4e-09,
+    "value": 2.52e-09
+  },
+  "fixture": "A1 original simulated diode v1",
+  "format": "fluxbench.prediction.v1",
+  "observable": "forward DC voltage at target diode current",
+  "origin": "simulation",
+  "part": "1N4148",
+  "points": [
+    {
+      "V": 0.47988691,
+      "split": "train",
+      "target_A": 0.0001,
+      "u_V": 0.05
+    },
+    {
+      "V": 0.48716596,
+      "split": "train",
+      "target_A": 0.0001174,
+      "u_V": 0.05
+    },
+    {
+      "V": 0.49443767,
+      "split": "held_out",
+      "target_A": 0.0001378,
+      "u_V": 0.05
+    },
+    {
+      "V": 0.5017269,
+      "split": "train",
+      "target_A": 0.0001618,
+      "u_V": 0.05
+    },
+    {
+      "V": 0.5089994,
+      "split": "train",
+      "target_A": 0.0001899,
+      "u_V": 0.05
+    },
+    {
+      "V": 0.51629911,
+      "split": "train",
+      "target_A": 0.000223,
+      "u_V": 0.05
+    },
+    {
+      "V": 0.52359007,
+      "split": "held_out",
+      "target_A": 0.0002618,
+      "u_V": 0.05
+    },
+    {
+      "V": 0.53087734,
+      "split": "train",
+      "target_A": 0.0003073,
+      "u_V": 0.05
+    },
+    {
+      "V": 0.53818075,
+      "split": "train",
+      "target_A": 0.0003608,
+      "u_V": 0.05
+    },
+    {
+      "V": 0.54547718,
+      "split": "train",
+      "target_A": 0.0004235,
+      "u_V": 0.05
+    },
+    {
+      "V": 0.55278935,
+      "split": "held_out",
+      "target_A": 0.0004972,
+      "u_V": 0.05
+    },
+    {
+      "V": 0.56010679,
+      "split": "train",
+      "target_A": 0.0005837,
+      "u_V": 0.05
+    },
+    {
+      "V": 0.5674362,
+      "split": "train",
+      "target_A": 0.0006853,
+      "u_V": 0.05
+    },
+    {
+      "V": 0.57477084,
+      "split": "train",
+      "target_A": 0.0008045,
+      "u_V": 0.05
+    },
+    {
+      "V": 0.58211564,
+      "split": "held_out",
+      "target_A": 0.0009444,
+      "u_V": 0.05
+    },
+    {
+      "V": 0.58947723,
+      "split": "train",
+      "target_A": 0.0011087,
+      "u_V": 0.05
+    },
+    {
+      "V": 0.59685564,
+      "split": "train",
+      "target_A": 0.0013016,
+      "u_V": 0.05
+    },
+    {
+      "V": 0.60425124,
+      "split": "train",
+      "target_A": 0.001528,
+      "u_V": 0.05
+    },
+    {
+      "V": 0.61166972,
+      "split": "held_out",
+      "target_A": 0.0017938,
+      "u_V": 0.05
+    },
+    {
+      "V": 0.61911586,
+      "split": "train",
+      "target_A": 0.0021059,
+      "u_V": 0.05
+    },
+    {
+      "V": 0.62659282,
+      "split": "train",
+      "target_A": 0.0024723,
+      "u_V": 0.05
+    },
+    {
+      "V": 0.63410519,
+      "split": "train",
+      "target_A": 0.0029024,
+      "u_V": 0.05
+    },
+    {
+      "V": 0.64165975,
+      "split": "held_out",
+      "target_A": 0.0034073,
+      "u_V": 0.05
+    },
+    {
+      "V": 0.6492638,
+      "split": "train",
+      "target_A": 0.004,
+      "u_V": 0.05
+    }
+  ],
+  "temperature_C": 27,
+  "trust": "V2",
+  "uncertainty": "Assumed standard uncertainty k=1, 50 mV model spread. Planning assumption only, no measurement evidence."
+}

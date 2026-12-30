@@ -92,7 +92,9 @@ function tokenize(source) {
           while (index < source.length && /[0-9]/.test(peek())) index += 1;
         }
       }
-      add("number", Number(source.slice(start, index)), tokenLine);
+      const spelling = source.slice(start, index);
+      add("number", Number(spelling), tokenLine);
+      tokens.at(-1).spelling = spelling;
       continue;
     }
     if (char === '"') {
@@ -299,7 +301,7 @@ class Parser {
     const token = this.current();
     if (token.type === "number" || token.type === "string") {
       this.take();
-      return { type: "literal", value: token.value, line: token.line };
+      return { type: "literal", value: token.value, spelling: token.spelling, line: token.line };
     }
     if (token.type === "identifier") {
       if (this.tokens[this.position + 1].value === "(") {
@@ -319,18 +321,67 @@ class Parser {
   }
 }
 
-function evaluate(expression, values, readPin, now) {
+const ESP32_PINS = new Set([2,4,5,12,13,14,15,16,17,18,19,21,22,23,25,26,27,32,33,34,35]);
+
+function normalizeDigitalPin(value, line, board) {
+  const pin = normalizeInteger(value, line, "Pin");
+  if (board === "esp32" ? !ESP32_PINS.has(pin) : pin > 19) {
+    throw new SketchError(line, "Unsupported digital pin for this controller.");
+  }
+  return pin;
+}
+
+function integerResult(value, line, kind, board) {
+  const bits = kind === "long" || board === "esp32" ? 32 : 16;
+  if (!Number.isInteger(value) || value < -(2 ** (bits - 1)) || value > 2 ** (bits - 1) - 1) {
+    throw new SketchError(line, `Signed ${bits}-bit integer overflow is unsupported.`);
+  }
+  return value;
+}
+
+function arithmeticKind(expression, board) {
   switch (expression.type) {
-    case "literal":
-      return expression.value;
+    case "literal": {
+      if (typeof expression.value !== "number") return "string";
+      if (expression.spelling?.includes(".")) return "float";
+      if (expression.spelling?.startsWith("0x") || expression.spelling?.startsWith("0X")) {
+        const max = board === "esp32" ? 2147483647 : 32767;
+        if (expression.value > max) throw new SketchError(expression.line, "Unsigned hexadecimal literal is unsupported.");
+      }
+      return expression.value > (board === "esp32" ? 2147483647 : 32767) ? "long" : "int";
+    }
+    case "identifier": return expression.valueType ?? "int";
+    case "callExpression": return "int";
+    case "unary": return expression.operator === "!" ? "int" : arithmeticKind(expression.argument, board);
+    case "binary": {
+      if (["&&","||","==","!=","<","<=",">",">="].includes(expression.operator)) return "int";
+      const kinds = [arithmeticKind(expression.left, board), arithmeticKind(expression.right, board)];
+      if (kinds.includes("string")) throw new SketchError(expression.line, "String arithmetic is unsupported.");
+      if (kinds.includes("float")) {
+        if (expression.operator === "%") throw new SketchError(expression.line, "Floating-point remainder is unsupported.");
+        return "float";
+      }
+      return kinds.includes("long") ? "long" : "int";
+    }
+    default: throw new SketchError(expression.line || 1, "Unsupported expression type.");
+  }
+}
+
+function evaluate(expression, values, readPin, now, board) {
+  switch (expression.type) {
+    case "literal": {
+      const kind = arithmeticKind(expression, board);
+      return ["int","long"].includes(kind) ? integerResult(expression.value, expression.line, kind, board) : expression.value;
+    }
     case "identifier":
       if (expression.slot) return values[expression.slot];
       if (Object.prototype.hasOwnProperty.call(values, expression.name)) return values[expression.name];
       if (Object.prototype.hasOwnProperty.call(BUILT_INS, expression.name)) return BUILT_INS[expression.name];
       throw new SketchError(expression.line, `unknown identifier "${expression.name}".`);
     case "callExpression": {
-      const pin = normalizeInteger(evaluate(expression.args[0], values, readPin, now), expression.line, "Pin");
-      if (expression.name === "digitalRead") return readPin(pin, now) ? 1 : 0;
+      const pin = normalizeInteger(evaluate(expression.args[0], values, readPin, now, board), expression.line, "Pin");
+      if (expression.name === "digitalRead") return readPin(normalizeDigitalPin(pin, expression.line, board), now) ? 1 : 0;
+      if (board === "esp32") throw new SketchError(expression.line, "ESP32 analogRead is unsupported in this preview.");
       const analogPin = pin <= 5 ? BUILT_INS.A0 + pin : pin;
       if (analogPin < BUILT_INS.A0 || analogPin > BUILT_INS.A5) {
         throw new SketchError(expression.line, "Analog pin must be A0 through A5 or channel 0 through 5.");
@@ -339,16 +390,18 @@ function evaluate(expression, values, readPin, now) {
       return Number.isFinite(count) ? Math.min(1023, Math.max(0, Math.trunc(count))) : 0;
     }
     case "unary": {
-      const value = evaluate(expression.argument, values, readPin, now);
+      const value = evaluate(expression.argument, values, readPin, now, board);
       if (expression.operator === "!") return value ? 0 : 1;
-      if (expression.operator === "+") return Number(value);
-      return -Number(value);
+      const kind = arithmeticKind(expression, board);
+      if (kind === "string") throw new SketchError(expression.line, "String arithmetic is unsupported.");
+      const result = expression.operator === "+" ? Number(value) : -Number(value);
+      return kind === "float" ? result : integerResult(result, expression.line, kind, board);
     }
     case "binary": {
-      if (expression.operator === "&&") return evaluate(expression.left, values, readPin, now) ? (evaluate(expression.right, values, readPin, now) ? 1 : 0) : 0;
-      if (expression.operator === "||") return evaluate(expression.left, values, readPin, now) ? 1 : (evaluate(expression.right, values, readPin, now) ? 1 : 0);
-      const left = evaluate(expression.left, values, readPin, now);
-      const right = evaluate(expression.right, values, readPin, now);
+      if (expression.operator === "&&") return evaluate(expression.left, values, readPin, now, board) ? (evaluate(expression.right, values, readPin, now, board) ? 1 : 0) : 0;
+      if (expression.operator === "||") return evaluate(expression.left, values, readPin, now, board) ? 1 : (evaluate(expression.right, values, readPin, now, board) ? 1 : 0);
+      const left = evaluate(expression.left, values, readPin, now, board);
+      const right = evaluate(expression.right, values, readPin, now, board);
       const operations = {
         "==": () => (left === right ? 1 : 0),
         "!=": () => (left !== right ? 1 : 0),
@@ -362,7 +415,12 @@ function evaluate(expression, values, readPin, now) {
         "/": () => Number(left) / Number(right),
         "%": () => Number(left) % Number(right),
       };
-      return operations[expression.operator]();
+      const kind = arithmeticKind(expression, board);
+      if (["/","%"].includes(expression.operator) && right === 0) throw new SketchError(expression.line, "Division by zero is unsupported.");
+      const result = operations[expression.operator]();
+      if (kind === "float") return result;
+      if (expression.operator === "%") integerResult(Math.trunc(left / right), expression.line, kind, board);
+      return integerResult(expression.operator === "/" ? Math.trunc(result) : result, expression.line, kind, board);
     }
     default:
       throw new SketchError(expression.line || 1, "unsupported expression.");
@@ -399,7 +457,8 @@ function validateExpression(expression, constants, locals) {
   if (expression.argument) validateExpression(expression.argument, constants, locals);
   if (expression.args) expression.args.forEach((argument) => validateExpression(argument, constants, locals));
   if (expression.type === "identifier") {
-    expression.slot = locals?.[expression.name];
+    expression.slot = locals?.[expression.name]?.slot;
+    expression.valueType = locals?.[expression.name]?.valueType;
     if (!expression.slot && !Object.hasOwn(constants, expression.name) && !Object.hasOwn(BUILT_INS, expression.name)) {
       throw new SketchError(expression.line, `unknown identifier "${expression.name}".`);
     }
@@ -417,7 +476,7 @@ function compileStatements(statements, constants) {
       }
       validateExpression(statement.value, constants, locals);
       const slot = Symbol(statement.name);
-      locals[statement.name] = slot;
+      locals[statement.name] = { slot, valueType: statement.valueType };
       code.push({ op: "declare", slot, valueType: statement.valueType, expression: statement.value, line: statement.line });
       return;
     }
@@ -460,14 +519,14 @@ function compileStatements(statements, constants) {
   return code;
 }
 
-function buildMachine(ast) {
+function buildMachine(ast, board) {
   const constants = Object.create(null);
   for (const declaration of ast.declarations) {
     if (Object.prototype.hasOwnProperty.call(constants, declaration.name) || Object.prototype.hasOwnProperty.call(BUILT_INS, declaration.name)) {
       throw new SketchError(declaration.line, `constant "${declaration.name}" is duplicated or reserved.`);
     }
     validateExpression(declaration.value, constants);
-    constants[declaration.name] = normalizeSignedInteger(evaluate(declaration.value, constants, () => 0, 0), declaration.line, `constant "${declaration.name}"`);
+    constants[declaration.name] = integerResult(normalizeSignedInteger(evaluate(declaration.value, constants, () => 0, 0, board), declaration.line, `constant "${declaration.name}"`), declaration.line, "int", board);
   }
 
   const programs = {
@@ -499,9 +558,15 @@ function buildMachine(ast) {
       if (!Number.isFinite(amount) || amount < 0 || amount > MAX_ADVANCE_MS) {
         throw new RangeError(`advance(ms): ms must be between 0 and ${MAX_ADVANCE_MS}.`);
       }
-      const input = typeof readPin === "function"
-        ? readPin
-        : (pin, _now, kind) => (kind !== "analog" && modes[pin] === BUILT_INS.OUTPUT ? latches[pin] ?? 0 : 0);
+      const input = (pin, time, kind) => {
+        const external = typeof readPin === "function"
+          ? (kind === "analog" ? readPin(pin, time, kind) : readPin(pin, time))
+          : undefined;
+        if (kind === "analog") return external ?? 0;
+        if (external !== undefined && external !== null) return external;
+        if (modes[pin] === BUILT_INS.OUTPUT) return latches[pin] ?? 0;
+        return modes[pin] === BUILT_INS.INPUT_PULLUP ? 1 : 0;
+      };
       const target = now + amount;
       let steps = 0;
 
@@ -536,27 +601,29 @@ function buildMachine(ast) {
           continue;
         }
         if (instruction.op === "jumpIfFalse") {
-          pc = evaluate(instruction.expression, variables, input, now) ? pc + 1 : instruction.target;
+          pc = evaluate(instruction.expression, variables, input, now, board) ? pc + 1 : instruction.target;
           continue;
         }
 
         pc += 1;
         if (instruction.op === "declare") {
-          const value = evaluate(instruction.expression, variables, input, now);
+          const value = evaluate(instruction.expression, variables, input, now, board);
           if (typeof value !== "number" || !Number.isFinite(value)) {
             throw new SketchError(instruction.line, "Local initializer must be a finite number.");
           }
-          variables[instruction.slot] = instruction.valueType === "int" ? Math.trunc(value) : value;
+          variables[instruction.slot] = instruction.valueType === "int" ? integerResult(Math.trunc(value), instruction.line, "int", board) : value;
           continue;
         }
-        const values = instruction.args.map((argument) => evaluate(argument, variables, input, now));
+        const values = instruction.args.map((argument) => evaluate(argument, variables, input, now, board));
         if (instruction.name === "pinMode") {
-          const pin = normalizeInteger(values[0], instruction.line, "Pin");
-          modes[pin] = normalizeInteger(values[1], instruction.line, "pin mode");
+          const pin = normalizeDigitalPin(values[0], instruction.line, board);
+          const mode = normalizeInteger(values[1], instruction.line, "pin mode");
+          if (![BUILT_INS.INPUT, BUILT_INS.OUTPUT, BUILT_INS.INPUT_PULLUP].includes(mode)) throw new SketchError(instruction.line, "Unsupported pin mode.");
+          modes[pin] = mode;
         } else if (instruction.name === "digitalWrite") {
-          const pin = normalizeInteger(values[0], instruction.line, "Pin");
+          const pin = normalizeDigitalPin(values[0], instruction.line, board);
           // Retain the latch across mode changes. INPUT and INPUT_PULLUP
-          // release the strong driver; weak pull-ups are not modeled.
+          // release the strong driver; pull-ups affect open-input reads only.
           latches[pin] = values[1] ? 1 : 0;
         } else if (instruction.name === "delay") {
           const duration = normalizeInteger(values[0], instruction.line, "delay");
@@ -575,10 +642,11 @@ function buildMachine(ast) {
   });
 }
 
-export function compileSketch(source = DEFAULT_SKETCH) {
+export function compileSketch(source = DEFAULT_SKETCH, {board = "arduino"} = {}) {
+  if (!["arduino","esp32"].includes(board)) throw new TypeError("Unsupported controller preview.");
   if (typeof source !== "string") throw new TypeError("Sketch source must be a string.");
   const ast = new Parser(tokenize(source)).parseProgram();
-  return buildMachine(ast);
+  return buildMachine(ast, board);
 }
 
 export default compileSketch;

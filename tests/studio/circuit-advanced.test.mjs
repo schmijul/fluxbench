@@ -11,7 +11,7 @@ import { exportXML, connections, componentValue, importXML } from '../../dist/st
 import { readPlots } from '../../scripts/circuit-raw.mjs';
 import { ngspice } from '../../scripts/circuit-ngspice.mjs';
 const close = (x, y, tol = 1e-11) => assert.ok(Math.abs(x - y) <= tol, x + ' differs from ' + y);
-const parts = parseDeck('V1 in 0 1\nR1 in out 1k\nC1 out 0 100n');
+const parts = parseDeck('V1 in 0 1 AC 1\nR1 in out 1k\nC1 out 0 100n');
 const nativeOnly = { skip: !process.env.FLUXBENCH_NGSPICE };
 const runner = fileURLToPath(new URL('../../scripts/circuit-vendor.mjs', import.meta.url));
 test('SPICE hierarchy creates private nets, propagates parameters and remains portable', () => {
@@ -58,7 +58,7 @@ test('KiCad maps two-pin connectivity, units and ground before normalizing', () 
   close(componentValue('C', '2μ2'), 2.2e-6);
   close(componentValue('L', '1mH'), 0.001);
   const inputs = [
-    { ref: 'V1', value: '1 V' },
+    { ref: 'V1', value: '1 V', ac: '1' },
     { ref: 'R1', value: '1k' },
     { ref: 'C1', value: '100 nF' },
   ];
@@ -179,7 +179,7 @@ test('CLI resolves explicitly trusted vendor library relative to deck', nativeOn
     await writeFile(path.join(dir, 'model.lib'), '.subckt branch a b\nR1 a b 10k\n.ends\n');
     await writeFile(
       file,
-      'Component fixture\n.include model.lib\nV1 in 0 1\nX1 in out branch\nR1 out 0 10k\n.op\n.end\n',
+      'Component fixture\n.include model.lib\nV1 in 0 1 AC 1\nX1 in out branch\nR1 out 0 10k\n.op\n.end\n',
     );
     const { plots, deckSha256 } = JSON.parse(
       execFileSync(process.execPath, [runner, '--trusted', file], { encoding: 'utf8' }),

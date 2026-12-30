@@ -12,6 +12,8 @@ import {
   collapseModels,
   modelBlock,
   modelId,
+  modelOptions,
+  modelSign,
 } from './circuit-models.mjs';
 import { studies, study } from './circuit-study.mjs';
 export { kinds };
@@ -30,12 +32,12 @@ const netName = (s) => (s.toLowerCase() === 'gnd' ? '0' : s.toLowerCase());
 export function normalize(parts) {
   if (!Array.isArray(parts) || parts.length > maxParts) throw Error('Use up to ' + maxParts + ' components.');
   const names = new Set();
-  return parts.map(({ id, a, b, c, d, value, x, y, vertical, model, sheet }) => {
+  return parts.map(({ id, a, b, c, d, value, x, y, vertical, model, sheet, kp, ac, emission, rs, cjo, m, tt, bv, ibv }) => {
     if (typeof id !== 'string' || !/^[RVILCDEQMOU][a-z0-9_]{0,15}$/i.test(id) || names.has(id.toUpperCase()))
       throw Error('Use unique R, C, L, V, I, D, Q, M, O, U or E names.');
     id = id.toUpperCase();
     names.add(id);
-    if (model !== undefined && model !== modelId(id[0]))
+    if (model !== undefined && !modelOptions(id[0]).includes(model))
       throw Error('Unsupported model revision for ' + id + '.');
     if (sheet !== undefined && (typeof sheet !== 'string' || !/^X\w{0,15}(\/X\w{0,15}){0,7}$/i.test(sheet)))
       throw Error('Invalid sheet path for ' + id + '.');
@@ -43,7 +45,34 @@ export function normalize(parts) {
     if ([a, b, ...Object.values(extra)].some((n) => typeof n !== 'string' || !/^[a-z0-9_]{1,14}$/i.test(n)))
       throw Error('Use a net name with 1–14 letters, numbers or underscores. Ground is 0.');
     const k = id[0];
-    for (const key of Object.keys(extra)) extra[key] = netName(extra[key]);
+    model ??= modelId(k);
+    if ('VI'.includes(k)) {
+      ac = parseValue(ac ?? 0);
+      if (Math.abs(ac) > 1e6) throw Error('Use an AC source amplitude between −1meg and 1meg.');
+    } else if (ac !== undefined) throw Error('AC amplitude is only supported on independent sources.');
+    const full = model === 'fb-d-full-1';
+    if (full) {
+      Object.assign(extra, { cjo: parseValue(cjo), m: parseValue(m), tt: parseValue(tt),
+        bv: parseValue(bv), ibv: parseValue(ibv) });
+      if (extra.cjo < 0 || extra.cjo > 1 || extra.m < 0 || extra.m >= 1 ||
+          extra.tt < 0 || extra.tt > 1 || extra.bv <= 0 || extra.bv > 1e6 ||
+          extra.ibv <= 0 || extra.ibv > 1e6 || emission == null || rs == null)
+        throw Error('Invalid full diode model. Check N, RS, CJO, M, TT, BV and IBV.');
+    } else if ([cjo, m, tt, bv, ibv].some(x => x !== undefined)) {
+      throw Error('Use the full diode model for CJO, M, TT, BV and IBV.');
+    }
+    if (full || model === 'fb-d-is-custom-1') {
+      extra.emission = parseValue(emission ?? 1);
+      extra.rs = parseValue(rs ?? 0);
+      if (extra.emission < 1 || extra.emission > 4 || extra.rs < 0 || extra.rs > 1e6)
+        throw Error('Use diode N from 1 to 4 and RS from 0 to 1 megohm.');
+    }
+    if (kp !== undefined) {
+      if (k !== 'M') throw Error('KP is only supported for MOSFET models.');
+      kp = parseValue(kp);
+      if (kp < 1e-9 || kp > 10) throw Error('Use a MOSFET KP between 1n and 10 A/V².');
+    }
+    for (const key of Object.keys(extra)) if (typeof extra[key] === "string") extra[key] = netName(extra[key]);
     value = parseValue(value);
     if ('EQMO'.includes(k) && (value <= 0 || value > 1e9))
       throw Error('Use a positive gain or threshold up to 1e9.');
@@ -51,16 +80,18 @@ export function normalize(parts) {
       ('RCL'.includes(k) && (value < 1e-15 || value > 1e12)) ||
       ('VI'.includes(k) && Math.abs(value) > 1e6) ||
       (k === 'U' && (value <= 0 || value > 1e3)) ||
-      (k === 'D' && (value < 0.1 || value > 4))
+      (k === 'D' && (model === 'fb-d-1' ? value < 0.1 || value > 4 : value < 1e-30 || value > 0.001))
     )
       throw Error(
-        'Check ' + id + '. Passives must be 1f–1T, sources ±1meg, regulators >0–1k V and diodes 0.1–4 V.',
+        'Check ' + id + '. Passives must be 1f–1T, sources ±1meg, regulators >0–1k V; diode Vf 0.1–4 V or IS 1e-30–1m A.',
       );
     const [left, top] = position(id, names.size - 1);
     return {
       ...extra,
       ...(sheet ? { sheet: sheet.toUpperCase() } : {}),
-      model: modelId(k),
+      model,
+      ...('VI'.includes(k) ? { ac } : {}),
+      ...(kp !== undefined && kp !== 0.01 ? { kp } : {}),
       id,
       a: netName(a),
       b: netName(b),
@@ -70,6 +101,21 @@ export function normalize(parts) {
       vertical: typeof vertical === 'boolean' ? vertical : 'VICDEQMOU'.includes(k),
     };
   });
+}
+export function migrateCircuitSources(parts) {
+  const sources = parts.filter(p => /^[VI]/i.test(p.id));
+  const legacy = sources.length > 0 && sources.every(p => p.ac === undefined);
+  const items = legacy && sources.length === 1
+    ? parts.map(p => p === sources[0] ? { ...p, ac: p.value } : p)
+    : parts;
+  return normalize(items);
+}
+export function requireAC(parts) {
+  if (!parts.some(p => 'VI'.includes(p.id[0]) && p.ac !== 0))
+    throw Error('Select an AC source and set a nonzero signed AC amplitude.');
+}
+export function hasLC(parts) {
+  return parts.some(p => p.id[0] === 'L') && parts.some(p => p.id[0] === 'C');
 }
 export function position(id, i) {
   return [80 + 160 * (i % 4), 120 + 180 * Math.floor((i % previewParts) / 4)];
@@ -83,30 +129,37 @@ export function deck(parts) {
   parts = normalize(parts);
   const lines = [
     'FluxBench circuit',
-    '* DC operating point. Each source also has AC amplitude equal to its DC value.',
+    '* DC bias and independent signed AC source amplitudes (AC source format v2).',
   ];
   for (const p of parts) {
     const k = p.id[0];
     const v =
       k === 'D'
-        ? 'led_' + p.id
+        ? (p.model === 'fb-d-1' ? 'led_' : 'diode_') + p.id
         : 'VI'.includes(k)
-          ? 'DC ' + p.value + ' AC ' + Math.abs(p.value) + ' ' + (p.value < 0 ? 180 : 0)
+          ? 'DC ' + p.value + ' AC ' + Math.abs(p.ac) + ' ' + (p.ac < 0 ? 180 : 0)
           : p.value;
     if ('OU'.includes(k)) lines.push(modelBlock(p));
     else if (k === 'Q') {
       lines.push(
         [p.id, p.a, p.c, p.b, 'npn_' + p.id].join(' '),
-        '.model npn_' + p.id + ' NPN(IS=1e-14 BF=' + v + ' BR=1)',
+        '.model npn_' + p.id + ' ' + (modelSign(p.model) < 0 ? 'PNP' : 'NPN') + '(IS=1e-14 BF=' + v + ' BR=1)',
       );
     } else if (k === 'M') {
       lines.push(
         [p.id, p.a, p.c, p.b, p.b, 'mos_' + p.id, 'W=1u L=1u'].join(' '),
-        '.model mos_' + p.id + ' NMOS(LEVEL=1 KP=0.01 VTO=' + v + ')',
+        '.model mos_' + p.id + ' ' + (modelSign(p.model) < 0 ? 'PMOS' : 'NMOS') + '(LEVEL=1 KP=' + (p.kp ?? 0.01) + ' VTO=' + modelSign(p.model) * v + ')',
       );
     } else if (k === 'E') lines.push([p.id, p.a, p.b, p.c, p.d, v].join(' '));
     else lines.push([p.id, p.a, p.b, v].join(' '));
-    if (k === 'D') lines.push('.model led_' + p.id + ' D(IS=' + sat(p.value) + ' N=2)');
+    if (k === 'D') {
+      const current = p.model === 'fb-d-1' ? sat(p.value) : p.value;
+      const n = p.emission ?? (p.model === 'fb-d-is-n1-1' ? 1 : 2);
+      const params = p.model === 'fb-d-full-1'
+        ? ` RS=${p.rs} CJO=${p.cjo} M=${p.m} TT=${p.tt} BV=${p.bv} IBV=${p.ibv}`
+        : p.rs ? ' RS=' + p.rs : '';
+      lines.push(`.model ${v} D(IS=${current} N=${n}${params})`);
+    }
   }
   return [...lines, '.op', '.end', ''].join('\n');
 }
@@ -135,31 +188,50 @@ export function parseDeck(text) {
   for (const [i, s] of text.trim().split(/\r?\n/).entries()) {
     const line = s.trim();
     if (!line || line.startsWith('*') || /^\.(op|end)$/i.test(line) || line === 'FluxBench circuit') continue;
-    const model = line.match(/^\.model\s+(led_\w+)\s+D\(IS=(\S+) N=2\)$/i);
-    if (model) {
-      if (models.has(model[1])) throw Error('Duplicate model ' + model[1] + '.');
-      models.set(model[1], thermal * Math.log1p(0.01 / parseValue(model[2])));
-      continue;
-    }
-    const npn = line.match(/^\.model\s+(npn_\w+)\s+NPN\(IS=1e-14 BF=(\S+) BR=1\)$/i);
-    const mos = line.match(/^\.model\s+(mos_\w+)\s+NMOS\(LEVEL=1 KP=0\.01 VTO=(\S+)\)$/i);
-    if (npn || mos) {
-      const [, key, value] = npn || mos;
+    if (/^\.model\b/i.test(line)) {
+      const match = /^\.model\s+(\w{1,32})\s+(D|NPN|PNP|NMOS|PMOS)\s*\(([^()]*)\)$/i.exec(line);
+      if (!match) throw Error('Unsupported numeric semiconductor model.');
+      const [, rawKey, rawType, rawParams] = match;
+      const key = rawKey.toLowerCase(), type = rawType.toUpperCase(), params = new Map();
       if (models.has(key)) throw Error('Duplicate model ' + key + '.');
-      models.set(key, parseValue(value));
+      for (const field of rawParams.trim().split(/\s+/)) {
+        const pair = /^([a-z]+)=(\S+)$/i.exec(field);
+        if (!pair || params.has(pair[1].toUpperCase())) throw Error('Invalid or duplicate model parameter.');
+        params.set(pair[1].toUpperCase(), parseValue(pair[2]));
+      }
+      const exact = (...keys) => params.size === keys.length && keys.every(k => params.has(k));
+      const v = k => params.get(k);
+      if (type === 'D' && exact('IS','N','RS','CJO','M','TT','BV','IBV')) {
+        models.set(key, { kind: 'D', model: 'fb-d-full-1', value: v('IS'), emission: v('N'),
+          rs: v('RS'), cjo: v('CJO'), m: v('M'), tt: v('TT'), bv: v('BV'), ibv: v('IBV') });
+        continue;
+      }
+      if (type === 'D' && !params.has('N')) params.set('N', 1);
+      if (type === 'D' && (exact('IS', 'N') || exact('IS', 'N', 'RS')) && v('IS') > 0) {
+        const custom = ![1,2].includes(v('N')) || !!v('RS');
+        const legacy = !custom && key.startsWith('led_') && v('N') === 2;
+        if (!legacy && (v('IS') < 1e-30 || v('IS') > 0.001)) throw Error('Use diode IS between 1e-30 and 1m A.');
+        if (custom) models.set(key, { kind: 'D', model: 'fb-d-is-custom-1', emission: v('N'), rs: v('RS') ?? 0, value: v('IS') });
+        else models.set(key, { kind: 'D', model: legacy ? 'fb-d-1' : 'fb-d-is-n' + v('N') + '-1', value: legacy ? thermal * Math.log1p(0.01 / v('IS')) : v('IS') });
+      } else if (['NPN','PNP'].includes(type) && exact('IS','BF','BR') && v('IS') === 1e-14 && v('BR') === 1 && v('BF') > 0 && v('BF') <= 1e9) {
+        models.set(key, { kind: 'Q', model: type === 'PNP' ? 'fb-q-pnp-1' : 'fb-q-1', value: v('BF') });
+      } else if (['NMOS','PMOS'].includes(type) && exact('LEVEL','KP','VTO') && v('LEVEL') === 1 && v('KP') >= 1e-9 && v('KP') <= 10 && Math.abs(v('VTO')) <= 1e9 && (type === 'PMOS' ? v('VTO') < 0 : v('VTO') > 0)) {
+        models.set(key, { kind: 'M', model: type === 'PMOS' ? 'fb-m-pmos-1' : 'fb-m-1', value: Math.abs(v('VTO')), kp: v('KP') });
+      } else throw Error('Unsupported semiconductor model parameters.');
       continue;
     }
     const [id, a, b, ...fields] = line.split(/\s+/);
     if (parts.length >= maxParts) throw Error('Use up to ' + maxParts + ' parts.');
     if (/^[VI]/i.test(id) && /^DC$/i.test(fields[0])) fields.shift();
-    if (
-      fields.length === 4 &&
-      /^[VI]/i.test(id) &&
-      /^AC$/i.test(fields[1]) &&
-      +fields[2] === Math.abs(parseValue(fields[0])) &&
-      +fields[3] === (parseValue(fields[0]) < 0 ? 180 : 0)
-    )
-      fields.length = 1;
+    if (/^[VI]/i.test(id)) {
+      if (/^AC$/i.test(fields[0])) fields.unshift('0');
+      if ([3,4].includes(fields.length) && /^AC$/i.test(fields[1])) {
+        const magnitude = parseValue(fields[2]), phase = fields.length === 4 ? parseValue(fields[3]) : 0;
+        if (magnitude < 0 || ![0,180].includes(phase)) throw Error('Unsupported AC source phase or magnitude; use nonnegative magnitude and 0 or 180 degrees.');
+        parts.push({ id, a, b, value: fields[0], ac: phase === 180 ? -magnitude : magnitude });
+        continue;
+      }
+    }
     if (/^U/i.test(id) && fields.length === 2) {
       parts.push({ id, a, b, c: fields[0], value: fields[1] });
       continue;
@@ -168,15 +240,14 @@ export function parseDeck(text) {
       parts.push({ id, a, b, c: fields[0], d: fields[1], value: fields[2] });
       continue;
     }
-    if (/^Q/i.test(id) && fields.length === 2 && /^npn_/i.test(fields[1])) {
+    if (/^Q/i.test(id) && fields.length === 2) {
       parts.push({ id, a, c: b, b: fields[0], value: fields[1] });
       continue;
     }
     if (
       /^M/i.test(id) &&
       fields.length === 5 &&
-      fields[0] === fields[1] &&
-      /^mos_/i.test(fields[2]) &&
+      fields[0].toLowerCase() === fields[1].toLowerCase() &&
       fields[3] === 'W=1u' &&
       fields[4] === 'L=1u'
     ) {
@@ -191,9 +262,10 @@ export function parseDeck(text) {
   }
   for (const p of parts)
     if (/^[DMQ]/i.test(p.id)) {
-      if (!models.has(p.value) || (/^D/i.test(p.id) && !/^led_/i.test(p.value)))
-        throw Error('Only FluxBench semiconductor models are supported.');
-      p.value = models.get(p.value);
+      const m = models.get(p.value.toLowerCase());
+      if (!m || m.kind !== p.id[0].toUpperCase()) throw Error('Only supported matching semiconductor models are allowed.');
+      const { kind, ...fields } = m;
+      Object.assign(p, fields);
     }
   for (const p of parts) if (sheets.has(p.id.toUpperCase())) p.sheet = sheets.get(p.id.toUpperCase());
   return normalize(parts);
@@ -202,7 +274,10 @@ export function parseDeck(text) {
 function preview(parts) {
   if (parts?.length > previewParts)
     throw Error('The browser preview supports up to 32 parts. Run this design with local ngspice.');
-  return normalize(parts);
+  const devices = normalize(parts);
+  if (devices.some(p => p.model === 'fb-d-full-1'))
+    throw Error('Use local ngspice for full diode models.');
+  return devices;
 }
 
 function linear(A, b) {
@@ -236,6 +311,8 @@ export function solve(input, { frequency = 0, dt = 0, previous, noiseAt, bias } 
     throw Error('Connect a signal net and reference net 0.');
   const ac = frequency > 0,
     omega = 2 * Math.PI * frequency;
+  if (ac && !noiseAt) requireAC(parts);
+  if (dt && hasLC(parts)) throw Error('Unsupported browser LC transient analysis; use local ngspice.');
   const diodes = parts.filter((p) => 'DQMOU'.includes(p.id[0]));
   if (ac && diodes.length && !bias) bias = solve(parts);
   let n = nodes.length;
@@ -298,7 +375,7 @@ export function solve(input, { frequency = 0, dt = 0, previous, noiseAt, bias } 
             add(p.gate, r, -1);
             add(p.v, r, 1);
           }
-        } else if (k === 'V') rhs(r, x);
+        } else if (k === 'V') rhs(r, ac ? p.ac : x);
         else if (dt) {
           add(r, r, -x / dt);
           rhs(r, (-x / dt) * (previous?.currents[id] || 0));
@@ -308,7 +385,9 @@ export function solve(input, { frequency = 0, dt = 0, previous, noiseAt, bias } 
       if (k === 'Q' || k === 'M') {
         // Three-terminal Newton companion. Output and input currents
         // linearized in Vgs/Vds (or Vbe/Vce for the bipolar junction).
-        const { vgs, vds, gate } = p;
+        const { gate } = p;
+        const polarity = modelSign(p.model);
+        const vgs = polarity * p.vgs, vds = polarity * p.vds;
         let gm = 0,
           go = 0,
           current = 0,
@@ -328,9 +407,10 @@ export function solve(input, { frequency = 0, dt = 0, previous, noiseAt, bias } 
           const over = vgs - x;
           if (over > 0) {
             const region = Math.min(over, Math.max(0, vds));
-            current = 0.01 * (over - region / 2) * region;
-            gm = 0.01 * region;
-            go = 0.01 * (over - region);
+            const kp = p.kp ?? 0.01;
+            current = kp * (over - region / 2) * region;
+            gm = kp * region;
+            go = kp * (over - region);
           }
         }
         function inject(node, control, output, dc) {
@@ -345,18 +425,18 @@ export function solve(input, { frequency = 0, dt = 0, previous, noiseAt, bias } 
             rhs(v, dc);
           }
         }
-        inject(u, gm, go, current - gm * vgs - go * vds);
-        inject(gate, gb, gr, base - gb * vgs - gr * vds);
+        inject(u, gm, go, polarity * (current - gm * vgs - go * vds));
+        inject(gate, gb, gr, polarity * (base - gb * vgs - gr * vds));
         p.g = 0;
-        p.j = current;
-        p.base = base;
+        p.j = polarity * current;
+        p.base = polarity * base;
         continue;
       }
       let g = 0,
         h = 0,
         j = 0;
       if (k === 'R') g = 1 / x;
-      if (k === 'I') j = x;
+      if (k === 'I') j = ac ? p.ac : x;
       if (k === 'C') {
         if (ac) h = omega * x;
         else if (dt) {
@@ -365,9 +445,21 @@ export function solve(input, { frequency = 0, dt = 0, previous, noiseAt, bias } 
         }
       }
       if (k === 'D') {
-        const current = sat(x) * Math.exp(p.vd / thermal);
-        g = current / thermal;
-        if (!ac) j = current - sat(x) - g * p.vd;
+        const nvt = thermal / 2 * (p.emission ?? (p.model === 'fb-d-is-n1-1' ? 1 : 2));
+        const is = p.model === 'fb-d-1' ? sat(x) : x;
+        // Solve Vj + RS * I(Vj) = Vterminal on its monotone branch.
+        let junction = p.vd;
+        if (p.rs) {
+          let lo = Math.min(0, p.vd), hi = Math.max(0, p.vd);
+          for (let i = 0; i < 56; i++) {
+            junction = (lo + hi) / 2;
+            if (junction + p.rs * is * Math.expm1(junction / nvt) > p.vd) hi = junction;
+            else lo = junction;
+          }
+        }
+        const current = is * Math.exp(junction / nvt);
+        g = current / (nvt + (p.rs ?? 0) * current);
+        if (!ac) j = current - is - g * p.vd;
       }
       p.g = g;
       p.j = j;
@@ -408,12 +500,12 @@ export function solve(input, { frequency = 0, dt = 0, previous, noiseAt, bias } 
           const dgs = gs - p.vgs,
             dds = v - p.vds;
           if (Math.max(Math.abs(dgs), Math.abs(dds)) > 1e-9) converged = false;
-          const factor = p.k === 'Q' ? Math.min(1, 0.08 / Math.max(1e-15, dgs, dgs - dds)) : 1;
+          const factor = p.k === 'Q' ? Math.min(1, 0.08 / Math.max(1e-15, modelSign(p.model) * dgs, modelSign(p.model) * (dgs - dds))) : 1;
           p.vgs += factor * dgs;
           p.vds += factor * dds;
           if (p.k === 'Q') baseCurrents[p.id] = p.base;
-          if (p.k === 'M' && v < -1e-8 && Math.abs(dds) < 1e-9)
-            throw Error(p.id + ' requires nonnegative Vds. Reverse conduction is not modeled.');
+          if (p.k === 'M' && modelSign(p.model) * v < -1e-8 && Math.abs(dds) < 1e-9)
+            throw Error(p.id + ' requires channel-oriented drain-source voltage. Reverse conduction is not modeled.');
         }
         if (p.k === 'D') {
           const delta = v - p.vd;
@@ -494,7 +586,7 @@ export function analyze({
     if (mode === 'noise') {
       unit = 'V/√Hz';
       note = 'Resistor thermal noise at 27 °C, uncorrelated. Other parts noiseless.';
-    } else note = 'Small signal at DC bias. Each source uses its signed DC value as AC amplitude.';
+    } else note = 'Small signal at DC bias. DC bias and independent signed AC source amplitudes.';
   } else if (mode === 'gpio') {
     const board = lab?.parts?.find((p) => p.type === 'arduino');
     if (sketch === undefined && board) sketch = lab.scripts?.[board.id] ?? (lab.code || DEFAULT_SKETCH);

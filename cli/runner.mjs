@@ -8,7 +8,7 @@ function sameInputs(before, after) {
     input.path === after[index].path && input.sha256 === after[index].sha256);
 }
 
-export async function executeProject({ workspace, relativePath, backend, outDir, signal, labConfig }) {
+export async function executeProject({ workspace, relativePath, backend, outDir, signal, labConfig, trustedSourceSha256 }) {
   let projectText, sourceFiles = [], report, projectName;
   try {
     const file = await loadWorkspaceProject(workspace, relativePath);
@@ -20,7 +20,7 @@ export async function executeProject({ workspace, relativePath, backend, outDir,
     if (!sourceFiles.some(input => input.path === file.reference && input.sha256 === file.fileSha256)) {
       throw new Error('The project changed while being read. Save it and rerun.');
     }
-    const context = { workspace, projectPath: file.file, outDir, signal };
+    const context = { workspace, projectPath: file.file, outDir, signal, trustedSourceSha256 };
     if (backend === 'fpga') report = await runFpgaProject(project, context);
     else if (backend === 'sil') report = await (await import('../native/sil/run.mjs')).runSil(project, context);
     else report = await (await import('../native/lab/run.mjs')).runLab(project, { ...context, labConfig });

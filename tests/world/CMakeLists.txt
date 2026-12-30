@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.16)
+project(FluxBenchPilot LANGUAGES CXX)
+add_subdirectory(../../native/world world EXCLUDE_FROM_ALL)
+add_executable(pilot_modem pilot_modem.cpp)
+target_link_libraries(pilot_modem PRIVATE fluxbench_world)

@@ -1,7 +1,7 @@
 """Packet round-trip ranging between virtual USRPs in a tunnel."""
 
 from dataclasses import dataclass
-from math import ceil, cos, hypot, isfinite, pi, sin
+from math import cos, hypot, isfinite, pi, sin
 from typing import Optional
 
 import numpy as np
@@ -135,11 +135,11 @@ class RTTMeasurement:
 def _arrival_delay(probe, paths, tx, rx, noise, rng, time):
     sample_rate = tx.sample_rate
     delays = [path.delay_s for path in paths]
-    tail_samples = ceil(max(delays) * sample_rate) + 2
+    channel = TappedDelayLine(delays, [path.coefficient for path in paths])
+    tail_samples = channel.tail_samples(sample_rate) + 2
     # Include a leading guard so the zero-delay peak also has two neighbors.
     waveform = np.pad(probe, (1, tail_samples))
     waveform = tx.transmit(waveform, time=time, rng=rng)
-    channel = TappedDelayLine(delays, [path.coefficient for path in paths])
     received = channel.process(waveform, sample_rate=sample_rate, time=time, rng=rng)
     if noise is not None:
         received = noise.process(received, sample_rate=sample_rate, time=time, rng=rng)
@@ -153,7 +153,7 @@ def _arrival_delay(probe, paths, tx, rx, noise, rng, time):
         curvature = 2 * (left - 2 * middle + right)
         if curvature:
             peak += (left - right) / curvature
-    return max(0.0, (peak - 1) / sample_rate)
+    return max(0.0, (peak - 1 - channel.latency_samples) / sample_rate)
 
 
 def simulate_approach(tunnel, *, start_m=110.0, end_m=10.0, speed_m_s=12.0,

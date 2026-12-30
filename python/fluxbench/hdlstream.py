@@ -8,6 +8,7 @@ from __future__ import annotations
 from .runtime import runtime_root
 
 import hashlib
+import json
 import os
 from pathlib import Path
 import selectors
@@ -37,11 +38,33 @@ def _terminate(proc):
     proc.wait()
 
 
+def _sandbox(phase, folder, argument):
+    # Only use the installed bridge. An explicit repo_root may supply files
+    # to the isolated compiler, never code to run in the host Node process.
+    bridge = runtime_root() / "native/fpga/stream-sandbox.mjs"
+    node = shutil.which("node")
+    if not node or not bridge.is_file():
+        raise FluxBenchError("HDLStream requires Node.js and the FluxBench sandbox runtime")
+    try:
+        result = subprocess.run(
+            [node, bridge, phase, folder, argument], timeout=10,
+            stdin=subprocess.DEVNULL, capture_output=True, env={"PATH": "/usr/bin:/bin"},
+        )
+        if result.returncode:
+            raise FluxBenchError(result.stderr[:2048].decode(errors="replace") or "HDL sandbox unavailable")
+        args = json.loads(result.stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        raise FluxBenchError("Unable to prepare HDL sandbox") from exc
+    if not isinstance(args, list) or not args or args[0] != "/usr/bin/bwrap":
+        raise FluxBenchError("Invalid HDL sandbox invocation")
+    return args
+
+
 class HDLStream:
     """One running Verilator model. The default DUT is the bundled Q1.15 FIR.
 
-    Passing trusted_hdl compiles and executes a reviewed local file with your
-    privileges. Only the fluxbench_top synchronous port interface is supported.
+    Passing trusted_hdl compiles and executes a reviewed file in separate Linux
+    sandboxes. Only the fluxbench_top synchronous port interface is supported.
     """
     def __init__(self, *, clock_hz=1_000_000, cadence=1, reset_cycles=2,
                  repo_root=None, verilator=None, trusted_hdl=None):
@@ -86,16 +109,17 @@ class HDLStream:
             raise ValueError("Provide 1–262144 bytes of trusted single-file HDL")
         self.hdl_sha256 = hashlib.sha256(data).hexdigest()
         self._work = tempfile.TemporaryDirectory(prefix="fluxbench-stream-")
-        folder = Path(self._work.name)
+        folder = Path(self._work.name).resolve()
         try:
-            (folder / "top.sv").write_bytes(data)
-            shutil.copyfile(self._runner, folder / "stream.cpp")
-            args = [os.path.abspath(tool), "--cc", "--exe", "--build", "-j", "2",
-                    "--threads", "1", "--top-module", "fluxbench_top",
-                    "--prefix", "Vstream", "--timescale-override", "1ps/1ps",
-                    "--no-timing", "-Wno-fatal", "--Mdir", "obj", "top.sv", "stream.cpp"]
+            build_dir = folder / "build"
+            build_dir.mkdir(mode=0o700)
+            (folder / "run").mkdir(mode=0o700)
+            (build_dir / "top.sv").write_bytes(data)
+            shutil.copyfile(self._runner, build_dir / "stream.cpp")
+            shutil.copyfile(runtime_root() / "native/fpga/stream.sv", build_dir / "stream.sv")
+            args = _sandbox("build", folder, os.path.abspath(tool))
             with (folder / "build.log").open("w+b") as log:
-                build = subprocess.Popen(args, cwd=folder, stdin=subprocess.DEVNULL,
+                build = subprocess.Popen(args, cwd=folder, env={}, stdin=subprocess.DEVNULL,
                                          stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
                 try:
                     code = build.wait(timeout=90)
@@ -109,7 +133,7 @@ class HDLStream:
                     log.seek(0)
                     raise FluxBenchError("Verilator build failed. " + log.read(2048).decode(errors="replace"))
             self._proc = subprocess.Popen(
-                [str(folder / "obj/Vstream"), str(self._period)], cwd=folder,
+                _sandbox("run", folder, str(self._period)), cwd=folder, env={},
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 bufsize=0, start_new_session=True,
             )

@@ -22,10 +22,12 @@ When Uno `D7` stops driving the ACK line, its trace records `null` rather than a
 
 ## Install and run
 
-Install Arduino CLI 1.3.1 first. Run these commands from the repository root.
+Use a non-root Linux account with functioning user namespaces, bubblewrap,
+prlimit and system Python. Install Arduino CLI 1.3.1 first. Run these commands from the repository root.
 
 ```sh
-npm ci --prefix native/sil
+npm ci --ignore-scripts --prefix native/sil
+arduino-cli core update-index
 arduino-cli core install arduino:avr@1.8.6
 ```
 
@@ -46,6 +48,25 @@ FLUXBENCH_RUN_SIL_INTEGRATION=1 node --test tests/sil/*.test.mjs
 ```
 
 The default test run exercises GPIO and wiring validation and reports the native compilation tests as skipped.
+
+## Isolation and limits
+
+The runner requires a successful sandbox self-test before inspecting the CLI,
+compiling firmware or executing a reference host. It binds the installed CLI,
+public indexes, AVR 1.8.6 and Arduino tool packages read-only. Use the standard
+`~/.arduino15` installation or set `ARDUINO_DIRECTORIES_DATA` to its absolute
+path. Set `FLUXBENCH_ARDUINO_CLI` to select an installed executable. Neither
+setting is taken from a project. No project tree, sketchbook, user configuration
+or external libraries are mounted. A selected file stages only the .ino source.
+A selected directory stages C/C++, assembly, Arduino sources and headers,
+with at most 512 entries and 8 MiB total. Symlinks within it are rejected.
+Only a bounded, validated HEX file leaves the private compiler directory.
+
+SIL report v2 names unsupported peripherals when firmware enables UART
+(Serial), TWI (Wire) or SPI. An undriven input with a pull-up reads HIGH
+inside firmware. An externally driven LOW overrides it. The simulated
+manual GPIO link still requires an actively driven D7 for an acknowledgement.
+Project input version 1 stays readable.
 
 ## Use your own sketch
 

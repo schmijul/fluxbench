@@ -1,0 +1,38 @@
+{
+  "node": "B2",
+  "reviewer": "review_b2_1",
+  "commit": "d5c55760b5846ea4b9f3e2fc0564819942a1e9a7",
+  "verdict": "rejected",
+  "cases": [
+    {
+      "inputs": "MJCF moving body mass -7, moments 5 6 7, compiler boundmass=.1",
+      "reference": "Negative mass is impossible. Direct MuJoCo 3.3.7 clamps to .1.",
+      "outcome": "Pass. Importer reported impossible mass."
+    },
+    {
+      "inputs": "MJCF moving body mass 7, fullinertia 5 5 5 2 2 2, balanceinertia=true",
+      "reference": "Eigenvalues 3,3,9 violate 9 <= 6. Direct MuJoCo balances to 5,5,5.",
+      "outcome": "Pass. Importer rejected the tensor before repair."
+    },
+    {
+      "inputs": "MJCF sphere of mass 5 and radius .5 with a central hinge, armature 0 and .25",
+      "reference": "Solid sphere inertia 2mr²/5 = .5. Expected joint inertia .5 and .75 respectively.",
+      "outcome": "Pass. Both imported and direct models yield the expected qM."
+    },
+    {
+      "inputs": "Same sphere with joint armature -1",
+      "reference": "Effective inertia .5 - 1 = -.5, giving negative kinetic energy for any nonzero speed. Direct mj_forward confirms qM = [-.5].",
+      "outcome": "Fail. import_robot returns a model with negative joint inertia without warning."
+    },
+    {
+      "inputs": "Same sphere with joint armature nan",
+      "reference": "Joint inertia must be finite. Direct mj_forward produces NaN qM and qacc.",
+      "outcome": "Fail. MuJoCo logs an XML warning but import_robot returns a model with NaN inertia and acceleration."
+    }
+  ],
+  "commands": [
+    "cd /workspace/B2 && . /workspace/scratch/graph-env && python -B tests/python/test_robot_import.py && python -B tests/python/accept_robot_import.py",
+    "cd /workspace/B2 && . /workspace/scratch/graph-env && cd /workspace/scratch && python -B - <<'PY'\nfrom pathlib import Path\nimport mujoco as m\nfrom fluxbench.robot_import import import_robot\np=Path('rb21.xml')\nfor v in ['-1','0','0.25','nan']:\n p.write_text(f'<mujoco><worldbody><body><joint type=\"hinge\" armature=\"{v}\"/><geom type=\"sphere\" size=\".5\" mass=\"5\"/></body></worldbody></mujoco>')\n for a in [m.MjModel.from_xml_path(str(p)),import_robot(p,license_text='fixture').model]:\n  d=m.MjData(a)\n  m.mj_forward(a,d)\n  print(v,a.dof_armature,d.qM,d.qacc)\nPY"
+  ],
+  "scope": "All six unit tests and the five-model acceptance run passed. Validate compiled joint armature (model.dof_armature) for finite nonnegative inertia, including inherited defaults. Zero is valid."
+}

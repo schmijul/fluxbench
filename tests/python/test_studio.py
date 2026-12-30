@@ -119,7 +119,7 @@ class StudioTest(unittest.TestCase):
     def test_native_op(self):
         self.assertAlmostEqual(run_circuit(CIRCUIT,ngspice=True)["voltages"]["out"],1)
 
-    @unittest.skipUnless(os.getenv("FLUXBENCH_TEST_NATIVE"),"Optional Verilator")
+    @unittest.skipUnless(os.getenv("CI") or os.getenv("FLUXBENCH_TEST_NATIVE"),"Optional Verilator")
     def test_hdl_channel(self):
         with tempfile.TemporaryDirectory() as work:
             data = run_ofdm(IDEAL,traces=True)

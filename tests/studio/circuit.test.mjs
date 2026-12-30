@@ -4,7 +4,7 @@ import { analyze, solve, parseDeck, deck, parseValue } from '../../dist/studio/c
 import { ngspice } from '../../scripts/circuit-ngspice.mjs';
 const close = (a, b, tol = 1e-10) => assert.ok(Math.abs(a - b) < tol, a + ' ≠ ' + b);
 const divider = parseDeck('V1 in 0 5\nR1 in out 1k\nR2 out 0 2k');
-const rc = parseDeck('V1 in 0 1\nR1 in out 1k\nC1 out 0 100n');
+const rc = parseDeck('V1 in 0 1 AC 1\nR1 in out 1k\nC1 out 0 100n');
 const led = [...divider.slice(0, 2), { id: 'D1', a: 'out', b: '0', value: 2 }];
 
 test('Schematic DC checks conservation, source signs and branch voltage', () => {
@@ -26,7 +26,7 @@ test('RC magnitude, phase and step response have analytic corner and time consta
   close(points[90][2], -45);
   const { points: step } = analyze({ mode: 'step', parts: rc, probe: 'out', duration: 1e-4 });
   close(step.at(-1)[1], 1 - Math.exp(-1), 0.0004);
-  const rl = parseDeck('V1 in 0 1\nL1 in out 1m\nR1 out 0 1');
+  const rl = parseDeck('V1 in 0 1 AC 1\nL1 in out 1m\nR1 out 0 1');
   close(solve(rl, { frequency: 1000 / (2 * Math.PI) }).quadrature.out, -0.5);
   close(solve(rl).voltages.out, 1);
 });

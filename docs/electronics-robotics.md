@@ -21,6 +21,7 @@ D5 drives a 1 kΩ resistor leading to A0; a 1 µF capacitor goes from A0 to grou
 ```sh
 arduino-cli compile --fqbn arduino:avr:uno --output-dir "$out/robot" experiments/electronics-robotics/UnoLineFollower
 node experiments/electronics-robotics/uno-robot.mjs "$out/robot/UnoLineFollower.ino.hex" --trace > nominal.json
+node experiments/electronics-robotics/uno-robot.mjs "$out/robot/UnoLineFollower.ino.hex" --payload=heavy --surface=smooth --trace > heavy.json
 node experiments/electronics-robotics/uno-robot.mjs "$out/robot/UnoLineFollower.ino.hex" --fault=weak-battery --trace > weak-battery.json
 ```
 

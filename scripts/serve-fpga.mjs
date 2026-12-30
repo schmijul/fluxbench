@@ -54,13 +54,14 @@ async function parseBody(req, limit = maxRequest) {
 }
 
 async function assetAt(pathname) {
-  const relative = pathname === '/' ? 'index.html' : pathname.slice(1);
+  const relative = pathname.endsWith('/') ? pathname.slice(1) + 'index.html' : pathname.slice(1);
   const target = await realpath(path.resolve(assets, relative));
   const inside = path.relative(assets, target);
   if (!inside || inside === '..' || inside.startsWith('..' + path.sep) || path.isAbsolute(inside)) {
     throw new Error('Invalid asset path.');
   }
-  const type = types[path.extname(target)];
+  const notice = ['THIRD_PARTY_NOTICES.txt', path.join('robotics', 'vendor', 'THREE-LICENSE.txt')].includes(inside);
+  const type = notice ? 'text/plain; charset=utf-8' : types[path.extname(target)];
   if (!type) throw new Error('Unknown asset type.');
   return { data: await readFile(target), type };
 }
@@ -167,10 +168,10 @@ export async function startFpgaServer({
 
 async function main() {
   const { values } = parseArgs({
-    options: { 'uno-firmware': { type: 'boolean' }, port: { type: 'string' }, 'usrp-runtime': { type: 'string' }, help: { type: 'boolean', short: 'h' } },
+    options: { 'exit-on-stdin-end': { type: 'boolean' }, 'uno-firmware': { type: 'boolean' }, port: { type: 'string' }, 'usrp-runtime': { type: 'string' }, help: { type: 'boolean', short: 'h' } },
   });
   if (values.help) {
-    console.log('Usage: node scripts/serve-fpga.mjs [--port 4174] [--uno-firmware] [--usrp-runtime /path/to/virtual-only-runtime]');
+    console.log('Usage: node scripts/serve-fpga.mjs [--port 4174] [--exit-on-stdin-end] [--uno-firmware] [--usrp-runtime /path/to/virtual-only-runtime]');
     return;
   }
   const port = Number(values.port ?? 4174);
@@ -179,7 +180,14 @@ async function main() {
     port, unoFirmware: values['uno-firmware'] === true,
     usrpRuntime: values['usrp-runtime'] ? path.resolve(values['usrp-runtime']) : undefined,
   });
-  const close = () => void server.close();
+  const close = () => {
+    if (values['exit-on-stdin-end']) process.stdin.pause();
+    void server.close();
+  };
+  if (values['exit-on-stdin-end']) {
+    process.stdin.once('end', close);
+    process.stdin.resume();
+  }
   process.once('SIGINT', close);
   process.once('SIGTERM', close);
   console.log('Fluxbench FPGA workbench\n' + server.url);

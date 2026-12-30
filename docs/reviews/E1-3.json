@@ -1,0 +1,48 @@
+{
+  "node": "E1",
+  "commit": "3509e30e983e3a3eb89b3897e617b803c9dbf758",
+  "reviewer": "review_e1_3",
+  "verdict": "accepted",
+  "cases": [
+    {
+      "inputs": "0.25 mAh, SOC 0.6, fixed 0.24 ohm, 12 J/K, 30 degC. Demand 0.9/1.5/0.9/1.4 A to 100/250/500/800 ms.",
+      "reference": "Initial 0.54 C. Deliver 0.09, 0.225, 0.225, 0 C, disconnect at 500 ms. Sum I R dQ / C gives 0.01242 K.",
+      "outcome": "Pass. SOC 0.5/0.25/0/0 and bus 3.384/2.940/0/0 V. Final two temperatures both 30.01242 degC."
+    },
+    {
+      "inputs": "1 microAh at 10%, 0.7 A demand, fixed 0.34 ohm, 100 J/K.",
+      "reference": "0.00036 C runs for 514285.714 ns. Expected rise 0.7*0.34*0.00036/100 K.",
+      "outcome": "Pass. 2.762 V at 514285 ns, disconnected at 514286 ns. Temperature 25.0000008568 degC at disconnect and 1 ms."
+    },
+    {
+      "inputs": "Right wheel jam at 313.4 ms, dropout 0.60 V. All coupled cases use 0.2/0.1 ms steps with corresponding RF sampling.",
+      "reference": "Stall drives current towards bus/2, pushing bus under 3.6 V reset threshold. Shorted winding damping gives 0.125/(0.8+9/2) s time constant, about 95 ms to brake from 0.56 to 0.01 m/s.",
+      "outcome": "Pass. Current above 1 A at 313.8/313.6 ms, bus below 3.6 at 314.2/313.8, rail below 3 at 314.4/313.9, reset 314.6/314.0, disable 314.8/314.1, reset release 315.6/314.5, stop 409.2/408.8. All measured edges differ by under 0.36% of elapsed time."
+    },
+    {
+      "inputs": "Same jam, dropout 0.09 V.",
+      "reference": "Free wheel steady current 0.8 Vbus/10.6 from force balance. With one stalled motor Vbus approximately 4.183/(1+0.34*(0.5+0.8/10.6)) = 3.50 V, sufficient for nominal rail.",
+      "outcome": "Pass. Both give 3.49962 V bus, 1.749 A stalled winding, 3.3 V rail and full duty at 500 ms. No reset after jam."
+    },
+    {
+      "inputs": "No jam, dropout 0.60 V.",
+      "reference": "Two free motors give bus 4.183/(1+0.34*1.6/10.6) near 3.979 V and speed 3 Vbus/10.6 near 1.126 m/s.",
+      "outcome": "Pass. Both give 3.979 V and 1.12613 m/s at 500 ms with full duty and no reset after 313.4 ms."
+    },
+    {
+      "inputs": "No jam, RF cut at 291.8 ms during packet transit.",
+      "reference": "Last transmit at 280 ms should arrive at 295 ms, then 45 ms watchdog expires at 340 ms.",
+      "outcome": "Pass. Last pulse 295 ms, zero duty at 340 ms and stop at 450.8/451 ms. All eight coupled runs provided simulated assumption labels and numeric outputs."
+    },
+    {
+      "inputs": "Packets from 1.2 m moving out at 2 m/s, 1 mW reference, floor 0.5 mW, period 32 ms, latency 7 ms.",
+      "reference": "Cross sqrt(2) m after 107.1 ms. Only 32/64/96 ms frames should arrive. At 200 ms expect 1/1.6^2 mW.",
+      "outcome": "Pass. Both resolutions gave only 39/71/103 ms pulses and final level 0.390625 mW."
+    }
+  ],
+  "commands": {
+    "rev3e": "cd /workspace/E1 && . /workspace/scratch/graph-env && python - <<'PY'\nfrom fluxbench import engine_firmware,shared\ndef base():\n return shared.load('examples/fluxbot-one-coupled.json')\nd=base()\nfor k,v in dict(capacity=.00025,soc=.6,coefficient=0,resistance_25=.24,heat_capacity=12,temperature=30).items(): d['domains']['battery']['parameters'][k]['value']=v\npack=shared.engine('battery');pack.load(shared.seal(d)['domains']['battery'])\nfor t,i in [(100,.9),(250,1.5),(500,.9),(800,1.4)]:\n pack.apply('load',i);print(t,pack.step(t*10**6),pack.params['soc'],pack.params['temperature'])\nfor opt in ['weak','good','free','fade']:\n for step in (200000,100000):\n  d=base()\n  for m in d['domains'].values():m['step_ns']=step\n  d['domains']['radio']['parameters']['rate']['value']*=200000//step\n  d['domains']['regulator']['parameters']['dropout']['value']=.09 if opt=='good' else .6\n  e=d['events'][0];e.update(domain='right_wheel',at_ns=313400000)\n  if opt=='free':d['events']=[]\n  if opt=='fade':e.update(domain='radio',port='amplitude',at_ns=291800000,input={'value':0,'unit':'sqrt(mW)'})\n  r=shared.run(shared.seal(d))['results']\n  a={}\n  for o in r:\n   assert o['value']!=None and o['simulated'] and 'simulated assumption' in o['source'],o\n   a.setdefault(o['domain'],{})[o['time_ns']]=o['value']\n  print(opt,step,'last pulse',max(t for t,x in a['packets'].items() if x)/1e6)\n  for n,p in [('right_wheel',lambda x:x<.05),('right_motor',lambda x:x>1),('battery',lambda x:x<3.6),('regulator',lambda x:x<3),('supervisor',bool),('firmware',lambda x:x==0),('chassis',lambda x:abs(x)<.01)]:\n   b=a[n];print(n,[t/1e6 for t,x in b.items() if t>313400000 and p(x)!=p(b[t-step])][:8],b[313400000],b[500000000])\nPY",
+    "rev3odd": "cd /workspace/E1 && . /workspace/scratch/graph-env && python - <<'PY'\nfrom fluxbench import engine_firmware,shared\nd=shared.load('examples/fluxbot-one-coupled.json')\nfor k,v in dict(capacity=.000001,soc=.1,coefficient=0).items():d['domains']['battery']['parameters'][k]['value']=v\np=shared.engine('battery');p.load(shared.seal(d)['domains']['battery'])\np.apply('load',.7)\nfor t in (514285,514286,1000000):\n print(t,p.step(t),p.params['soc'],p.params['temperature'])\nPY",
+    "rev3rf": "cd /workspace/E1 && . /workspace/scratch/graph-env && python - <<'PY'\nfrom fluxbench import engine_firmware,shared\nd=shared.load('examples/fluxbot-one-coupled.json')\nm=d['domains']['packets']['parameters']\nfor k,v in dict(range_m=1.2,floor=.5,period=32,latency=7).items():m[k]['value']=v\nfor step in (200000,100000):\n d['domains']['packets']['step_ns']=step\n p=shared.engine('packets');p.load(shared.seal(d)['domains']['packets'])\n p.apply('power',1);p.apply('speed',2)\n print([t/1e6 for t in range(step,200000001,step) if p.step(t)],p.distance,p.level)\nPY"
+  }
+}

@@ -47,7 +47,7 @@ The bundled FIR also compares each lane against an independent numerical convolu
 
 | Symptom | Check |
 | --- | --- |
-| **Simulator unavailable** | Open the loopback URL printed by `npm start`. Verify Verilator 5 or later is available on the server's PATH. |
+| **Simulator unavailable** | Open the loopback URL printed by `npm start`. Check Verilator 5 or later and run the [Linux sandbox probe](ubuntu.md#native-hdl-and-firmware) as the server user. |
 | Compilation fails | Read the diagnostic below **Run HDL**. Check the module name, required port names and widths, and the reported HDL line. |
 | Input plots are absent | Confirm the selected FPGA has a connected source with imported samples. |
 | Output plots are absent | Connect a Signal Monitor and check that your block asserts `out_valid`. If it pipelines output, increase **Tail cycles**. |

@@ -3,7 +3,7 @@ import {createRobotMesh,applyMaterialStyle} from './mesh-robot.mjs';
 import {createAssemblyDrawing,createDrawingContext} from './assembly-drawing.mjs';
 import {movableParts,emptyLayout,clampPose} from './assembly-layout.mjs';
 import {catalog} from './component-project.mjs';
-import {terminals} from './connectivity.mjs';
+import {terminals,endpointKey,edgeKey} from './connectivity.mjs';
 
 export function createWebGLView(canvas,{onSelect=()=>{},onLayout=()=>{},onProjectPose=()=>{}}={}) {
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
@@ -40,6 +40,16 @@ export function createWebGLView(canvas,{onSelect=()=>{},onLayout=()=>{},onProjec
   const templates=Object.fromEntries(Object.keys(catalog).map(type=>{
     const mesh=groups[type].clone(true);mesh.position.set(0,0,0);mesh.quaternion.identity();
     mesh.traverse(o=>{delete o.userData.partId;if(o.isMesh&&sensors.some(sensor=>sensor.material===o.material)){o.material=o.material.clone();o.material.emissive.setHex(0x000000);o.material.emissiveIntensity=0;}});
+    // The driver template gets a separate generic control header. It is not
+    // a manufacturer footprint; the stock robot mesh remains unchanged.
+    if(type==='driver'){
+      const header=new T.Mesh(new T.BoxGeometry(.0102,.004,.0026),new T.MeshStandardMaterial({color:0x26282d,roughness:.75}));
+      header.position.set(-.01519,.0039,.0134);mesh.add(header);
+      for(const t of terminals[type].filter(t=>t.kind==='signal')){
+        const contact=new T.Mesh(new T.BoxGeometry(.00065,.0025,.00065),new T.MeshStandardMaterial({color:0xc49a5b,metalness:.7,roughness:.35}));
+        contact.position.set(t.position[0],t.position[1]-.00125,t.position[2]);mesh.add(contact);
+      }
+    }
     // Catalog-only motor contacts on the upper gearbox housing; original simulation mesh stays unchanged.
     if(type.startsWith('motor-'))for(const t of terminals[type]){
       const contact=new T.Mesh(new T.BoxGeometry(.002,.003,.002),new T.MeshStandardMaterial({color:0xc9a35a,metalness:.7,roughness:.35}));
@@ -59,13 +69,19 @@ export function createWebGLView(canvas,{onSelect=()=>{},onLayout=()=>{},onProjec
   function poseOf(id){return custom?project.find(p=>p.id===id)?.pose:layout[id]}
   function refreshWires(){
     for(const mesh of [...wiresRoot.children]){mesh.geometry.dispose();mesh.removeFromParent();}
-    const positions=[];
+    const positions=[],incident=new Map();
+    for(const w of wires)for(const e of [w.from,w.to]){const key=endpointKey(e);if(!incident.has(key))incident.set(key,[]);incident.get(key).push(edgeKey(w));}
+    for(const keys of incident.values())keys.sort();
     for(const w of wires){
       const a=customGroups[w.from.part],b=customGroups[w.to.part];if(!a||!b)continue;
       const ta=terminals[a.userData.type].find(t=>t.id===w.from.port),tb=terminals[b.userData.type].find(t=>t.id===w.to.port);
       const point=(g,t)=>customRoot.worldToLocal(g.children[0].localToWorld(new T.Vector3(...t.position)));
-      const start=point(a,ta),end=point(b,tb),h=Math.max(start.y,end.y)+.018;
-      const first=start.clone(),last=end.clone();first.y=h;last.y=h;
+      const start=point(a,ta),end=point(b,tb);
+      const aa=incident.get(endpointKey(w.from)),bb=incident.get(endpointKey(w.to)),key=edgeKey(w);
+      const branch=aa.length>1||bb.length>1;
+      const rise=(keys)=>keys.length>1?keys.indexOf(key)/(keys.length-1)*.012:0;
+      const h=Math.max(start.y,end.y)+.018+Math.max(rise(aa),rise(bb));
+      const first=branch?start.clone().lerp(end,.08):start.clone(),last=branch?end.clone().lerp(start,.08):end.clone();first.y=h;last.y=h;
       const curve=new T.CatmullRomCurve3([start,first,last,end]);
       const wire=new T.Mesh(new T.TubeGeometry(curve,24,.0011,8,false),wireMaterials[ta.kind]);wiresRoot.add(wire);
       positions.push([start.toArray(),end.toArray()]);

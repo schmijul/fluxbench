@@ -1,20 +1,20 @@
 import { runJob } from './jobs.mjs';
-import { inspect, maxParts, previewParts, referenceLadder, wireBus } from './circuit-models.mjs';
+import { inspect, maxParts, previewParts, referenceLadder, wireBus, modelOptions, modelSign } from './circuit-models.mjs';
 import { importXML, exportXML, billOfMaterials, maxXmlBytes } from './circuit-kicad.mjs';
 import { compareTraces } from './circuit-compare.mjs';
-import { kinds, parseValue, normalize, nets, modes, deck, parseDeck } from './circuit-solver.mjs';
+import { kinds, parseValue, normalize, nets, modes, deck, parseDeck, migrateCircuitSources, hasLC } from './circuit-solver.mjs';
 
 const examples = {
-  buffer: ['Op-amp follower', 'V1 in 0 1\nO1 out 0 in out 10k\nR1 out 0 1k', 'op'],
+  buffer: ['Op-amp follower', 'V1 in 0 1 AC 1\nO1 out 0 in out 10k\nR1 out 0 1k', 'op'],
   regulator: ['3.3 V regulator', 'V1 in 0 5\nU1 out 0 in 3.3\nR1 out 0 100', 'op'],
   ladder: ['1,001 parts · Local', null, 'op'],
   npn: ['NPN common emitter', 'V1 in 0 5\nR1 in out 1k\nV2 base 0 0.65', 'op'],
   mos: ['NMOS load', 'V1 in 0 5\nR1 in out 1k\nV2 gate 0 1.5', 'op'],
-  rc: ['RC low-pass', 'V1 in 0 1\nR1 in out 1k\nC1 out 0 100n', 'ac'],
-  hp: ['RC high-pass', 'V1 in 0 1\nC1 in out 100n\nR1 out 0 1k', 'ac'],
-  divider: ['Voltage divider', 'V1 in 0 5\nR1 in out 10k\nR2 out 0 10k', 'op'],
+  rc: ['RC low-pass', 'V1 in 0 1 AC 1\nR1 in out 1k\nC1 out 0 100n', 'ac'],
+  hp: ['RC high-pass', 'V1 in 0 1 AC 1\nC1 in out 100n\nR1 out 0 1k', 'ac'],
+  divider: ['Voltage divider', 'V1 in 0 5 AC 5\nR1 in out 10k\nR2 out 0 10k', 'op'],
   led: ['LED bias', 'V1 in 0 5\nR1 in out 330\nC1 out 0 1n', 'op'],
-  rlc: ['RLC low-pass', 'V1 in 0 1\nR1 in mid 12\nL1 mid out 1m\nC1 out 0 100n', 'ac'],
+  rlc: ['RLC low-pass', 'V1 in 0 1 AC 1\nR1 in mid 12\nL1 mid out 1m\nC1 out 0 100n', 'ac'],
 };
 function preset(name = 'rc') {
   const [, src, mode] = examples[name];
@@ -59,6 +59,11 @@ const symbols = {
   I: 'M-50 0H-20A20 20 0 1 0 20 0A20 20 0 1 0 -20 0M20 0H50M-10 0H10L3 -6M10 0L3 6',
   D: 'M-50 0H-11V-14L11 0L-11 14V0M11 -14V14M11 0H50',
 };
+// A1 fixture v1 (docs/spice.md). Simulated assumptions only.
+const fullDiode = { value: 2.52e-9, emission: 1.752, rs: .568, cjo: 3e-12, m: .4, tt: 4e-9, bv: 100, ibv: 1e-4 };
+const diodeFields = Object.keys(fullDiode).filter(k => k !== 'value');
+const fullModel = p => p.model === 'fb-d-full-1';
+const modelLabels = { 'fb-d-full-1': 'Full diode (ngspice)', 'fb-d-is-custom-1': 'Shockley diode (IS, N, RS)', 'fb-q-1': 'NPN', 'fb-q-pnp-1': 'PNP', 'fb-m-1': 'NMOS', 'fb-m-pmos-1': 'PMOS', 'fb-d-1': 'Legacy diode / LED (Vf)', 'fb-d-is-n1-1': 'Shockley diode (IS, N=1)', 'fb-d-is-n2-1': 'Shockley diode (IS, N=2)' };
 const text = (el, v) => {
   el.textContent = v;
   return el;
@@ -149,7 +154,7 @@ function drawing(parts, selected, from, probe) {
       '<g transform="rotate(' +
       (p.vertical ? 90 : 0) +
       ')"><rect x="-38" y="-28" width="76" height="56" rx="8"/><path d="' +
-      symbols[t] +
+      (p.model === 'fb-q-pnp-1' ? 'M-50 0H-24L-7 12M-14 12H14M7 12L24 0H50M14 3L7 12L18 11M0 12V50' : symbols[t]) +
       '"/></g>' +
       '<text text-anchor="' +
       (p.vertical ? 'start' : 'middle') +
@@ -158,13 +163,13 @@ function drawing(parts, selected, from, probe) {
       '" y="' +
       y +
       '">' +
-      p.id +
+      p.id + (modelSign(p.model) < 0 ? ' ' + modelLabels[p.model] : '') +
       '<tspan x="' +
       x +
       '" dy="18">' +
       eng(p.value) +
       ' ' +
-      kinds[t][1].split(' ')[0] +
+      (fullModel(p) || p.model?.startsWith('fb-d-is-') ? 'A' : kinds[t][1].split(' ')[0]) +
       '</tspan></text></g>';
   }
   for (const p of points) {
@@ -209,6 +214,7 @@ function drawing(parts, selected, from, probe) {
 }
 
 export const defaults = {
+  acSourceVersion: 2,
   start: 10,
   stop: 1e6,
   duration: 0.001,
@@ -263,7 +269,17 @@ export function mount(root, api) {
       <section class="card stack">
         <div class="row"><h3>Component</h3><span class="cc-spacer"></span><select data-current aria-label="Selected component"></select></div>
         <div data-edit class="stack">
+          <label class="field" data-modelrow>Model<select data-model aria-label="Semiconductor model"></select></label>
+          <label class="field" data-emissionrow>Emission coefficient N<input data-emission autocomplete="off"></label>
+          <label class="field" data-rsrow>Series resistance (Ω)<input data-rs autocomplete="off"></label>
+          <label class="field" data-cjorow>Zero-bias capacitance CJO (F)<input data-cjo autocomplete="off"></label>
+          <label class="field" data-mrow>Grading coefficient M<input data-m autocomplete="off"></label>
+          <label class="field" data-ttrow>Transit time TT (s)<input data-tt autocomplete="off"></label>
+          <label class="field" data-bvrow>Breakdown voltage BV (V)<input data-bv autocomplete="off"></label>
+          <label class="field" data-ibvrow>Breakdown current IBV (A)<input data-ibv autocomplete="off"></label>
+          <label class="field" data-kprow>KP (A/V²)<input data-kp autocomplete="off"></label>
           <label class="field"><span data-unit></span><input data-value autocomplete="off"></label>
+          <label class="field" data-acrow><span data-acunit></span><input data-ac autocomplete="off"></label>
           <div class="cc-pair"><label class="field">From<input data-a list="cc-nets" maxlength="14"></label><label class="field">To<input data-b list="cc-nets" maxlength="14"></label></div>
           <div class="cc-pair" data-controls><label class="field"><span data-ctitle></span><input data-c list="cc-nets" maxlength="14"></label><label class="field">Control −<input data-d list="cc-nets" maxlength="14"></label></div>
           <datalist id="cc-nets"></datalist>
@@ -422,15 +438,55 @@ export function mount(root, api) {
     $('current').value = selected || '';
     $('edit').hidden = !p;
     if (!p) return;
-    text($('unit'), kinds[p.id[0]].slice(0, 2).join(' · '));
+    const opts = modelOptions(p.id[0]);
+    $('modelrow').hidden = opts.length === 1;
+    $('model').replaceChildren();
+    for (const id of opts) option($('model'), id, modelLabels[id] || id);
+    $('model').value = p.model;
+    $('model').onchange = () => {
+      try {
+        const newModel = $('model').value;
+        const value = p.id[0] === 'D' ? (newModel === 'fb-d-1' ? 2 : 1e-14) : p.value;
+        const next = { ...p, model: newModel, value };
+        if (fullModel(next)) Object.assign(next, fullDiode);
+        else if (fullModel(p)) for (const field of diodeFields) delete next[field];
+        const updated = normalize([next])[0];
+        for (const field of diodeFields) delete p[field];
+        Object.assign(p, updated);
+        save();
+      } catch (e) { error(e.message); $('model').value = p.model; }
+    };
+    for (const field of diodeFields) {
+      $(field + 'row').hidden = !fullModel(p) &&
+        !(p.model === 'fb-d-is-custom-1' && ['emission', 'rs'].includes(field));
+      $(field).value = p[field] ?? '';
+      $(field).onchange = () => {
+        try { Object.assign(p, normalize([{ ...p, [field]: $(field).value }])[0]); save(); }
+        catch (e) { error(e.message); $(field).value = p[field]; }
+      };
+    }
+    $('kprow').hidden = p.id[0] !== 'M';
+    $('kp').value = p.kp ?? 0.01;
+    $('kp').onchange = () => {
+      try { const next = normalize([{ ...p, kp: $('kp').value }])[0]; delete p.kp; Object.assign(p, next); save(); }
+      catch(e) { error(e.message); $('kp').value = p.kp ?? 0.01; }
+    };
+    text($('unit'), fullModel(p) || p.model?.startsWith('fb-d-is-') ? 'Saturation current · A' : (modelLabels[p.model] || kinds[p.id[0]][0]) + ' · ' + kinds[p.id[0]][1]);
+    $('acrow').hidden = !'VI'.includes(p.id[0]);
+    text($('acunit'), 'Signed AC amplitude · ' + (p.id[0] === 'V' ? 'V' : 'A'));
+    $('ac').value = p.ac ?? 0;
+    $('ac').onchange = () => {
+      try { Object.assign(p, normalize([{ ...p, ac: $('ac').value }])[0]); save(); }
+      catch(e) { error(e.message); $('ac').value = p.ac ?? 0; }
+    };
     $('sheet').value = p.sheet || '';
     const kind = p.id[0];
     const notes = {
       O: 'From output to common. Control + and − are high impedance inputs. Soft ±10 V limit, ideal bandwidth. Supply current omitted.',
       U: 'From output to common. Input supplies the load current. Ideal regulation with 0.3 V dropout. No quiescent load or current limit.',
-      D: 'From anode to cathode. Enter forward voltage at 10 mA, n = 2.',
+      D: fullModel(p) ? 'Anode to cathode. Defaults are simulated 1N4148 assumptions. Use local ngspice.' : p.model === 'fb-d-1' ? 'From anode to cathode. Enter forward voltage at 10 mA, N = 2.' : 'Shockley model. Enter saturation current IS in A. Use the custom model for series resistance. Breakdown is unsupported.',
       Q: 'Collector → emitter. Ebers–Moll, saturation current 10 fA, reverse gain 1. No parasitics.',
-      M: 'Drain → source. Square law, K = 10 mA/V². Vds ≥ 0 only, no body diode.',
+      M: 'Drain → source. Square law; positive threshold magnitude, channel-oriented voltage only, no body diode.',
       E: 'Ideal voltage-controlled voltage source. Output = gain × differential input. No supply or bandwidth limits.',
     };
     text(
@@ -687,6 +743,7 @@ export function mount(root, api) {
     hz: 'Test frequency (Hz)',
     tune: 'Component to vary',
     target: 'Target AC magnitude (V)',
+    temperature_c: 'Temperature (°C, ngspice)',
     ppm: 'R drift (ppm/°C)',
     pin: 'Lab output',
     feedback: 'Feed probe to Lab input',
@@ -696,7 +753,9 @@ export function mount(root, api) {
   function settings() {
     const area = $('settings');
     area.replaceChildren();
-    const keys = controls[state.mode];
+    const keys = [...controls[state.mode]];
+    if (state.mode !== 'temp' && (state.parts.some(fullModel) || state.temperature_c !== undefined))
+      keys.push('temperature_c');
     area.hidden = !keys.length;
     for (const key of keys) {
       if (!state.feedback && ['lowThreshold', 'highThreshold'].includes(key)) continue;
@@ -724,7 +783,7 @@ export function mount(root, api) {
         option(el, 'pulse', 'Pulse');
       }
       if (key === 'pin' || key === 'feedback') for (let i = 2; i <= 13; i++) option(el, i, 'D' + i);
-      el.value = state[key];
+      el.value = key === 'temperature_c' ? state[key] ?? 27 : state[key];
       el.onchange = () => {
         try {
           state[key] =
@@ -732,7 +791,7 @@ export function mount(root, api) {
           save();
         } catch (e) {
           error(e.message);
-          el.value = state[key];
+          el.value = key === 'temperature_c' ? state[key] ?? 27 : state[key];
         }
       };
     }
@@ -800,7 +859,7 @@ export function mount(root, api) {
         table,
         text(
           document.createElement('p'),
-          'Signed from first to second pin. Negative power means delivered to the circuit. NPN current is collector current. Power includes base drive and regulator input current.',
+          'Signed from first to second pin. Negative power means delivered to the circuit. BJT current is collector current. Power includes base drive and regulator input current.',
         ),
       );
       for (const [id, v] of Object.entries(op.voltages)) rows.push(['net_' + id, v, '', '']);
@@ -873,11 +932,14 @@ export function mount(root, api) {
     text($('diagnostics').querySelector('summary'), 'Connections · ' + findings.length + ' to review');
     text($('diagnostics').querySelector('p'), findings.join(' '));
     $('csv').disabled = true;
-    const local = state.parts.length > previewParts;
+    const lc = hasLC(state.parts) && ['step','transient'].includes(state.mode);
+    const full = state.parts.some(fullModel);
+    const fixedTemp = state.mode !== 'temp' && (state.temperature_c ?? 27) !== 27;
+    const local = full || fixedTemp || lc || state.parts.length > previewParts;
     text(
       $('engine'),
-      local
-        ? 'Local ngspice required. The schematic shows up to 32 parts per page. The solver uses all parts.'
+      full || fixedTemp ? 'Local ngspice required for full diodes or custom temperatures.' : local
+        ? (lc ? 'Unsupported browser LC transient: local ngspice required.' : 'Local ngspice required. The schematic shows up to 32 parts per page. The solver uses all parts.')
         : 'Browser preview · generic devices at 27 °C. Use 1k, 2meg or 100n. Net 0 is ground.',
     );
     if (errors.length) {
@@ -890,7 +952,7 @@ export function mount(root, api) {
       text(
         $('result'),
         state.mode === 'gpio'
-          ? 'Lab GPIO drive supports up to 32 parts. Select another mode for local ngspice.'
+          ? 'Lab GPIO drive requires the browser preview. Select another mode for local ngspice.'
           : 'Run with ngspice in Fluxbench Local to analyze all ' +
               state.parts.length.toLocaleString('en-US') +
               ' parts.',
@@ -925,7 +987,7 @@ export function mount(root, api) {
   }
   try {
     const input = api.read();
-    if (input?.parts) state.parts = normalize(input.parts);
+    if (input?.parts) state.parts = input.acSourceVersion === 2 ? normalize(input.parts) : migrateCircuitSources(input.parts);
     if (Object.hasOwn(modes, input?.mode)) state.mode = input.mode;
     if (typeof input?.probe === 'string') state.probe = input.probe;
     if (typeof input?.tune === 'string') state.tune = input.tune;
