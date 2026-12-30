@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Workbench OFDM replay now adds thermal noise with the receiver's noise figure before decoding. The probe reports RX signal power, noise power and SNR even when decoding fails. Previously, a noise-free replay could decode through 105 dB of loss. Cable samples and SC16 exports are unchanged. This replay omits amplifier noise, fading, interference, frequency offset and phase noise. See [OFDM message packets](docs/iq-packet.md).
+
 - Shared v4 solves the FluxBot winding currents and pack voltage simultaneously. V1–v3 retain their time stepping. See [the corrected simulated bench](docs/fluxbot-one.md).
 
 - The [January 1N4148 trial](docs/lab/README.md) freezes 12 manual settings, measured-current interpolation and an absolute error decision. No hardware results yet.

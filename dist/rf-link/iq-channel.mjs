@@ -39,6 +39,27 @@ function uniformSource(seed) {
   return () => ((next() >>> 5) * 67_108_864 + (next() >>> 6)) / 9_007_199_254_740_992;
 }
 
+// The mean power of the transmitted frame represents the configured TX level.
+export function iqUnitPowerDbm(txPowerDbm, inputPowerDbm) {
+  if (inputPowerDbm === null) throw new Error('The input is all zero; pass unitPowerDbm to set its scale');
+  return txPowerDbm - inputPowerDbm;
+}
+
+export function receiverNoise(sampleRate, noiseFigureDb, unitPowerDbm, seed = 1) {
+  if (!finiteIn(noiseFigureDb, 0, 100)) throw new Error('RX noiseFigureDb must be between 0 and 100 dB');
+  const powerDbm = noisePowerDbm(sampleRate, noiseFigureDb);
+  const sigma = Math.sqrt(10 ** ((powerDbm - unitPowerDbm) / 10) / 2);
+  const uniform = uniformSource(seed);
+  return {
+    powerDbm,
+    add(i, q) {
+      const radius = sigma * Math.sqrt(-2 * Math.log(1 - uniform()));
+      const angle = 2 * Math.PI * uniform();
+      return [i + radius * Math.cos(angle), q + radius * Math.sin(angle)];
+    },
+  };
+}
+
 function usrp(state, id, role) {
   const part = Array.isArray(state?.parts) ? state.parts.find(candidate => candidate?.id === id) : null;
   if (!part || part.type !== 'usrp') {
@@ -123,19 +144,10 @@ export function runIqChannel(state, samples, options) {
   const txPowerDbm = tx.txPower;
   const gainDb = rxPowerDbm - txPowerDbm;
   const inputPowerDbm = energy > 0 ? 10 * Math.log10(energy / count) : null;
-  let unitPowerDbm = settings.unitPowerDbm;
-  if (unitPowerDbm === null) {
-    if (inputPowerDbm === null) throw new Error('The input is all zero; pass unitPowerDbm to set its scale');
-    unitPowerDbm = txPowerDbm - inputPowerDbm;
-  }
-
-  let noiseFigureDb = null, noisePowerDbm_ = null, sigma = 0;
-  if (noise) {
-    noiseFigureDb = rx.noiseFigureDb;
-    if (!finiteIn(noiseFigureDb, 0, 100)) throw new Error(`RX “${rxId}” noiseFigureDb must be between 0 and 100 dB`);
-    noisePowerDbm_ = noisePowerDbm(sampleRate, noiseFigureDb);
-    sigma = Math.sqrt(10 ** ((noisePowerDbm_ - unitPowerDbm) / 10) / 2);
-  }
+  const unitPowerDbm = settings.unitPowerDbm ?? iqUnitPowerDbm(txPowerDbm, inputPowerDbm);
+  const noiseFigureDb = noise ? rx.noiseFigureDb : null;
+  const receiver = noise ? receiverNoise(sampleRate, noiseFigureDb, unitPowerDbm, seed) : null;
+  const noisePowerDbm_ = receiver?.powerDbm ?? null;
   const rxFullScaleDbm = sc16 ? rx.rxFullScaleDbm : null;
   if (sc16 && !finiteIn(rxFullScaleDbm, -300, 300)) throw new Error(`RX “${rxId}” rxFullScaleDbm must be between -300 and 300 dBm`);
 
@@ -147,7 +159,6 @@ export function runIqChannel(state, samples, options) {
   let gr = amplitude * Math.cos(phase), gi = amplitude * Math.sin(phase);
   if (phaseDeg === 0) gi = 0;
   const complexGain = [gr, gi];
-  const uniform = noise ? uniformSource(seed) : null;
   const output = new Float64Array(samples.length);
   for (let n = 0; n < count; n += 1) {
     let yr = 0, yi = 0;
@@ -160,12 +171,7 @@ export function runIqChannel(state, samples, options) {
       yr = gr * xr - gi * xi;
       yi = gr * xi + gi * xr;
     }
-    if (noise) {
-      const radius = sigma * Math.sqrt(-2 * Math.log(1 - uniform()));
-      const angle = 2 * Math.PI * uniform();
-      yr += radius * Math.cos(angle);
-      yi += radius * Math.sin(angle);
-    }
+    if (receiver) [yr, yi] = receiver.add(yr, yi);
     output[2 * n] = yr;
     output[2 * n + 1] = yi;
   }
