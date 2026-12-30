@@ -73,7 +73,7 @@ python3 tests/python/accept_kicad.py
   reliable speedup or performance on an ordinary laptop. Run
   `python3 examples/python/benchmark_clocked_awgn.py` and inspect the
   printed rate. Success verifies signal quality, not the 20 MS/s target.
-- E1 reopened after the [historical v3 review](reviews/E1-3.json). See the [simulated roller bench](fluxbot-one.md).
+- [E1 v4 review](reviews/E1-5.json) supersedes the [v3 review](reviews/E1-3.json). See the [simulated roller bench](fluxbot-one.md).
   The 350 ms jam raises simulated current from 0.302 to 1.775 A. Pack
   voltage falls from 3.978 to 3.549 V. The controller resets at 350.8 ms
   and the bench stops at 445.4 ms. The control regulator avoids the reset.
@@ -111,3 +111,39 @@ and zero skips. Counts refer to test cases, not measurements.
 At that checkpoint nine nodes were accepted. Consult the current state for reopened work. A2 and C2 have reviewed software on the branch
 and remain blocked for the reasons above. No main-branch merge or release
 is part of this run.
+
+## Post-acceptance corrections from 96bfed6
+
+The [January protocol](lab/README.md) replaces the 24-point CC workflow
+for the physical trial. The old prediction and examples remain available
+for reproduction. A2 stays blocked. The independent review compared 360
+simulated points to direct ngspice, with maximum difference 2.855 µV.
+The lab protocol specifies the distinction between the planning band
+and the 40 mV pre-fit decision.
+
+The [dynamic matrix](reviews/E1-5.json) covers four resolutions and
+seven regulator settings. E1 was reopened and independently accepted
+after the moving-wheel reference replaced the fixed-speed assumption.
+E2's existing outage tests ran again. No additional nodes were started.
+
+Use the environment above and run the following from the checkout.
+
+```sh
+sha256sum -c docs/lab/prediction.sha256
+python3 -m fluxbench.passport verify
+python3 -m unittest test_manual_passport test_passport test_diode
+python3 -m unittest test_bus_loop test_fluxbot test_coupled_budget test_link_loss
+python3 -m unittest test_000_environment test_mujoco_requirement
+```
+
+[MuJoCo prerequisite checks](reviews/mujoco-version.json) run first under
+default unittest discovery. A custom file pattern can omit the check.
+Wrong-version tests simulate package metadata, without running a different
+physics library.
+
+Full Linux integration checks after the correction passed 341 Python and
+457 Node tests without skips. One earlier full Node run failed the native
+openEMS reciprocity check. Three unchanged isolated runs produced maximum
+differences of 0.00007173, 0.00007704 and 0.00002181, below 0.0001.
+The subsequent full Node rerun passed. The source of variability remains
+unverified. Neither solver settings nor acceptance tolerances changed.
