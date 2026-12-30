@@ -21,4 +21,6 @@ For a completed Workbench replay, the mean power of the transmitted I/Q frame re
 
 The decoder adds the same seeded Gaussian noise as `runIqChannel` (seed 1) to a copy of the endpoint samples. Pausing, redrawing or moving along the cable cannot change the result. The cable trace and its SC16 export contain no receiver noise. This replay assumes exact frame timing and omits amplifier noise, fading, interference, frequency offset and phase noise.
 
+The probe shows a single run with seed 1, so near the decoding limit (about 4 to 11 dB SNR), one “Decoded” result does not mean the link is reliable.
+
 For example, at 0 dBm TX, 1 MS/s and 105 dB cable loss, the simulated signal is −105.0 dBm and noise is −106.0 dBm. The probe shows **No packet decoded at virtual RX** for `ARM UP` at this 1.0 dB SNR.
