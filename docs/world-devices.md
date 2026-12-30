@@ -83,12 +83,59 @@ An average squared magnitude of 1 in the RF stream corresponds to 1 mW or 0 dBm.
 | `dc_i`, `dc_q` | Complex offset in full-scale sample units. On TX it precedes the oscillator, which models carrier leakage. |
 | `bandwidth_hz` | Optional total baseband bandwidth for a one-pole filter, with a continuous-time cutoff at half the stated bandwidth. The discrete response approximates that cutoff when bandwidth is small relative to the sample rate. |
 | `tx_compression` | Nonnegative coefficient for soft gain compression proportional to input power. Zero disables compression. |
+| `tx_memory_s` | Nonnegative time constant in seconds for tracking power when `tx_compression` is active. Zero uses the original instantaneous limiter. |
 | `agc_target_dbfs` | Optional RX RMS target in dB relative to unit complex magnitude. AGC acts after the filter and ahead of the converter. |
 | `agc_time_constant_s`, `agc_max_gain_db` | Set the exponential averaging time and the maximum AGC boost or attenuation. |
 
 All optional impairments are available on the `ideal` profile. At its defaults, the ideal device passes any finite one-dimensional IQ array through with unit scaling and no clipping or noise. Hardware profiles supply illustrative full-scale power, noise figure and clock error. Set them to measured values when comparing against a particular radio.
 
 Counters in `stats` report processed samples and converter-clipped samples per direction. Each sample contributes at most one clip even if both components saturate. Filters, phase noise and AGC preserve state across blocks. AGC initializes its power estimate from the first input sample. `reset()` clears counters and running state. `to_dict()` and `from_dict()` round-trip settings, and a restored device starts with fresh state.
+
+## Checking the hardware effects
+
+The [isolated tests](../tests/python/test_rf_hardware.py) check the ideal
+profile with one impairment at a time. Phase noise has independent normal
+increments of variance `phase_noise_std_rad²`, with opposite TX and RX signs.
+A unit complex tone with Q-axis multiplier `q = 10^(iq_gain_db/20) exp(jφ)`
+produces desired and image amplitudes `(1+q)/2` and `(1-q)/2`, where φ is
+the IQ phase error in radians. A b-bit converter rounds each component
+to the nearest step of size `2^(1-b)`, ties to even, saturating at its
+signed code limits. After an input power step from A to B the AGC estimate
+at sample n of the new level is `B + (A-B) exp(-n/(rate τ))`, starting at
+n = 1. Gain is target RMS divided by estimated RMS, limited in both
+directions by `agc_max_gain_db`.
+
+For example, use `tx.configure(tx_compression=2, tx_memory_s=5e-6)`
+to apply soft compression with a 5 µs power detector. At physical sample
+rate F, let `a = exp(-1/(F tx_memory_s))`, or zero with memory off.
+For each filtered DAC sample x the simulated amplifier updates its mean
+square `P = a P + (1-a) |x|²` and emits `x / sqrt(1 + tx_compression P)`.
+The detector starts at zero and decays during idle intervals as if fed
+zeros. Resetting the device or changing the clock rate, compression or
+memory clears this state. A saved scenario omits the memory setting when
+it is zero. These equations describe simulated assumptions, without
+calibration to any hardware profile.
+
+## Clock and noise benchmark
+
+Run from the checkout with NumPy installed.
+
+```sh
+PYTHONPATH=python python3 examples/python/benchmark_clocked_awgn.py
+```
+
+The benchmark times `send` through `receive` on a fresh default World,
+including 129-tap sinc interpolation, tracing, 20 dB AWGN and +20 ppm RX
+sampling and carrier drift. It excludes setup, tone synthesis and checks.
+The nominal sample rate is 20 MHz. Every run checks measured SNR and
+compares the noise-subtracted waveform to the analytic shifted tone,
+excluding 128 samples per edge. The script prints all five measured times
+after a warmup and reports the median rate for 131,072 complex RX samples.
+
+A Linux x86-64 cloud run on Intel Xeon Platinum 8573C with Python 3.12.14
+and NumPy 2.3.5 took 0.526565, 0.474362, 0.440614, 0.355139 and 0.375968 s.
+**Median throughput was 0.297 MS/s. The 20 MS/s target remains unmet.**
+Laptop performance has yet to be measured.
 
 ## Model scope
 
