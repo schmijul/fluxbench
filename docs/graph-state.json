@@ -126,16 +126,19 @@
     "review": "docs/reviews/D1-1.json"
   },
   "D2": {
-    "status": "review",
+    "status": "accepted",
     "branch": "graph/D2",
     "commit": "eed217c66703aad8f2780c26015f4a22e571c60d",
     "review_rounds": 1,
-    "commands": [],
+    "commands": [
+      "python3 -m unittest test_circuit_checks test_circuit_review test_kicad"
+    ],
     "open_problems": [],
     "needs": [
       "D1"
     ],
-    "builder": "build_d2"
+    "builder": "build_d2",
+    "review": "docs/reviews/D2-1.json"
   },
   "B2": {
     "status": "accepted",
