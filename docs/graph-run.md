@@ -95,3 +95,19 @@ From the checkout, replay the longest simulated travel or run all seeds.
 python3 -m fluxbench.link_loss --seed 854
 python3 -m fluxbench.link_loss --count 1000 > outages.jsonl
 ```
+
+## Integration results
+
+Local Linux runs with native checks enabled. Every row had zero failures
+and zero skips. Counts refer to test cases, not measurements.
+
+| Integrated nodes | Commit | Node | Python |
+|---:|---|---:|---:|
+| 3 | `069ab0f` | 456 | 272 |
+| 6 | `dac70da` | 456 | 294 |
+| 9 | `7cc5865` | 457 | 314 |
+| 11 | `ed5c374` | 457 | 326 |
+
+Nine nodes are accepted. A2 and C2 have reviewed software on the branch
+and remain blocked for the reasons above. No main-branch merge or release
+is part of this run.
