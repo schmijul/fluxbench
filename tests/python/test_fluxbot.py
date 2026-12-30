@@ -191,3 +191,27 @@ class FluxBot(unittest.TestCase):
             self.assertEqual(pack.params["soc"], 0)
             pack.apply("load", 0)
             self.assertEqual(pack.step(3601 * 10**9), 0)
+
+    def test_joule_heat_only_while_connected(self):
+        doc = scenario()
+        params = doc["domains"]["battery"]["parameters"]
+        params["capacity"]["value"] = .001
+        params["coefficient"]["value"] = 0
+        pack = shared.engine("battery")
+        pack.load(shared.seal(doc)["domains"]["battery"])
+        pack.apply("load", 2)
+        self.assertAlmostEqual(pack.step(900_000_000), 2.92)
+        state = pack.snapshot()
+        for end in (1_800_000_000, 2_700_000_000):
+            with self.subTest(end=end):
+                pack.restore(state)
+                self.assertEqual(pack.step(end), 0)
+                self.assertEqual(pack.params["soc"], 0)
+                self.assertAlmostEqual(pack.params["temperature"], 25.02448)
+                self.assertEqual(pack.step(3_600_000_000), 0)
+                self.assertAlmostEqual(pack.params["temperature"], 25.02448)
+        params["soc"]["value"] = 0
+        pack.load(shared.seal(doc)["domains"]["battery"])
+        pack.apply("load", 2)
+        self.assertEqual(pack.step(1_000_000_000), 0)
+        self.assertEqual(pack.params["temperature"], 25)
