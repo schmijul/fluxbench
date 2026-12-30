@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The [simulated FluxBot One bench](docs/fluxbot-one.md) couples wheel load, motor current, pack voltage, regulator headroom, RF heartbeat and reset. The original descriptive project remains available.
+
 - RF World adds optional [amplifier memory](docs/world-devices.md). The default remains instantaneous.
 
 - [DC fault checks](docs/circuit_checks.md) report per-component stress against supplied ratings.

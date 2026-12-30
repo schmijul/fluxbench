@@ -197,6 +197,8 @@ class Contract(unittest.TestCase):
             [4, 6, 15, 21],
         )
 
+        # setUp restores the built-in adapter after the isolated test.
+        engines.ENGINES.pop("firmware", None)
         @engines.register_engine
         class Firmware(engines.Engine):
             domain, name = "firmware", "Local stand-in"

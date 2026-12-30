@@ -537,3 +537,4 @@ def __dir__():
 
 # Register the data-only adapter. Native bindings load on execution.
 from . import engine_mujoco
+from . import engine_firmware
