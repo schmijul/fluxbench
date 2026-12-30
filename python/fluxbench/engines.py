@@ -193,11 +193,11 @@ class Link(_NonnegativeInput):
         """Pin the receiver reference before events, driver updates or interval splitting."""
         import numpy as np
         from .devices import Device
-        from .shared import FORMAT
+        from .shared import FORMAT, V3
 
         doc = deepcopy(self.model["world"])
         doc["seed"] = self.initial_seed
-        if self.project_format != FORMAT:
+        if self.project_format not in (V3, FORMAT):
             return doc
         for link in doc["links"]:
             if link["rx"] != self.model["receiver"]:
@@ -230,7 +230,7 @@ class Link(_NonnegativeInput):
 
     def _start(self):
         from . import World, channels
-        from .shared import FORMAT
+        from .shared import FORMAT, V3
 
         self.samples = None
         if "world" in self.model:
@@ -244,7 +244,7 @@ class Link(_NonnegativeInput):
         rx = self.world.add_radio(name="rx", **settings)
         noise = self.params.get("snr")
         power = None
-        if self.project_format == FORMAT and noise is not None:
+        if self.project_format in (V3, FORMAT) and noise is not None:
             power = self.params["amplitude"] ** 2
             if not power:
                 raise ValueError("Set positive nominal amplitude before applying a zero event")

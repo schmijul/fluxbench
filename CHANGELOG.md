@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Shared v4 solves the FluxBot winding currents and pack voltage simultaneously. V1–v3 retain their time stepping. See [the corrected simulated bench](docs/fluxbot-one.md).
+
+- The [January 1N4148 trial](docs/lab/README.md) freezes 12 manual settings, measured-current interpolation and an absolute error decision. No hardware results yet.
+
 - The [local link-loss test](docs/graph-run.md) exercises the simulated FluxBot One watchdog and rejects commands from previous sessions.
 
 - The [simulated FluxBot One bench](docs/fluxbot-one.md) couples wheel load, motor current, pack voltage, regulator headroom, RF heartbeat and reset. The original descriptive project remains available.

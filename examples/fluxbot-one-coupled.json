@@ -1,5 +1,5 @@
 {
-  "format": "fluxbench.shared.v3",
+  "format": "fluxbench.shared.v4",
   "name": "FluxBot One \u2014 simulated assumptions only",
   "seed": 42,
   "duration_ns": 500000000,

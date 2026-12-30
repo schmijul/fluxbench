@@ -46,8 +46,8 @@ python3 tests/python/accept_kicad.py
 - [A1](reviews/A1-1.json) compares simulated DC and transient results to
   separately generated ngspice inputs. This tests solver integration.
 - [A2](reviews/A2-1.json) tests the offline workflow only. Before acquisition
-  verify the [prediction](../python/fluxbench/passport/prediction.json)
-  against commit `a027d33792b10d2145d649a6d617a900022835cc` and independently
+  verify the [prediction](../python/fluxbench/passport/january.json)
+  against commit `e02031da46a24cc91af373ab66deb9f3872ea1e0` and independently
   attest the hash. Follow the [lab protocol](lab/README.md). Never treat
   the synthetic report as a hardware measurement.
 - [B1](reviews/B1-1.json) checks exact agreement with native MuJoCo on the
@@ -73,10 +73,10 @@ python3 tests/python/accept_kicad.py
   reliable speedup or performance on an ordinary laptop. Run
   `python3 examples/python/benchmark_clocked_awgn.py` and inspect the
   printed rate. Success verifies signal quality, not the 20 MS/s target.
-- [E1](reviews/E1-3.json) checks the [simulated roller bench](fluxbot-one.md).
-  The 350 ms jam raises simulated current from 0.303 to 1.985 A. Pack
-  voltage falls from 3.976 to 3.404 V. The controller resets at 351.2 ms
-  and the bench stops at 445.8 ms. The control regulator avoids the reset.
+- E1 reopened after the [historical v3 review](reviews/E1-3.json). See the [simulated roller bench](fluxbot-one.md).
+  The 350 ms jam raises simulated current from 0.302 to 1.775 A. Pack
+  voltage falls from 3.978 to 3.549 V. The controller resets at 350.8 ms
+  and the bench stops at 445.4 ms. The control regulator avoids the reset.
   Refinement checks elapsed timestamps. Latencies measured from the jam
   remain sensitive to step size. Neither safety nor battery life has been
   measured. The [second review](reviews/E1-2.json) found heating after
@@ -108,6 +108,6 @@ and zero skips. Counts refer to test cases, not measurements.
 | 9 | `7cc5865` | 457 | 314 |
 | 11 | `ed5c374` | 457 | 326 |
 
-Nine nodes are accepted. A2 and C2 have reviewed software on the branch
+At that checkpoint nine nodes were accepted. Consult the current state for reopened work. A2 and C2 have reviewed software on the branch
 and remain blocked for the reasons above. No main-branch merge or release
 is part of this run.

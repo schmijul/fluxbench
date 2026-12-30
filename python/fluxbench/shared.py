@@ -10,7 +10,8 @@ import subprocess
 
 from .engines import ENGINES, MODEL_FIELDS, OPTIONAL_FIELDS, engine
 
-FORMAT = "fluxbench.shared.v3"
+FORMAT = "fluxbench.shared.v4"
+V3 = "fluxbench.shared.v3"
 V2 = "fluxbench.shared.v2"
 V1 = "fluxbench.shared.v1"
 ACTIONS = ("convert", "inspect", "run")
@@ -243,7 +244,7 @@ def load(source):
     kind = doc["format"]
     if kind in LEGACY:
         return _migrate(doc)
-    require(kind in (V1, V2, FORMAT), "Unsupported project format")
+    require(kind in (V1, V2, V3, FORMAT), "Unsupported project format")
     if "legacy" in doc:
         require(
             isinstance(doc["legacy"], dict) and isinstance(doc["legacy"].get("data"), dict),
@@ -268,14 +269,15 @@ def load(source):
     domains = doc["domains"]
     require(isinstance(domains, dict) and domains, "Missing domains")
     require(isinstance(doc["connections"], list), "Expected connections")
-    coupled = kind == FORMAT and any(isinstance(c, dict) for c in doc["connections"])
+    coupled = kind in (V3, FORMAT) and any(isinstance(c, dict) for c in doc["connections"])
+    budget = 25000 if _bus(doc) else 5000
     ids = set()
     for name, model in domains.items():
         validate_model(name, model)
         require(kind != V1 or model["version"] == 1, "New model requires shared v2")
-        require(kind == FORMAT or not _plugin(name, model), "Registered model requires shared v3")
+        require(kind in (V3, FORMAT) or not _plugin(name, model), "Registered model requires shared v3")
         if coupled:
-            require(duration <= 5000 * model["step_ns"], "Step budget exceeded")
+            require(duration <= budget * model["step_ns"], "Step budget exceeded")
         else:
             require(duration // model["step_ns"] <= 1000, "Step budget exceeded")
         ids.update(name + "." + part for part in model.get("components", {}))
@@ -334,6 +336,18 @@ def load(source):
             "Invalid event value",
         )
     return doc
+
+
+def _bus(doc):
+    from .engine_firmware import BUS_EDGES, BUS_GROUP
+
+    if doc["format"] == FORMAT and BUS_GROUP <= doc["domains"].keys():
+        wired = {(c.get("from", "").split(".")[0], c.get("to"))
+                 for c in doc["connections"] if isinstance(c, dict)
+                 and isinstance(c.get("from"), str) and isinstance(c.get("to"), str)}
+        if all((src, dst + "." + port) in wired for src, dst, port in BUS_EDGES):
+            return BUS_GROUP
+    return frozenset()
 
 
 def _connections(doc):
@@ -444,7 +458,19 @@ def run(project):
             else:
                 engines[name] = instance
     connections = _connections(doc)
+    group = _bus(doc)
     for tick, due in _timeline(doc):
+        if tick and group.intersection(due) and not errors.intersection(group):
+            from .engine_firmware import solve_bus
+            try:
+                solved = solve_bus(engines, tick, connections)
+            except (RuntimeError, ValueError, TypeError, OSError, ArithmeticError,
+                    subprocess.SubprocessError) as exc:
+                for name in sorted(group):
+                    obs = _observation(name, doc["domains"][name], tick, engines[name].name)
+                    obs.update(status="not checked", reason=str(exc))
+                    results.append(obs)
+                errors.update(group)
         values = {}
         for name in due:
             if not tick or name in errors:
@@ -456,7 +482,7 @@ def run(project):
                 obs["reason"] = "Description only. No execution adapter"
                 continue
             try:
-                obs["value"] = engines[name].step(tick)
+                obs["value"] = solved[name] if name in group else engines[name].step(tick)
                 values[name] = obs["value"]
                 if name == "electronics" and "circuit" in model:
                     obs["probe"] = model["circuit"]["probe"]
@@ -476,7 +502,7 @@ def run(project):
                 obs["status"] = "passed" if obs["value"] >= obs["minimum"] else "failed"
             else:
                 obs.update(status="not checked", reason="No minimum specified")
-        # Sample and hold. Feedback sees previous-interval outputs only.
+        # Hold inputs between ticks outside the solved electrical group.
         if tick == doc["duration_ns"]:
             continue
         updates = [

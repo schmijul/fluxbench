@@ -173,7 +173,7 @@ restore test against an independent trajectory. No FMU was executed.
 
 ## Shared project v3 and result v3
 
-Use `shared.FORMAT` (`fluxbench.shared.v3`) for new simulations. Updating
+Use `shared.V3` to reproduce v3 simulations. Updating
 the top-level format explicitly opts a native v1 or v2 project into these
 semantics. Existing files retain the original per-burst noise behavior.
 Converted archives are still batch jobs with the result v2 format.
@@ -198,7 +198,7 @@ This idealized reference ignores clipping, filtering and instantaneous
 fading. A missing positive reference makes the noisy run unchecked. The
 channel adds its noise before the RX front end. A v3 project does not
 change the embedded World on disk. Standalone adapter tests must pass
-`shared.engine("radio", project_format=shared.FORMAT)` for the v3 contract.
+`shared.engine("radio", project_format=shared.V3)` for the v3 contract.
 Calling the factory without a project format retains the original
 standalone RF World behavior.
 
@@ -253,3 +253,29 @@ downstream adapter, including those in chains and cycles. Each adapter
 reports its result for the old inputs before new values are applied.
 Feedback therefore has one communication interval of delay. Failed
 sources invalidate subsequent downstream results.
+
+
+## Shared project and result v4
+
+New projects use `shared.FORMAT` (fluxbench.shared.v4). Radio reference
+behavior carries over from v3. Earlier formats retain their step semantics.
+The one exception to sample and hold in v4 is the complete FluxBot bus
+loop. Battery drives both motor buses, both currents feed their respective
+bridge inputs and bridge draw feeds battery load, all with unit gains.
+A different gain in this topology yields an unchecked result.
+
+At each boundary, integrate charge and heat once using the preceding
+load. Evaluate the affine pack law with cached ngspice solves at 0 and
+1 A. Bisect V + R × draw(V) − Voc on [0, Voc] with held duty and wheel
+speeds. The load uses continuous winding currents before shunt rounding.
+Require residual below 1e-10 V in 64 iterations. On failure all four
+outputs are null and marked `not checked`. The group allows 25,000
+steps per engine for the 20 µs resolution check.
+
+Other cycles retain a hold per connection. In FluxBot these include the
+motor / wheel back EMF path, rail / supervisor / firmware / bridge path,
+and motion / receiver / heartbeat / controller path. They include dynamic
+state. Arbitrary user feedback, including purely algebraic loops between
+custom adapters, partial motor networks or a source and external load,
+gets no simultaneous solution. Keep other instantaneous electrical loops
+within a single ngspice circuit.

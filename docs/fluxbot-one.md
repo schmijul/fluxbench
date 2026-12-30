@@ -23,7 +23,7 @@ for dropout in (0.65, 0.15):
                   if r["domain"] == "supervisor" and r["value"]), None)
     print("Simulated assumptions, dropout V", dropout, "first reset ms", reset)
     for r in rows:
-        if r["time_ns"] in (350000000, 351200000, 500000000):
+        if r["time_ns"] in (350000000, 351000000, 500000000):
             print(r["time_ns"], r["domain"], r["observable"], r["value"], r["unit"])
 PY
 PYTHONPATH=python:tests/python python -m unittest -v test_fluxbot
@@ -38,8 +38,8 @@ the control runs.
 ## What changes at the obstruction
 
 Only the left wheel's brake engages at 350 ms. Its speed falls, reducing motor
-back EMF. The simulated winding current rises from 0.303 A at 350 ms to 1.985 A
-at 350.4 ms. The pack falls from 3.976 V to 3.404 V by 351.2 ms. The undersized
+back EMF. The simulated winding current rises from 0.302 A at 350 ms to 1.775 A
+at 350.6 ms. The pack falls from 3.978 V to 3.549 V by 351 ms. The undersized
 regulator needs 0.65 V of headroom to supply the controller. With a 0.15 V
 dropout regulator the same sag keeps the rail above 3 V, so there is no reset.
 The free wheel keeps turning in that control run.
@@ -51,25 +51,44 @@ The free wheel keeps turning in that control run.
 | Full duty | 205 ms | 205 ms |
 | Left speed below 0.05 m/s after obstruction | 350.2 ms | 350.1 ms |
 | Left current above 1 A | 350.4 ms | 350.2 ms |
-| Pack below 3.6 V | 350.8 ms | 350.4 ms |
-| Controller rail below 3 V | 351 ms | 350.5 ms |
-| Supervisor asserts reset | 351.2 ms | 350.6 ms |
-| Controller disables drive | 351.4 ms | 350.7 ms |
-| Supervisor releases reset, drive still latched off | 352.2 ms | 351.1 ms |
-| Absolute chassis speed below 0.01 m/s | 445.8 ms | 445.5 ms |
+| Pack below 3.6 V | 350.4 ms | 350.2 ms |
+| Controller rail below 3 V | 350.6 ms | 350.3 ms |
+| Supervisor asserts reset | 350.8 ms | 350.4 ms |
+| Controller disables drive | 351 ms | 350.5 ms |
+| Supervisor releases reset, drive still latched off | 351.6 ms | 350.8 ms |
+| Absolute chassis speed below 0.01 m/s | 445.4 ms | 445.3 ms |
 
-The largest change in this table is 1.1 / 352.2 = 0.31% of elapsed simulation time.
+The largest change in this table is 0.8 / 351.6 = 0.23% of elapsed simulation time.
 The tests also compare rising and falling edges for obstructions at 250 ms,
-205 ms and power-on. Coupled v3 projects with signal connections allow 5,000
+205 ms and power-on. The v4 bus group allows 25,000
 scheduled steps per engine. This 500 ms project uses 2,500 steps and 5,000
 in the refined run. The blocked joint uses four MuJoCo substeps per interval
 to resolve the stiff brake.
 All engine steps and the RF sampling interval are halved together. Packet
-period, latency and physical constants stay fixed. Signal edges hold the previous
+period, latency and physical constants stay fixed. Outside the electrical group, signal edges hold the previous
 interval's value. This contributes a step of delay per edge. Short latencies
 measured **from the obstruction** are therefore sensitive to step size. These
 are event timestamps from simulation start, unsuitable for specifying
 hardware response times.
+
+## Initial sag and sustained obstruction
+
+The v4 solver holds speed and duty during the electrical solve. Both
+windings, bridge and battery use the same terminal voltage. Simulated
+minimum voltage with 0.65 V dropout at 200, 100, 50 and 20 µs was
+3.54908, 3.54945, 3.54965 and 3.55022 V respectively.
+Freezing the right motor speed at the pre-jam equilibrium gives no
+reset with 0.42, 0.45, 0.50 or 0.54 V dropout and reset with 0.60 or
+0.65 V. The fixed-speed experiment isolates the instantaneous sag.
+
+In the 500 ms moving-wheel example the other wheel slows. At full duty
+its steady current is 0.8 Vbus / 10.6 A from motor force and drag.
+Neglecting tiny slip, the stalled motor takes Vbus / 2 A. Thus Vbus tends
+to (4.2 − 0.34 × 0.05) / (1 + 0.34 × (0.5 + 0.8 / 10.6)) ≈ 3.499 V.
+At 200 µs steps the 0.54 V and 0.50 V cases cross the 3 V threshold
+and reset at 356.8 and 447.6 ms respectively. The 0.50 V case is
+within millivolts of the threshold. Neither case meets an unconditional
+no-reset requirement. The 0.42 V and 0.45 V controls stay on.
 
 ## Assumptions and limits
 
@@ -82,7 +101,7 @@ hardware response times.
   `(duty * bus - 3 * tread_speed) / 2` in A, clipped at ±2.5 A.
   Each amp produces 3 N through the 0.4/A connection and 7.5 N actuator.
   The averaged bridge draws idle current plus duty times positive currents.
-  Its simulated current readout resolves 10 mA. No regeneration or winding
+  The physical load precedes the legacy 10 mA shunt quantizer. No regeneration or winding
   inductance is modeled.
 - The existing ngspice adapter solves the pack operating point. Open-circuit
   voltage varies linearly with remaining charge (1 mV resolution). Charge is

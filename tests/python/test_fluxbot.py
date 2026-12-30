@@ -55,6 +55,11 @@ def events(rows, jam=350_000_000):
 
 
 class FluxBot(unittest.TestCase):
+    def assert_order(self, times):
+        # The winding-current and pack-voltage edges must now coincide.
+        self.assertEqual(times[4], times[5])
+        self.assertEqual(times[:5]+times[6:], sorted(set(times)))
+
     def test_only_wheel_obstructed(self):
         doc = scenario()
         self.assertEqual([(e["domain"], e["port"]) for e in doc["events"]],
@@ -67,9 +72,9 @@ class FluxBot(unittest.TestCase):
         self.assertTrue(all(v == 0 for t, v in r["firmware"].items() if t >= 400_000_000))
         self.assertLess(abs(r["right_wheel"][500_000_000]), .01)
         times = events(r)
-        self.assertEqual(times, sorted(set(times)))
+        self.assert_order(times)
         refined = events(traces(scenario(half=True)))
-        self.assertEqual(refined, sorted(set(refined)))
+        self.assert_order(refined)
         for a, b in zip(times, refined, strict=True):
             self.assertLessEqual(abs(a - b) / a, .01)
 
@@ -169,7 +174,7 @@ class FluxBot(unittest.TestCase):
                     r = traces(doc)
                     if jam_ms:
                         times = events(r, jam_ms * 1_000_000)
-                        self.assertEqual(times, sorted(set(times)))
+                        self.assert_order(times)
                     self.assertTrue(any(r["supervisor"].values()))
                     self.assertFalse(r["supervisor"][500_000_000])
                     self.assertEqual(r["firmware"][500_000_000], 0)

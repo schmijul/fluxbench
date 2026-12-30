@@ -110,6 +110,10 @@ class Battery(Supply):
         self.remaining = self.capacity * Fraction(str(self.params["soc"]))
 
     def _advance(self, until_ns):
+        self.integrate(until_ns)
+        return super()._advance(until_ns) if self.remaining else 0.
+
+    def integrate(self, until_ns):
         p = self.params
         elapsed = until_ns - self.time_ns
         if not self.remaining:
@@ -127,7 +131,17 @@ class Battery(Supply):
         p["soc"] = float(self.remaining / self.capacity)
         p["temperature"] += (delivered / 1e9) * p["load"] * r / p["heat_capacity"]
         p["voltage"] = round(p["empty"] + p["soc"] * (p["full"] - p["empty"]), 3)
-        return super()._advance(until_ns) if p["soc"] else 0.
+
+    def line(self, tick):
+        # Integrate the prior physical draw exactly once. Two cached DC
+        # solves give the exact affine terminal law for the new state.
+        self.integrate(tick)
+        if not self.remaining:
+            return 0., 0.
+        self.apply("load", 0.)
+        voc = super()._advance(tick)
+        self.apply("load", 1.)
+        return voc, voc - super()._advance(tick)
 
 
 @register_engine
@@ -170,7 +184,11 @@ class LeftMotor(Engine):
 
     def _advance(self, until_ns):
         p = self.params
-        amps = (p["duty"] * p["bus"] - p["emf"] * p["speed"]) / p["winding"]
+        return self.current(p["bus"])
+
+    def current(self, bus):
+        p = self.params
+        amps = (p["duty"] * bus - p["emf"] * p["speed"]) / p["winding"]
         return max(-p["limit"], min(p["limit"], amps))
 
 
@@ -266,3 +284,36 @@ class Packets(Engine):
                 self.pending_ns = self.next_ns + p["latency"] * 1e6
             self.next_ns += p["period"] * 1e6
         return delivered
+
+
+BUS_EDGES = {("battery", "left_motor", "bus"), ("battery", "right_motor", "bus"),
+             ("left_motor", "bridge", "left"), ("right_motor", "bridge", "right"),
+             ("bridge", "battery", "load")}
+BUS_GROUP = frozenset(src for src, _, _ in BUS_EDGES)
+
+
+def solve_bus(engines, tick, connections):
+    """Solve the FluxBot DC loop at held wheel speeds and duty, before publishing."""
+    if not all(gain == 1 for src, dst, port, gain in connections
+               if (src, dst, port) in BUS_EDGES):
+        raise ValueError("Unsupported FluxBot bus gain")
+    pack, bridge = engines["battery"], engines["bridge"]
+    left, right = engines["left_motor"], engines["right_motor"]
+    voc, resistance = pack.line(tick)
+    # Continuous bridge input, before any shunt display quantization.
+    # V + R I(V) - Voc is strictly increasing even at the current clamps.
+    low, high = 0., voc
+    for _ in range(64):
+        v = (low + high) / 2
+        a, b = left.current(v), right.current(v)
+        draw = bridge.params["idle"] + bridge.params["duty"] * (max(0., a) + max(0., b))
+        residual = v + resistance * draw - voc
+        if abs(residual) < 1e-10:
+            for name in BUS_GROUP:
+                engines[name].time_ns = tick
+            return dict(battery=v, left_motor=a, right_motor=b, bridge=draw)
+        if residual > 0:
+            high = v
+        else:
+            low = v
+    raise RuntimeError("FluxBot DC loop did not converge to a nonnegative bus voltage")
