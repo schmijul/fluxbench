@@ -112,16 +112,20 @@ class Battery(Supply):
     def _advance(self, until_ns):
         p = self.params
         elapsed = until_ns - self.time_ns
-        dt = elapsed / 1e9
+        if not self.remaining:
+            return 0.
         r = p["resistance_25"] * (1 + p["coefficient"] * (p["temperature"] - 25))
         if not 0 < r <= 1e6:
             raise ValueError("Outside pack thermal model")
         # Resolution of the simulated pack lookup table. This also lets
         # Supply reuse identical operating points at steady loads.
         p["resistance"] = max(1e-6, round(r, 6))
-        self.remaining = max(0, self.remaining - elapsed * Fraction(str(p["load"])))
+        # I²R dt = I R dQ. Cap delivered charge at depletion even when
+        # the requested interval extends beyond the disconnect time.
+        delivered = min(self.remaining, elapsed * Fraction(str(p["load"])))
+        self.remaining -= delivered
         p["soc"] = float(self.remaining / self.capacity)
-        p["temperature"] += dt * p["load"] ** 2 * r / p["heat_capacity"]
+        p["temperature"] += (delivered / 1e9) * p["load"] * r / p["heat_capacity"]
         p["voltage"] = round(p["empty"] + p["soc"] * (p["full"] - p["empty"]), 3)
         return super()._advance(until_ns) if p["soc"] else 0.
 
