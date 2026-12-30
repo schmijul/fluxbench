@@ -81,10 +81,10 @@
     "review": "docs/reviews/C1-1.json"
   },
   "E1": {
-    "status": "building",
+    "status": "review",
     "branch": "graph/E1",
-    "commit": "c85838003570785427e6f15df3065eb80caf6a03",
-    "review_rounds": 2,
+    "commit": "3509e30e983e3a3eb89b3897e617b803c9dbf758",
+    "review_rounds": 3,
     "commands": [],
     "open_problems": [
       "Resolve findings in docs/reviews/E1-2.json"
