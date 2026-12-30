@@ -69,3 +69,15 @@ class Manual(unittest.TestCase):
                 row["raw_A"] = [row["target_A"]+v/run["input_ohm"]]*3
             expected = "passed" if abs(delta)==.04 else "failed"
             self.assertEqual(p.analyze(run)["verdict"],expected)
+
+    def test_fractional_ambient_boundary(self):
+        from decimal import Decimal
+        for sign in (-1,1):
+            run = p.synthetic()
+            run["temperature_C"] = 27.5
+            for row, prediction in zip(run["points"],p.verify()["points"]):
+                a,b = [Decimal(str(v[1])) for v in prediction["grid_V"][-2:]]
+                v = float((a+b)/2 + sign*Decimal(".04"))
+                row["raw_V"] = [v]*3
+                row["raw_A"] = [row["target_A"]+v/run["input_ohm"]]*3
+            self.assertEqual(p.analyze(run)["verdict"],"passed")

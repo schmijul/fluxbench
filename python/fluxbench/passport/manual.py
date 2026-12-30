@@ -2,7 +2,8 @@
 import hashlib
 import json
 from datetime import timedelta
-from math import log
+from decimal import Decimal
+from math import ulp
 from pathlib import Path
 
 from . import legacy
@@ -50,14 +51,18 @@ def interpolate(row, temp, amps):
     lo, mid, hi = row["grid_A"]
     require(within(temp,18,28) and lo-1e-17 <= amps <= hi+1e-17, "Outside frozen grid")
     amps = min(hi, max(lo, amps))
+    if abs(amps-mid) <= ulp(mid):
+        amps = mid
     i = 0 if amps <= mid else 1
     a, b = row["grid_A"][i:i+2]
-    fraction = log(amps/a)/log(b/a)
+    # Preserve decimal knots and fractional temperatures at the verdict boundary.
+    a,b,amps = (Decimal(str(x)) for x in (a,b,amps))
+    fraction = (amps/a).ln()/(b/a).ln()
     j = min(int(temp),27)-18
     def at(k):
-        x,y = row["grid_V"][k][i:i+2]
+        x,y = (Decimal(str(q)) for q in row["grid_V"][k][i:i+2])
         return x + (y-x)*fraction
-    return at(j)+(at(j+1)-at(j))*(temp-18-j)
+    return float(at(j)+(at(j+1)-at(j))*(Decimal(str(temp))-18-j))
 
 
 def check(point, grid, resistance, temp):
