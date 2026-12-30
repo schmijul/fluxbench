@@ -210,18 +210,20 @@ export function mountIqProbe({getState,getResult,getPoint,isWorkbench,onScopeOpe
           : !readyTx?'Connect or select a virtual transmitter.'
             : `${sourceLabel()} · slowed for inspection`));
     const sampled=isWorkbench()&&!!session&&!!point;
-    let decoded=null;
+    let result='';
     if(sampled&&s.state==='ended'&&!s.native&&point.wire.to[1]==='RX'&&
       getState().parts.some(part=>part.id===point.wire.to[0]&&part.type==='usrp')) {
       if(rxPacket?.wire!==point.wire) {
-        const received=session.read({...point,fraction:1},s.total);
-        rxPacket={wire:point.wire,text:received?.firstSample===0&&received.endExclusive===s.total
-          ?decodeOfdmPacket(received.samples):null};
+        rxPacket={wire:point.wire,packet:session.receivePacket(point)};
       }
-      decoded=rxPacket.text;
+      const p=rxPacket.packet;
+      if(p) {
+        result=p.text===null?'No packet decoded at virtual RX':`Decoded at virtual RX: ${p.text}`;
+        result+=p.reason?` · ${p.reason}`:` · RX ${p.rxPowerDbm.toFixed(1)} dBm · Noise ${p.noisePowerDbm.toFixed(1)} dBm · SNR ${p.snrDb.toFixed(1)} dB`;
+      }
     }
-    setText(packetResult,decoded===null?'':`Decoded at virtual RX: ${decoded}`);
-    packetResult.hidden=decoded===null;
+    setText(packetResult,result);
+    packetResult.hidden=!result;
     const opened=sampled&&content.hidden;
     content.hidden=!sampled;
     if(opened)onScopeOpen();

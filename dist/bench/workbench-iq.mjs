@@ -1,5 +1,7 @@
 import { catalog, rfCableModel } from '../data.js';
 import { fftRadix2, parseIqSc16 } from '../fpga/iq.js';
+import { iqUnitPowerDbm, receiverNoise } from '../rf-link/iq-channel.mjs';
+import { decodeOfdmPacket } from '../rf-link/ofdm-packet.mjs';
 
 const MAX_WIRES = 16;
 const MAX_SAMPLES = 8192;
@@ -198,6 +200,27 @@ export function createWorkbenchIqSession(state, scalarResult, {txId, bytes, samp
       return {firstSample, ...snapshot()};
     },
     read: stream.read,
+    receivePacket(point, seed = 1) {
+      if (mode !== 'ended' || point?.wire?.to[1] !== 'RX') return null;
+      const frame = stream.read({...point, fraction: 1}, total);
+      if (!frame) return null;
+      const tx = state.parts.find(part => part.id === txId);
+      const rx = state.parts.find(part => part.id === point.wire.to[0]);
+      // SC16 codes are normalized by the stream before the first cable.
+      const inputDbfs = workbenchIqDbfs(input) - 20 * Math.log10(32768);
+      if (!Number.isFinite(inputDbfs)) return {text: null, reason: 'Silent TX, no power reference'};
+      const unit = iqUnitPowerDbm(props(tx).txPower, inputDbfs);
+      if (!Number.isFinite(unit)) return {text: null, reason: 'Invalid TX power'};
+      let noise;
+      try {
+        noise = receiverNoise(sampleRate, props(rx).noiseFigureDb, unit, seed);
+      } catch (error) {
+        return {text: null, reason: error.message};
+      }
+      const rxPowerDbm = unit + workbenchIqDbfs(frame.samples);
+      const text = decodeOfdmPacket(frame.samples.map(([i, q]) => noise.add(i, q)));
+      return {text, rxPowerDbm, noisePowerDbm: noise.powerDbm, snrDb: rxPowerDbm - noise.powerDbm};
+    },
   };
 }
 
