@@ -174,3 +174,10 @@ RF World and restored adapter I/Q match sample for sample. The converted
 divider yields 2.5 V without a pass verdict. No firmware or robot execution
 is inferred. Fixed control IDs and Studio tool names are checked automatically.
 Dynamically generated operations still require a manual inventory review.
+
+## Graph run after the shared core
+
+See the [integration checks and limitations](graph-run.md) and
+[per-node state](graph-state.json) for the work based on `45923cc`.
+The historical run results above refer to their respective commits.
+[Headless operation coverage](operation-gaps.md) remains partial.

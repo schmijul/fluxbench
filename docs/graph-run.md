@@ -60,3 +60,8 @@ python3 tests/python/accept_kicad.py
 - [D1](reviews/D1-1.json) checks 20 unchanged KiCad projects. Exact label
   preservation applies to Python connectivity import. The Studio XML solver
   retains its own naming restrictions.
+- [D2](reviews/D2-1.json) found 50 of 50 simulated faults with no false
+  alarms on 50 paired controls. The [ten reviewer pairs](../tests/python/test_circuit_review.py)
+  include a diode current limit, a floating supply and a capacitor across
+  opposite rails. [DC checks](circuit_checks.md) cannot certify switching
+  transients, thermal margins or components without ratings.
