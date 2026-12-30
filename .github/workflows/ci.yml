@@ -99,6 +99,8 @@ jobs:
         run: node cli/fluxbench.mjs run dist/examples/fir.fluxbench.json --backend fpga
       - name: Test Python API including the real native FIR
         run: python3 -m unittest discover -s tests/python -v
+      - name: Measure default RF World with clock drift and AWGN
+        run: PYTHONPATH=python python3 examples/python/benchmark_clocked_awgn.py
       - name: Fetch five pinned Menagerie references for import checks
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
