@@ -62,3 +62,62 @@ rotation = lambda: x * np.exp(-1j * (2*np.pi*18300*(np.arange(n)/20000400)))
 for operation in (noise, rotation):
     print(median(repeat(operation, number=20, repeat=7)) * 1000 / 20, "ms")
 ```
+
+## Buffer reuse follow-up on graph/C2
+
+The existing Gaussian generator already returns contiguous pairs of float64
+values. View those bytes as complex128, normalize in place and use the fresh
+noise buffer for the channel output. Leave custom RNG buffers alone. For the
+oscillator, reuse the phase and exponent arrays. Keep the final complex
+multiply in its original form because forcing an output buffer changed the
+last bit in a local comparison.
+
+Three alternating runs compared commit `205106e` with the buffer changes,
+on the same Linux cloud host with Python 3.12.14 and NumPy 2.3.5. Each
+number is the median of five timed captures after warmup, in MS/s.
+
+| Pair | Original sinc | Updated sinc | Original table | Updated table |
+|---|---:|---:|---:|---:|
+| 1 | 0.301 | 0.314 | 2.021 | 2.474 |
+| 2 | 0.261 | 0.319 | 2.050 | 2.340 |
+| 3 | 0.284 | 0.293 | 1.933 | 1.767 |
+
+The table remains experimental. It was slower after the change in pair 3.
+No sustained speedup or laptop result is established. Maximum EVM stayed
+at 0.00000445 for sinc and 0.00006878 for the table. Maximum absolute SNR
+error was 0.03050 dB throughout.
+
+For 131,072 samples the isolated allocation peaks tracked with tracemalloc
+fell from 4,326,784 to 2,097,776 bytes for Gaussian generation and from
+5,243,936 to 3,278,528 bytes for RX rotation. These are transient buffer
+measurements, not whole-process memory. Median times across three batches
+of seven repeats of 20 calls were 4.89 to 3.83 ms and 6.14 to 3.56 ms,
+respectively. The updated sum still exceeds the 6.554 ms capture budget.
+
+Run the allocation and numerical tests and compare both versions from the
+repository root with NumPy installed.
+
+```sh
+PYTHONPATH=python:tests/python python3 -m unittest test_rf_buffers
+baseline=$(mktemp -d)
+git archive 205106e python/fluxbench | tar -x -C "$baseline"
+for run in 1 2 3; do
+    for src in "$baseline/python" python; do
+        PYTHONPATH="$src" python3 examples/python/benchmark_clocked_awgn.py --compare-table
+    done
+done
+```
+
+A separate byte comparison against the archived code covered 18 simulated
+20 MS/s, 915 MHz AWGN captures (seeds 0, 7, 973, clock offsets +20, −33,
+0 ppm, single and split reads) and 54 more with phase noise, LO offsets,
+AWGN, Rayleigh and Rician. Each matched its own baseline. The 18 AWGN
+comparisons also matched on NumPy 2.2.4.
+
+This preserves the existing block timing convention. In a separate constant
+signal check with seed 13 and +20 ppm, dividing 8,192 samples into reads of
+1, 100, 3,000 and 5,091 changed 1,466 complex samples by at most 8.76e-15
+in absolute magnitude on the original code. Adding a block start time to
+a local sample time can round differently from dividing the absolute tick
+by the sample rate. The noise sequence itself is partition independent.
+Any change to this oscillator convention needs explicit replay compatibility.

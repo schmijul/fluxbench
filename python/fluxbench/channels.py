@@ -35,6 +35,12 @@ def _input(iq, sample_rate, time):
 
 def _complex_normal(rng, shape):
     pairs = rng.standard_normal((*shape, 2))
+    # NumPy draws fresh contiguous float64 I/Q pairs in sample order.
+    # Other RNG providers may return borrowed or differently laid-out data.
+    if type(rng) in (np.random.Generator, np.random.RandomState):
+        noise = pairs.view(np.complex128).reshape(shape)
+        noise /= np.sqrt(2.0)
+        return noise
     return (pairs[..., 0] + 1j * pairs[..., 1]) / np.sqrt(2.0)
 
 
@@ -139,7 +145,9 @@ class AWGN(_Channel):
             power = np.mean(np.abs(iq) ** 2)
             if self.snr_mode == "average":
                 self.set_reference_power(power)
-        return iq + np.sqrt(power) * 10.0 ** (-self.snr_db / 20) * _complex_normal(rng, iq.shape)
+        noise = _complex_normal(rng, iq.shape)
+        noise *= np.sqrt(power) * 10.0 ** (-self.snr_db / 20)
+        return np.add(iq, noise, out=noise)
 
 
 class _DelayHistory:

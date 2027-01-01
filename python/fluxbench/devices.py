@@ -253,12 +253,17 @@ class Device:
         if not offset and phase_steps is None:
             return data
         actual_rate = self.sample_rate * (1 + self.clock_ppm * 1e-6)
-        phase = 2 * math.pi * offset * (time + np.arange(len(data)) / actual_rate)
+        phase = np.arange(len(data), dtype=np.float64)
+        phase /= actual_rate
+        phase += time
+        phase *= 2 * math.pi * offset
         if phase_steps is not None and len(data):
             walk = np.cumsum(phase_steps) + self._phase[direction]
             self._phase[direction] = float(walk[-1] % (2 * math.pi))
             phase += walk
-        return data * np.exp((1j if direction == "tx" else -1j) * phase)
+        # Reuse the exponential input, keeping the final multiplication
+        # unchanged (an explicit out= can change rounding in NumPy).
+        return data * _phasor((1j if direction == "tx" else -1j) * phase)
 
     def _agc(self, data):
         import numpy as np
@@ -348,6 +353,12 @@ class Device:
         data = self._agc(self._lowpass(data, "rx"))
         self.stats["rx_samples"] += len(data)
         return self._quantize(data, options.adc_bits, "rx")
+
+
+def _phasor(exponent):
+    import numpy as np
+
+    return np.exp(exponent, out=exponent)
 
 
 def from_dict(config):
